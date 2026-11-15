@@ -1,4 +1,5 @@
 Unreleased
+    Core: Python 3.15 is supported
     Auth: --browser-login opens a Firefox window to log in by hand (SSO, captcha, 2FA...), then uses the cookies of the browser (wapiti and wapiti-getcookie)
     CLI: -c firefox|chrome is removed with the browser-cookie3 dependency (unmaintained, pulls lz4): log in with --browser-login instead
     Fixes: cookies of a headless login (--browser-login, --side-file) and of an intercepted crawl are sent to dotless hosts (localhost, intranet, [::1]) and to IPv6 targets during the attack phase
