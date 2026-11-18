@@ -6,6 +6,7 @@ here as an explicit diff.
 import re
 
 import httpx
+import httpx2
 import pytest
 import respx
 
@@ -163,7 +164,7 @@ async def _wire(request: Request):
 
 
 def _response(request: Request) -> Response:
-    return Response(httpx.Response(200, text="OK"), request.url)
+    return Response(httpx2.Response(200, text="OK"), request.url)
 
 
 async def _reload_all(tmp_path, factory):

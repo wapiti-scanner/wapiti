@@ -844,7 +844,7 @@ def test_mitm_to_wapiti_request_keeps_the_bytes_of_the_body():
             host="perdu.com",
             port=80,
             target="/form",
-            headers=httpx.Headers({"Content-Type": content_type}),
+            headers=httpx2.Headers({"Content-Type": content_type}),
             content=content,
         )
 
