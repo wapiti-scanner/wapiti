@@ -405,6 +405,9 @@ class Wapiti:
         if not port:
             return
 
+        if not 0 < port < 65536:
+            raise InvalidOptionValue("--mitm-port", f"port must be between 1 and 65535, got {port}")
+
         self._mitm_proxy_port = port
         # self.crawler_configuration.proxy = f"http://127.0.0.1:{self._mitm_proxy_port}/"
         if self._proxy:
