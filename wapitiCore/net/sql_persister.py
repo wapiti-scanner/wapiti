@@ -21,7 +21,7 @@ import json
 import os
 from collections import namedtuple
 from collections.abc import Mapping
-from typing import AsyncIterator, Iterable, List, Optional, Sequence, Tuple, Dict, Any, Union
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import httpx
 from sqlalchemy import (Boolean, Column, ForeignKey, Index, Integer, MetaData,
@@ -29,15 +29,22 @@ from sqlalchemy import (Boolean, Column, ForeignKey, Index, Integer, MetaData,
                         event, literal_column, select)
 from sqlalchemy.sql.functions import max as sql_max
 from sqlalchemy.sql.functions import count as sql_count
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from wapitiCore.main.log import log_blue, log_orange
 from wapitiCore.net import Request, Response
 
 Payload = namedtuple("Payload", "evil_request,category,level,parameter,info,type,wstg,module,response")
 
-# Bump when the on-disk layout of a session database changes in a way older code can't read.
+# Bump when the on-disk layout of a session database changes in a way older code can't read,
+# and register in SESSION_MIGRATIONS how to convert a session from the previous format.
 # Format 2 stores HTTP headers as JSON (previous sessions used pickle, which executes code on load).
-SESSION_FORMAT = "2"
+SESSION_FORMAT = 2
 SESSION_FORMAT_KEY = "session_format"
+
+# A migration converts a session from format N (the key) to format N + 1, inside the transaction it is given.
+# It returns how many requests it had to drop because they could not be converted.
+SessionMigration = Callable[["SqlPersister", AsyncConnection], Awaitable[int]]
+SESSION_MIGRATIONS: Dict[int, SessionMigration] = {}
 # Name of the single POST param row holding a raw body (JSON, XML...)
 RAW_BODY_PARAM = "__RAW__"
 _EvilPathRow = namedtuple("_EvilPathRow", ["path", "method", "enctype", "depth", "encoding", "headers", "referer"])
@@ -248,17 +255,57 @@ class SqlPersister:
         if self._must_create:
             async with self._engine.begin() as conn:
                 await conn.run_sync(self.metadata.create_all)
-                await conn.execute(self.scan_infos.insert().values(key=SESSION_FORMAT_KEY, value=SESSION_FORMAT))
+                await conn.execute(
+                    self.scan_infos.insert().values(key=SESSION_FORMAT_KEY, value=str(SESSION_FORMAT))
+                )
             self._must_create = False
             return
 
-        if await self._get_session_format() != SESSION_FORMAT:
+        session_format = await self._get_session_format()
+        if session_format == SESSION_FORMAT:
+            return
+
+        if session_format is None or session_format > SESSION_FORMAT:
+            # No marker: a pickle based session we must not load. Higher: created by a newer Wapiti.
             raise IncompatibleSessionError(
-                f"The session file {self.output_file} was created by an older version of Wapiti and can't be "
+                f"The session file {self.output_file} was created by another version of Wapiti and can't be "
                 "loaded. Delete it or run again with --flush-session."
             )
 
-    async def _get_session_format(self) -> Optional[str]:
+        await self._migrate(session_format)
+
+    async def _migrate(self, session_format: int):
+        """Convert the session to the current format, one version at a time, in a single transaction."""
+        skipped = 0
+        try:
+            async with self._engine.begin() as conn:
+                for version in range(session_format, SESSION_FORMAT):
+                    if version not in SESSION_MIGRATIONS:
+                        raise IncompatibleSessionError(
+                            f"The session file {self.output_file} uses format {session_format}, which can't be "
+                            "converted. Delete it or run again with --flush-session."
+                        )
+                    skipped += await SESSION_MIGRATIONS[version](self, conn)
+
+                await conn.execute(
+                    self.scan_infos.update().where(
+                        self.scan_infos.c.key == SESSION_FORMAT_KEY
+                    ).values(value=str(SESSION_FORMAT))
+                )
+        except IncompatibleSessionError:
+            raise
+        except Exception as exception:
+            # The transaction was rolled back: the session file is left untouched
+            raise IncompatibleSessionError(
+                f"The session file {self.output_file} could not be converted to the current format ({exception}). "
+                "Delete it or run again with --flush-session."
+            ) from exception
+
+        log_blue(f"[*] Session converted from format {session_format} to format {SESSION_FORMAT}")
+        if skipped:
+            log_orange(f"[!] {skipped} request(s) could not be converted and were dropped from the session")
+
+    async def _get_session_format(self) -> Optional[int]:
         statement = select(self.scan_infos.c.value).where(self.scan_infos.c.key == SESSION_FORMAT_KEY).limit(1)
         async with self._engine.begin() as conn:
             try:
@@ -267,7 +314,13 @@ class SqlPersister:
                 # Not even a Wapiti session (missing table...): treat it as an unknown format
                 return None
 
-        return row.value if row else None
+        if not row:
+            return None
+
+        try:
+            return int(row.value)
+        except ValueError:
+            return None
 
     async def close(self):
         await self._engine.dispose()
@@ -909,16 +962,20 @@ class SqlPersister:
             )
 
     async def delete_path_by_id(self, path_id):
-        # First remove all references to that path then remove it
         async with self._engine.begin() as conn:
-            await conn.execute(
-                self.payloads.delete().where(
-                    self.payloads.c.evil_path_id == path_id,
-                )
-            )
-            await conn.execute(self.attack_logs.delete().where(self.attack_logs.c.path_id == path_id))
-            await conn.execute(self.params.delete().where(self.params.c.path_id == path_id))
-            await conn.execute(self.paths.delete().where(self.paths.c.path_id == path_id))
+            await self.delete_paths(conn, [path_id])
+
+    async def delete_paths(self, conn: AsyncConnection, path_ids: Sequence[int]):
+        """Remove paths and everything referencing them, inside the given transaction.
+
+        Session migrations use it to drop the requests they can't convert.
+        """
+        if not path_ids:
+            return
+        await conn.execute(self.payloads.delete().where(self.payloads.c.evil_path_id.in_(path_ids)))
+        await conn.execute(self.attack_logs.delete().where(self.attack_logs.c.path_id.in_(path_ids)))
+        await conn.execute(self.params.delete().where(self.params.c.path_id.in_(path_ids)))
+        await conn.execute(self.paths.delete().where(self.paths.c.path_id.in_(path_ids)))
 
     async def get_big_requests_ids(self, params_count: int) -> list:
         statement = select(

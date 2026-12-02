@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.parsers.html_parser import Html
+from wapitiCore.net import sql_persister
 from wapitiCore.net.sql_persister import SqlPersister, HeadersType
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler, Response
@@ -439,3 +440,97 @@ async def test_session_without_format_marker_is_rejected(tmp_path):
         await conn.execute(persister.scan_infos.insert().values(key=SESSION_FORMAT_KEY, value="2"))
     await persister.create()
     await persister.close()
+
+
+async def _session_with_two_requests(db_file) -> SqlPersister:
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+    for url in ("http://perdu.com/keep?a=1", "http://perdu.com/drop?b=2"):
+        request = Request(url)
+        await persister.save_request(request, Response(httpx.Response(200, text="OK"), url))
+    await persister.close()
+    return persister
+
+
+async def _paths_and_format(db_file):
+    persister = SqlPersister(str(db_file))
+    paths = [request.path async for request, _ in persister.get_links()]
+    session_format = await persister._get_session_format()
+    await persister.close()
+    return paths, session_format
+
+
+@pytest.mark.asyncio
+async def test_old_session_is_migrated_step_by_step_and_drops_what_it_cannot_convert(tmp_path, monkeypatch):
+    db_file = tmp_path / "crawl.db"
+    await _session_with_two_requests(db_file)
+
+    calls = []
+
+    async def from_2_to_3(persister, conn):
+        calls.append(2)
+        # Pretend the second request can't be converted
+        result = await conn.execute(select(persister.paths.c.path_id).where(persister.paths.c.path.like("%/drop")))
+        await persister.delete_paths(conn, [row.path_id for row in result.fetchall()])
+        return 1
+
+    async def from_3_to_4(persister, conn):
+        calls.append(3)
+        await conn.execute(persister.scan_infos.insert().values(key="migrated", value="yes"))
+        return 0
+
+    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", 4)
+    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, 2, from_2_to_3)
+    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, 3, from_3_to_4)
+
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    await persister.close()
+
+    assert calls == [2, 3]
+    assert await _paths_and_format(db_file) == (["http://perdu.com/keep"], 4)
+
+    # Already migrated: nothing runs again
+    calls.clear()
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    await persister.close()
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_failed_migration_leaves_the_session_untouched(tmp_path, monkeypatch):
+    db_file = tmp_path / "crawl.db"
+    await _session_with_two_requests(db_file)
+
+    async def broken(persister, conn):
+        await persister.delete_paths(conn, [1, 2])
+        raise ValueError("boom")
+
+    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", 3)
+    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, 2, broken)
+
+    with pytest.raises(sql_persister.IncompatibleSessionError, match="boom"):
+        await SqlPersister(str(db_file)).create()
+
+    paths, session_format = await _paths_and_format(db_file)
+    assert sorted(paths) == ["http://perdu.com/drop", "http://perdu.com/keep"]
+    assert session_format == 2
+
+
+@pytest.mark.asyncio
+async def test_session_without_migration_path_or_from_newer_version_is_rejected(tmp_path, monkeypatch):
+    db_file = tmp_path / "crawl.db"
+    await _session_with_two_requests(db_file)
+
+    # No migration registered from format 2
+    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", 3)
+    with pytest.raises(sql_persister.IncompatibleSessionError):
+        await SqlPersister(str(db_file)).create()
+    assert (await _paths_and_format(db_file))[1] == 2
+
+    # Session written by a newer Wapiti
+    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", 1)
+    with pytest.raises(sql_persister.IncompatibleSessionError):
+        await SqlPersister(str(db_file)).create()
