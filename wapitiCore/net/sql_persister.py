@@ -21,7 +21,7 @@ import json
 import os
 from collections import namedtuple
 from collections.abc import Mapping
-from typing import AsyncIterator, Iterable, List, Optional, Sequence, Tuple, Dict, Any
+from typing import AsyncIterator, Iterable, List, Optional, Sequence, Tuple, Dict, Any, Union
 
 import httpx
 from sqlalchemy import (Boolean, Column, ForeignKey, Index, Integer, MetaData,
@@ -44,8 +44,22 @@ class IncompatibleSessionError(Exception):
     """Raised when a session database was created by a version using another on-disk format."""
 
 
+def _header_bytes(value: Union[str, bytes]) -> bytes:
+    if isinstance(value, bytes):
+        return value
+    return str(value).encode("utf-8")
+
+
 class HeadersType(TypeDecorator):  # pylint: disable=too-many-ancestors
-    """HTTP headers stored as a JSON list of [name, value] pairs.
+    """HTTP headers stored as JSON, byte for byte.
+
+    The current format is {"raw": [[name, value], ...]} where each name and value holds the raw header bytes
+    decoded as latin-1, which maps every byte to exactly one character: any header (non-ASCII, invalid UTF-8...)
+    comes back with the very bytes that were sent or received, and the JSON itself stays ASCII.
+
+    Sessions created by Wapiti 3.3.3 to 3.3.5 store a plain JSON list of already decoded [name, value] pairs.
+    Those rows are still readable: their values are encoded back as UTF-8, which is exact for ASCII and UTF-8
+    headers and the best guess otherwise.
 
     Duplicate header names (Set-Cookie...) are kept and rows come back as httpx.Headers objects,
     which keeps the case-insensitive lookups the callers rely on.
@@ -65,19 +79,28 @@ class HeadersType(TypeDecorator):  # pylint: disable=too-many-ancestors
             return None
 
         if isinstance(value, httpx.Headers):
-            pairs = value.multi_items()
+            pairs = value.raw
         elif isinstance(value, Mapping):
-            pairs = list(value.items())
+            pairs = [(_header_bytes(name), _header_bytes(header_value)) for name, header_value in value.items()]
         else:
-            pairs = [tuple(pair) for pair in value]
+            pairs = [(_header_bytes(name), _header_bytes(header_value)) for name, header_value in value]
 
-        return json.dumps([[str(name), str(header_value)] for name, header_value in pairs])
+        return json.dumps(
+            {"raw": [[name.decode("latin-1"), header_value.decode("latin-1")] for name, header_value in pairs]}
+        )
 
     def process_result_value(self, value, dialect):
         if value is None:
             return None
 
-        return httpx.Headers(json.loads(value))
+        data = json.loads(value)
+        if isinstance(data, dict):
+            return httpx.Headers(
+                [(name.encode("latin-1"), header_value.encode("latin-1")) for name, header_value in data["raw"]]
+            )
+
+        # Legacy format (Wapiti 3.3.3 to 3.3.5): already decoded strings
+        return httpx.Headers([(_header_bytes(name), _header_bytes(header_value)) for name, header_value in data])
 
 # pylint: disable=too-many-lines
 class SqlPersister:
@@ -673,8 +696,11 @@ class SqlPersister:
             response = None
             if row.resp_url is not None and row.resp_status_code is not None:
                 # Defensive copy: avoid mutating the headers object returned by SQLAlchemy.
-                resp_headers = dict(row.resp_headers) if row.resp_headers else {}
-                resp_headers.pop("content-encoding", None)
+                # Copy the raw bytes: going through str would fail on non-ASCII values.
+                resp_headers = httpx.Headers(row.resp_headers.raw if row.resp_headers else [])
+                if "content-encoding" in resp_headers:
+                    # httpx would try to decompress the already decoded body
+                    del resp_headers["content-encoding"]
                 response = Response(
                     httpx.Response(
                         row.resp_status_code,
