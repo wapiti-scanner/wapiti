@@ -38,6 +38,9 @@ Payload = namedtuple("Payload", "evil_request,category,level,parameter,info,type
 # Format 2 stores HTTP headers as JSON (previous sessions used pickle, which executes code on load).
 SESSION_FORMAT = "2"
 SESSION_FORMAT_KEY = "session_format"
+# Name of the single POST param row holding a raw body (JSON, XML...)
+RAW_BODY_PARAM = "__RAW__"
+_EvilPathRow = namedtuple("_EvilPathRow", ["path", "method", "enctype", "depth", "encoding", "headers", "referer"])
 
 
 class IncompatibleSessionError(Exception):
@@ -343,6 +346,134 @@ class SqlPersister:
         async for path, __ in self._get_paths(method=None, crawled=False):
             yield path
 
+    @staticmethod
+    def _path_values(request: Request, response_id: Optional[int], evil: bool) -> Dict[str, Any]:
+        """Column values of the paths table for a request."""
+        return {
+            "path": request.path,
+            "method": request.method,
+            "enctype": request.enctype,
+            "depth": request.link_depth,
+            "encoding": request.encoding,
+            "headers": request.sent_headers or request.headers,
+            "referer": request.referer,
+            "response_id": response_id,
+            "evil": evil,
+        }
+
+    @staticmethod
+    def _param_values(request: Request, path_id: int) -> List[Dict[str, Any]]:
+        """Rows of the params table for a request.
+
+        Every row has the same set of keys, as required by executemany inserts.
+        """
+        def row(param_type: str, position: int, name: str, value1, value2=None, meta=None) -> Dict[str, Any]:
+            return {
+                "path_id": path_id,
+                "type": param_type,
+                "position": position,
+                "name": name,
+                "value1": value1,
+                "value2": value2,
+                "meta": meta,
+            }
+
+        values = [row("GET", i, name, value) for i, (name, value) in enumerate(request.get_params_ref)]
+
+        post_params = request.post_params_ref
+        if isinstance(post_params, list):
+            values.extend(row("POST", i, name, value) for i, (name, value) in enumerate(post_params))
+        elif post_params:
+            # Raw body (JSON, XML...)
+            values.append(row("POST", 0, RAW_BODY_PARAM, post_params))
+
+        for i, (name, file_value) in enumerate(request.file_params_ref):
+            # file_value will be something like ('pix.gif', b'GIF89a', 'image/gif'), the mime type being optional
+            meta = file_value[2] if len(file_value) == 3 else None
+            values.append(row("FILE", i, name, file_value[0], file_value[1], meta))
+
+        return values
+
+    async def _fetch_params(self, path_ids: Sequence[int]) -> Dict[int, list]:
+        """Fetch the params of several paths in one query, as (type, name, value1, value2, meta) rows by path_id."""
+        params_by_path = {}
+        async with self._engine.begin() as conn:
+            params_result = await conn.execute(
+                select(
+                    self.params.c.path_id,
+                    self.params.c.type, self.params.c.name,
+                    self.params.c.value1, self.params.c.value2, self.params.c.meta
+                ).where(
+                    self.params.c.path_id.in_(path_ids)
+                ).order_by(self.params.c.path_id, self.params.c.type, self.params.c.position)
+            )
+        for param_row in params_result.fetchall():
+            params_by_path.setdefault(param_row[0], []).append(param_row[1:])
+        return params_by_path
+
+    @staticmethod
+    def _build_request(
+            path_row,
+            params: Iterable[tuple],
+            path_id: int,
+    ) -> Request:
+        """Rebuild a Request from its paths row and its (type, name, value1, value2, meta) params rows."""
+        get_params = []
+        post_params = []
+        file_params = []
+
+        for param_type, name, value1, value2, meta in params:
+            if param_type == "GET":
+                get_params.append([name, value1])
+            elif param_type == "POST":
+                if name == RAW_BODY_PARAM and not post_params:
+                    # First POST parameter is the raw body marker: we have raw content
+                    post_params = value1
+                elif isinstance(post_params, list):
+                    post_params.append([name, value1])
+            elif param_type == "FILE":
+                if meta:
+                    file_params.append([name, (value1, value2, meta)])
+                else:
+                    file_params.append([name, (value1, value2)])
+            else:
+                raise ValueError(f"Unknown param type {param_type}")
+
+        request = Request(
+            path_row.path,
+            method=path_row.method,
+            encoding=path_row.encoding,
+            enctype=path_row.enctype,
+            referer=path_row.referer,
+            get_params=get_params,
+            post_params=post_params,
+            file_params=file_params,
+            headers=path_row.headers
+        )
+        request.link_depth = path_row.depth
+        request.path_id = path_id
+        return request
+
+    @staticmethod
+    def _build_response(
+            url: str, status_code: int, headers: Optional[httpx.Headers], body: Optional[bytes]
+    ) -> Response:
+        """Rebuild a Response from the columns of the responses table."""
+        # Copy the raw bytes: never mutate the headers object returned by SQLAlchemy,
+        # and going through str would fail on non-ASCII values.
+        response_headers = httpx.Headers(headers.raw if headers else [])
+        if "content-encoding" in response_headers:
+            # httpx would try to decompress the already decoded body, leading to an exception
+            del response_headers["content-encoding"]
+        return Response(
+            httpx.Response(
+                status_code,
+                headers=response_headers,
+                content=body or b""
+            ),
+            url,
+        )
+
     async def save_requests(self, paths_list: List[Tuple[Request, Optional[Response]]]):
         if not paths_list:
             return
@@ -360,14 +491,12 @@ class SqlPersister:
             response_ids = [await self.save_response(response, conn=conn) for _, response in paths_list]
 
             for (http_resource, response), response_id in zip(paths_list, response_ids):
-                headers_to_save = http_resource.sent_headers or http_resource.headers
-
                 if http_resource.path_id:
                     # Request was already saved but not fetched, just update to set HTTP code and headers
                     statement = self.paths.update().where(
                         self.paths.c.path_id == http_resource.path_id
                     ).values(
-                        headers=headers_to_save,
+                        headers=http_resource.sent_headers or http_resource.headers,
                         response_id=response_id
                     )
                     await conn.execute(statement)
@@ -383,86 +512,11 @@ class SqlPersister:
 
                 bigest_id += 1
 
-                # Save the request along with its parameters
-                # Beware: https://docs.sqlalchemy.org/en/14/core/tutorial.html#executing-multiple-statements
-                # When executing multiple sets of parameters, each dictionary must have the same set of keys;
-                # i.e. you can't have fewer keys in some dictionaries than others.
-                # This is because the Insert statement is compiled against the first dictionary in the list,
-                # and it’s assumed that all subsequent argument dictionaries are compatible with that statement.
+                # Save the request along with its parameters (bulk inserts: see _param_values)
                 all_path_values.append(
-                    {
-                        "path_id": bigest_id,
-                        "path": http_resource.path,
-                        "method": http_resource.method,
-                        "enctype": http_resource.enctype,
-                        "depth": http_resource.link_depth,
-                        "encoding": http_resource.encoding,
-                        "headers": headers_to_save,
-                        "referer": http_resource.referer,
-                        "response_id": response_id,
-                        "evil": False
-                    }
+                    {"path_id": bigest_id, **self._path_values(http_resource, response_id, evil=False)}
                 )
-
-                for i, (get_param_key, get_param_value) in enumerate(http_resource.get_params_ref):
-                    all_param_values.append(
-                        {
-                            "path_id": bigest_id,
-                            "type": "GET",
-                            "position": i,
-                            "name": get_param_key,
-                            "value1": get_param_value,
-                            "value2": None,
-                            "meta": None
-                        }
-                    )
-
-                post_params = http_resource.post_params_ref
-                if isinstance(post_params, list):
-                    for i, (post_param_key, post_param_value) in enumerate(post_params):
-                        all_param_values.append(
-                            {
-                                "path_id": bigest_id,
-                                "type": "POST",
-                                "position": i,
-                                "name": post_param_key,
-                                "value1": post_param_value,
-                                "value2": None,
-                                "meta": None
-                            }
-                        )
-                elif post_params:
-                    all_param_values.append(
-                        {
-                            "path_id": bigest_id,
-                            "type": "POST",
-                            "position": 0,
-                            "name": "__RAW__",
-                            "value1": post_params,
-                            "value2": None,
-                            "meta": None
-                        }
-                    )
-
-                for i, (file_param_key, file_param_value) in enumerate(http_resource.file_params_ref):
-                    # file_param_value will be something like ['pix.gif', 'GIF89a', 'image/gif']
-                    # just keep the file name
-                    if len(file_param_value) == 3:
-                        meta = file_param_value[2]
-                    else:
-                        meta = None
-
-                    all_param_values.append(
-                        {
-                            "path_id": bigest_id,
-                            "type": "FILE",
-                            "position": i,
-                            "name": file_param_key,
-                            "value1": file_param_value[0],
-                            "value2": file_param_value[1],
-                            "meta": meta
-                        }
-                    )
+                all_param_values.extend(self._param_values(http_resource, bigest_id))
 
             if all_path_values:
                 await conn.execute(self.paths.insert(), all_path_values)
@@ -489,8 +543,6 @@ class SqlPersister:
             return result.inserted_primary_key[0]
 
     async def save_request(self, http_resource: Request, response: Response = None):
-        headers_to_save = http_resource.sent_headers or http_resource.headers
-
         async with self._engine.begin() as conn:
             response_id = await self.save_response(response, conn=conn)
             if http_resource.path_id:
@@ -498,89 +550,19 @@ class SqlPersister:
                 statement = self.paths.update().where(
                     self.paths.c.path_id == http_resource.path_id
                 ).values(
-                    headers=headers_to_save,
+                    headers=http_resource.sent_headers or http_resource.headers,
                     response_id=response_id
                 )
                 await conn.execute(statement)
                 return
 
             # as we have a unique request let's do insertion the classic way
-            statement = self.paths.insert().values(
-                path=http_resource.path,
-                method=http_resource.method,
-                enctype=http_resource.enctype,
-                depth=http_resource.link_depth,
-                encoding=http_resource.encoding,
-                headers=headers_to_save,
-                referer=http_resource.referer,
-                response_id=response_id,
-                evil=False
+            result = await conn.execute(
+                self.paths.insert().values(**self._path_values(http_resource, response_id, evil=False))
             )
-
-            result = await conn.execute(statement)
-
             path_id = result.inserted_primary_key[0]
-            all_values = []
-            for i, (get_param_key, get_param_value) in enumerate(http_resource.get_params_ref):
-                all_values.append(
-                    {
-                        "path_id": path_id,
-                        "type": "GET",
-                        "position": i,
-                        "name": get_param_key,
-                        "value1": get_param_value,
-                        "value2": None,
-                        "meta": None
-                    }
-                )
 
-            post_params = http_resource.post_params_ref
-            if isinstance(post_params, list):
-                for i, (post_param_key, post_param_value) in enumerate(post_params):
-                    all_values.append(
-                        {
-                            "path_id": path_id,
-                            "type": "POST",
-                            "position": i,
-                            "name": post_param_key,
-                            "value1": post_param_value,
-                            "value2": None,
-                            "meta": None
-                        }
-                    )
-            elif post_params:
-                all_values.append(
-                    {
-                        "path_id": path_id,
-                        "type": "POST",
-                        "position": 0,
-                        "name": "__RAW__",
-                        "value1": post_params,
-                        "value2": None,
-                        "meta": None
-                    }
-                )
-
-            for i, (file_param_key, file_param_value) in enumerate(http_resource.file_params_ref):
-                # file_param_value will be something like ['pix.gif', 'GIF89a', 'image/gif']
-                # just keep the file name
-                if len(file_param_value) == 3:
-                    meta = file_param_value[2]
-                else:
-                    meta = None
-
-                all_values.append(
-                    {
-                        "path_id": path_id,
-                        "type": "FILE",
-                        "position": i,
-                        "name": file_param_key,
-                        "value1": file_param_value[0],
-                        "value2": file_param_value[1],
-                        "meta": meta
-                    }
-                )
-
+            all_values = self._param_values(http_resource, path_id)
             if all_values:
                 await conn.execute(self.params.insert(), all_values)
 
@@ -636,19 +618,7 @@ class SqlPersister:
             attacked_path_ids = {r[0] for r in attack_result.fetchall()}
 
         # Pre-fetch all params grouped by path_id in one query to avoid N+1 on params
-        params_by_path = {}
-        async with self._engine.begin() as conn:
-            params_result = await conn.execute(
-                select(
-                    self.params.c.path_id,
-                    self.params.c.type, self.params.c.name,
-                    self.params.c.value1, self.params.c.value2, self.params.c.meta
-                ).where(
-                    self.params.c.path_id.in_(path_ids)
-                ).order_by(self.params.c.path_id, self.params.c.type, self.params.c.position)
-            )
-        for param_row in params_result.fetchall():
-            params_by_path.setdefault(param_row[0], []).append(param_row[1:])
+        params_by_path = await self._fetch_params(path_ids)
 
         for row in rows:
             path_id = row.path_id
@@ -656,59 +626,12 @@ class SqlPersister:
             if module and path_id in attacked_path_ids:
                 continue
 
-            get_params = []
-            post_params = []
-            file_params = []
-
-            for param_type, name, value1, value2, meta in params_by_path.get(path_id, []):
-                if param_type == "GET":
-                    get_params.append([name, value1])
-                elif param_type == "POST":
-                    if name == "__RAW__" and not post_params:
-                        # First POST parameter is __RAW__, it should mean that we have raw content
-                        post_params = value1
-                    elif isinstance(post_params, list):
-                        post_params.append([name, value1])
-                elif param_type == "FILE":
-                    if meta:
-                        file_params.append([name, (value1, value2, meta)])
-                    else:
-                        file_params.append([name, (value1, value2)])
-                else:
-                    raise ValueError(f"Unknown param type {param_type}")
-
-            request = Request(
-                row.path,
-                method=row.method,
-                encoding=row.encoding,
-                enctype=row.enctype,
-                referer=row.referer,
-                get_params=get_params,
-                post_params=post_params,
-                file_params=file_params,
-                headers=row.headers
-            )
-
-            request.link_depth = row.depth
-            request.path_id = path_id
+            request = self._build_request(row, params_by_path.get(path_id, []), path_id)
 
             # Build response from pre-fetched JOIN data instead of a separate query
             response = None
             if row.resp_url is not None and row.resp_status_code is not None:
-                # Defensive copy: avoid mutating the headers object returned by SQLAlchemy.
-                # Copy the raw bytes: going through str would fail on non-ASCII values.
-                resp_headers = httpx.Headers(row.resp_headers.raw if row.resp_headers else [])
-                if "content-encoding" in resp_headers:
-                    # httpx would try to decompress the already decoded body
-                    del resp_headers["content-encoding"]
-                response = Response(
-                    httpx.Response(
-                        row.resp_status_code,
-                        headers=resp_headers,
-                        content=row.resp_body or b""
-                    ),
-                    row.resp_url,
-                )
+                response = self._build_response(row.resp_url, row.resp_status_code, row.resp_headers, row.resp_body)
 
             yield request, response
 
@@ -848,85 +771,17 @@ class SqlPersister:
             wstg: Optional[List[str]] = None,
             response: Response = None
     ):
-        headers_to_save = request.sent_headers or request.headers
-
         async with self._engine.begin() as conn:
             response_id = await self.save_response(response, conn=conn)
 
             # Save the request along with its parameters
-            result = await conn.execute(self.paths.insert().values(
-                path=request.path,
-                method=request.method,
-                enctype=request.enctype,
-                depth=request.link_depth,
-                encoding=request.encoding,
-                headers=headers_to_save,
-                referer=request.referer,
-                response_id=response_id,
-                evil=True,
-            ))
+            result = await conn.execute(
+                self.paths.insert().values(**self._path_values(request, response_id, evil=True))
+            )
             # path_id is the ID of the evil path
             path_id = result.inserted_primary_key[0]
 
-            all_values = []
-            for i, (get_param_key, get_param_value) in enumerate(request.get_params_ref):
-                all_values.append(
-                    {
-                        "path_id": path_id,
-                        "type": "GET",
-                        "position": i,
-                        "name": get_param_key,
-                        "value1": get_param_value,
-                        "value2": None,
-                        "meta": None
-                    }
-                )
-
-            post_params = request.post_params_ref
-            if isinstance(post_params, list):
-                for i, (post_param_key, post_param_value) in enumerate(post_params):
-                    all_values.append(
-                        {
-                            "path_id": path_id,
-                            "type": "POST",
-                            "position": i,
-                            "name": post_param_key,
-                            "value1": post_param_value,
-                            "value2": None,
-                            "meta": None
-                        }
-                    )
-            elif post_params:
-                all_values.append(
-                    {
-                        "path_id": path_id,
-                        "type": "POST",
-                        "position": 0,
-                        "name": "__RAW__",
-                        "value1": post_params,
-                        "value2": None,
-                        "meta": None
-                    }
-                )
-
-            for i, (file_param_key, file_param_value) in enumerate(request.file_params_ref):
-                if len(file_param_value) == 3:
-                    meta = file_param_value[2]
-                else:
-                    meta = None
-
-                all_values.append(
-                    {
-                        "path_id": path_id,
-                        "type": "FILE",
-                        "position": i,
-                        "name": file_param_key,
-                        "value1": file_param_value[0],
-                        "value2": file_param_value[1],
-                        "meta": meta
-                    }
-                )
-
+            all_values = self._param_values(request, path_id)
             if all_values:
                 await conn.execute(self.params.insert(), all_values)
 
@@ -957,21 +812,7 @@ class SqlPersister:
         if not row:
             return None
 
-        headers = row.headers
-        if "content-encoding" in headers:
-            # httpx will try to decompress the content if it sees the following header, leading to an exception
-            del headers["content-encoding"]
-
-        response = Response(
-            httpx.Response(
-                row.status_code,
-                headers=headers,
-                content=row.body
-            ),
-            row.url,
-        )
-
-        return response
+        return self._build_response(row.url, row.status_code, row.headers, row.body)
 
     async def get_path_by_id(self, path_id):
         path_id = int(path_id)
@@ -982,53 +823,8 @@ class SqlPersister:
         if not row:
             return None
 
-        get_params = []
-        post_params = []
-        file_params = []
-
-        statement = select(
-            self.params.c.type, self.params.c.name, self.params.c.value1, self.params.c.value2, self.params.c.meta
-        ).where(self.params.c.path_id == path_id).order_by(self.params.c.type, self.params.c.position)
-
-        async with self._engine.begin() as conn:
-            async_result = await conn.stream(statement)
-
-            async for param_row in async_result:
-                name = param_row[1]
-                value1 = param_row[2]
-
-                if param_row[0] == "GET":
-                    get_params.append([name, value1])
-                elif param_row[0] == "POST":
-                    if name == "__RAW__" and not post_params:
-                        # First POST parameter is __RAW__, it should mean that we have raw content
-                        post_params = value1
-                    elif isinstance(post_params, list):
-                        post_params.append([name, value1])
-                elif param_row[0] == "FILE":
-                    if param_row[4]:
-                        file_params.append([name, (value1, param_row[3], param_row[4])])
-                    else:
-                        file_params.append([name, (value1, param_row[3])])
-                else:
-                    raise ValueError(f"Unknown param type {param_row[0]}")
-
-            request = Request(
-                row[1],
-                method=row[2],
-                encoding=row[5],
-                enctype=row[3],
-                referer=row[7],
-                get_params=get_params,
-                post_params=post_params,
-                file_params=file_params,
-                headers=row[6]
-            )
-
-            request.link_depth = row[4]
-            request.path_id = path_id
-
-            return request
+        params_by_path = await self._fetch_params([path_id])
+        return self._build_request(row, params_by_path.get(path_id, []), path_id)
 
     async def get_payloads(self) -> AsyncIterator[Payload]:
         # JOIN payloads with paths and responses to avoid N+1 queries
@@ -1061,69 +857,23 @@ class SqlPersister:
             return
 
         # Pre-fetch all params for the evil path_ids in one query
-        evil_path_ids = [row.evil_path_id for row in payload_rows]
-        params_by_path = {}
-        async with self._engine.begin() as conn:
-            params_result = await conn.execute(
-                select(
-                    self.params.c.path_id,
-                    self.params.c.type, self.params.c.name,
-                    self.params.c.value1, self.params.c.value2, self.params.c.meta
-                ).where(
-                    self.params.c.path_id.in_(evil_path_ids)
-                ).order_by(self.params.c.path_id, self.params.c.type, self.params.c.position)
-            )
-        for param_row in params_result.fetchall():
-            params_by_path.setdefault(param_row[0], []).append(param_row[1:])
+        params_by_path = await self._fetch_params([row.evil_path_id for row in payload_rows])
 
         for row in payload_rows:
-            get_params = []
-            post_params = []
-            file_params = []
-
-            for param_type, name, value1, value2, meta in params_by_path.get(row.evil_path_id, []):
-                if param_type == "GET":
-                    get_params.append([name, value1])
-                elif param_type == "POST":
-                    if name == "__RAW__" and not post_params:
-                        post_params = value1
-                    elif isinstance(post_params, list):
-                        post_params.append([name, value1])
-                elif param_type == "FILE":
-                    if meta:
-                        file_params.append([name, (value1, value2, meta)])
-                    else:
-                        file_params.append([name, (value1, value2)])
-                else:
-                    raise ValueError(f"Unknown param type {param_type}")
-
-            evil_request = Request(
-                row.evil_path,
+            evil_path = _EvilPathRow(
+                path=row.evil_path,
                 method=row.evil_method,
-                encoding=row.evil_encoding,
                 enctype=row.evil_enctype,
+                depth=row.evil_depth,
+                encoding=row.evil_encoding,
+                headers=row.evil_headers,
                 referer=row.evil_referer,
-                get_params=get_params,
-                post_params=post_params,
-                file_params=file_params,
-                headers=row.evil_headers
             )
-            evil_request.link_depth = row.evil_depth
-            evil_request.path_id = row.evil_path_id
+            evil_request = self._build_request(evil_path, params_by_path.get(row.evil_path_id, []), row.evil_path_id)
 
             response = None
             if row.response_id and row.resp_url is not None:
-                resp_headers = row.resp_headers
-                if resp_headers and "content-encoding" in resp_headers:
-                    del resp_headers["content-encoding"]
-                response = Response(
-                    httpx.Response(
-                        row.resp_status_code,
-                        headers=resp_headers,
-                        content=row.resp_body
-                    ),
-                    row.resp_url,
-                )
+                response = self._build_response(row.resp_url, row.resp_status_code, row.resp_headers, row.resp_body)
 
             yield Payload(
                 evil_request,
