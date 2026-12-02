@@ -380,3 +380,59 @@ async def test_offsite_redirect_allowed_on_demand():
         assert response.status == 200
         assert response.content == "DATA"
         assert cdn_route.called
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_urlencoded_post_keeps_duplicates_order_and_valueless_params():
+    request = Request(
+        "http://perdu.com/",
+        method="POST",
+        post_params=[["a", "1"], ["b", "x"], ["a", "2"], ["flag", None], ["s", "a b'/"], ["t", True]],
+    )
+    route = respx.post("http://perdu.com/").mock(return_value=httpx.Response(200, text="OK"))
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        await crawler.async_send(request)
+
+    caught_request = route.calls[0].request
+    assert caught_request.headers["Content-Type"] == "application/x-www-form-urlencoded"
+    # Same encoding as httpx (space as '+') but duplicates, order and the bare "flag" are kept
+    assert caught_request.content == b"a=1&b=x&a=2&flag&s=a+b%27%2F&t=true"
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_urlencoded_body_without_enctype_gets_form_content_type():
+    request = Request("http://perdu.com/", method="DELETE", post_params=[["id", "1"], ["id", "2"]])
+    route = respx.delete("http://perdu.com/").mock(return_value=httpx.Response(200, text="OK"))
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        await crawler.async_send(request)
+
+    caught_request = route.calls[0].request
+    assert caught_request.headers["Content-Type"] == "application/x-www-form-urlencoded"
+    assert caught_request.content == b"id=1&id=2"
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_multipart_post_keeps_duplicate_fields():
+    request = Request(
+        "http://perdu.com/",
+        method="POST",
+        post_params=[["tag[]", "red"], ["tag[]", "blue"]],
+        file_params=[["upload", ("pix.gif", b"GIF89a", "image/gif")]],
+    )
+    route = respx.post("http://perdu.com/").mock(return_value=httpx.Response(200, text="OK"))
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        await crawler.async_send(request)
+
+    body = route.calls[0].request.content
+    assert body.count(b'name="tag[]"') == 2
+    assert b"red" in body and b"blue" in body
+    assert b"GIF89a" in body
