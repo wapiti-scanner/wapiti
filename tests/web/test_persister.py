@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.parsers.html_parser import Html
-from wapitiCore.net.sql_persister import SqlPersister
+from wapitiCore.net.sql_persister import SqlPersister, HeadersType
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler, Response
 
@@ -360,12 +360,62 @@ async def test_headers_round_trip_keeps_duplicates_and_case_insensitivity(tmp_pa
     assert stored_request.headers["x-custom"] == "sent"
     assert stored_response.headers["content-type"] == "text/html"
 
-    # The column itself keeps duplicate headers (get_links merges them when rebuilding the response)
+    # The column itself keeps duplicate headers
     async with persister._engine.begin() as conn:
         row = (await conn.execute(select(persister.responses.c.headers))).fetchone()
     assert isinstance(row.headers, httpx.Headers)
     assert row.headers.get_list("set-cookie") == ["a=1", "b=2"]
     await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_non_ascii_headers_round_trip_byte_for_byte(tmp_path):
+    persister = SqlPersister(str(tmp_path / "crawl.db"))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+
+    raw_response_headers = [
+        (b"Location", b"/caf\xe9"),  # latin-1
+        (b"Content-Disposition", b"attachment; filename=\"\xc3\xa9t\xc3\xa9.txt\""),  # UTF-8
+        (b"X-Broken", b"\xff\x00\x80"),  # not valid in any text encoding
+        (b"Set-Cookie", b"a=1"),
+        (b"Set-Cookie", b"b=2"),
+    ]
+    request = Request("http://perdu.com/?k=v")
+    request.set_sent_headers(httpx.Headers([(b"X-Sent", b"caf\xe9")]))
+    response = Response(httpx.Response(200, headers=raw_response_headers, text="Hello"), "http://perdu.com/?k=v")
+    await persister.save_request(request, response)
+
+    async with persister._engine.begin() as conn:
+        row = (await conn.execute(select(persister.responses.c.headers))).fetchone()
+    # httpx appends Content-Length and Content-Type for the text body
+    assert row.headers.raw[:len(raw_response_headers)] == raw_response_headers
+    assert row.headers["location"] == "/caf\xe9"
+
+    links = [__ async for __ in persister.get_links()]
+    assert len(links) == 1
+    stored_request, stored_response = links[0]
+    assert stored_request.headers.raw == [(b"X-Sent", b"caf\xe9")]
+    assert stored_response.headers.get_list("set-cookie") == ["a=1", "b=2"]
+    await persister.close()
+
+
+def test_headers_type_reads_legacy_json_list():
+    # Format written by Wapiti 3.3.3 to 3.3.5: decoded strings, lowercase names
+    legacy = json.dumps(
+        [["content-type", "text/html"], ["location", "/été"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]]
+    )
+    headers = HeadersType().process_result_value(legacy, None)
+    assert isinstance(headers, httpx.Headers)
+    assert headers["content-type"] == "text/html"
+    assert headers.get_list("set-cookie") == ["a=1", "b=2"]
+    assert headers.raw[1] == (b"location", "/été".encode("utf-8"))
+
+
+def test_headers_type_stores_ascii_json():
+    stored = HeadersType().process_bind_param(httpx.Headers([(b"Location", b"/caf\xe9\x00")]), None)
+    stored.encode("ascii")  # must not raise: portable to any database
+    assert HeadersType().process_result_value(stored, None).raw == [(b"Location", b"/caf\xe9\x00")]
 
 
 @pytest.mark.asyncio
