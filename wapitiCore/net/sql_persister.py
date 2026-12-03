@@ -26,7 +26,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List
 import httpx
 from sqlalchemy import (Boolean, Column, ForeignKey, Index, Integer, MetaData,
                         String, Table, Text, LargeBinary, TypeDecorator, and_,
-                        event, literal_column, select)
+                        event, literal_column, select, text)
 from sqlalchemy.sql.functions import max as sql_max
 from sqlalchemy.sql.functions import count as sql_count
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
@@ -38,16 +38,28 @@ Payload = namedtuple("Payload", "evil_request,category,level,parameter,info,type
 # Bump when the on-disk layout of a session database changes in a way older code can't read,
 # and register in SESSION_MIGRATIONS how to convert a session from the previous format.
 # Format 2 stores HTTP headers as JSON (previous sessions used pickle, which executes code on load).
-SESSION_FORMAT = 2
+# Format 3 adds paths.query: the query string of a request as it is sent.
+SESSION_FORMAT = 3
 SESSION_FORMAT_KEY = "session_format"
 
 # A migration converts a session from format N (the key) to format N + 1, inside the transaction it is given.
 # It returns how many requests it had to drop because they could not be converted.
 SessionMigration = Callable[["SqlPersister", AsyncConnection], Awaitable[int]]
 SESSION_MIGRATIONS: Dict[int, SessionMigration] = {}
+
+
+async def _add_query_column(persister: "SqlPersister", conn: AsyncConnection) -> int:
+    """Format 2 to 3: the requests already stored keep a NULL query and are still rebuilt from their parameters."""
+    await conn.execute(text(f"ALTER TABLE {persister.paths.name} ADD COLUMN query TEXT"))
+    return 0
+
+
+SESSION_MIGRATIONS[2] = _add_query_column
 # Name of the single POST param row holding a raw body (JSON, XML...)
 RAW_BODY_PARAM = "__RAW__"
-_EvilPathRow = namedtuple("_EvilPathRow", ["path", "method", "enctype", "depth", "encoding", "headers", "referer"])
+_EvilPathRow = namedtuple(
+    "_EvilPathRow", ["path", "query", "method", "enctype", "depth", "encoding", "headers", "referer"]
+)
 
 
 class IncompatibleSessionError(Exception):
@@ -199,6 +211,8 @@ class SqlPersister:
             f"{table_prefix}paths", self.metadata,
             Column("path_id", Integer, primary_key=True),
             Column("path", Text, nullable=False),  # URL, can be huge
+            # Query string as sent on the wire. NULL: request stored by an older version, see its GET params
+            Column("query", Text),
             Column("method", String(length=16), nullable=False),  # HTTP method
             Column("enctype", String(length=255), nullable=False),  # HTTP request encoding (like multipart...)
             Column("depth", Integer, nullable=False),
@@ -404,6 +418,7 @@ class SqlPersister:
         """Column values of the paths table for a request."""
         return {
             "path": request.path,
+            "query": request.query,
             "method": request.method,
             "enctype": request.enctype,
             "depth": request.link_depth,
@@ -470,14 +485,23 @@ class SqlPersister:
             params: Iterable[tuple],
             path_id: int,
     ) -> Request:
-        """Rebuild a Request from its paths row and its (type, name, value1, value2, meta) params rows."""
+        """Rebuild a Request from its paths row and its (type, name, value1, value2, meta) params rows.
+
+        The query string comes from the paths row, which holds it as it was sent. The GET params rows are only
+        an index of it, except for the requests stored before the query column existed.
+        """
+        url = path_row.path
+        if path_row.query:
+            url += f"?{path_row.query}"
+
         get_params = []
         post_params = []
         file_params = []
 
         for param_type, name, value1, value2, meta in params:
             if param_type == "GET":
-                get_params.append([name, value1])
+                if path_row.query is None:
+                    get_params.append([name, value1])
             elif param_type == "POST":
                 if name == RAW_BODY_PARAM and not post_params:
                     # First POST parameter is the raw body marker: we have raw content
@@ -493,7 +517,7 @@ class SqlPersister:
                 raise ValueError(f"Unknown param type {param_type}")
 
         request = Request(
-            path_row.path,
+            url,
             method=path_row.method,
             encoding=path_row.encoding,
             enctype=path_row.enctype,
@@ -884,6 +908,7 @@ class SqlPersister:
         statement = select(
             self.payloads,
             self.paths.c.path.label("evil_path"),
+            self.paths.c.query.label("evil_query"),
             self.paths.c.method.label("evil_method"),
             self.paths.c.enctype.label("evil_enctype"),
             self.paths.c.depth.label("evil_depth"),
@@ -915,6 +940,7 @@ class SqlPersister:
         for row in payload_rows:
             evil_path = _EvilPathRow(
                 path=row.evil_path,
+                query=row.evil_query,
                 method=row.evil_method,
                 enctype=row.evil_enctype,
                 depth=row.evil_depth,

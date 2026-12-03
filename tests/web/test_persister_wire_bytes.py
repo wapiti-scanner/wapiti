@@ -21,8 +21,20 @@ CASES = {
     "get_query": (
         lambda: Request("http://perdu.com/a?q=a+b&r=a%20b&s=a%2Bb&t=%E9&flag"),
         "GET",
-        # known flaw: '+' becomes %20 and %E9 (latin-1) is replaced by U+FFFD
-        b"/a?q=a%20b&r=a%20b&s=a%2Bb&t=%EF%BF%BD&flag",
+        b"/a?q=a+b&r=a%20b&s=a%2Bb&t=%E9&flag",
+        b"",
+    ),
+    "get_query_broken_on_purpose": (
+        # Invalid escape, overlong UTF-8, empty pairs, semicolon, quote: a scanner must be able to send them
+        lambda: Request("http://perdu.com/a?x=%ZZ&y=%C0%AE&&z=1;id&w='or'1&v=a b\u00e9"),
+        "GET",
+        b"/a?x=%ZZ&y=%C0%AE&&z=1;id&w='or'1&v=a%20b%C3%A9",
+        b"",
+    ),
+    "get_list": (
+        lambda: Request("http://perdu.com/a", get_params=[["q", "a b"], ["q", "a+b"], ["flag", None], ["e", ""]]),
+        "GET",
+        b"/a?q=a%20b&q=a%2Bb&flag&e=",
         b"",
     ),
     "post_list": (

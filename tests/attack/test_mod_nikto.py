@@ -51,14 +51,14 @@ async def test_whole_stuff():
         assert persister.add_payload.call_args_list[0][1]["module"] == "nikto"
         assert persister.add_payload.call_args_list[0][1]["category"] == "Potentially dangerous file"
         assert persister.add_payload.call_args_list[0][1]["request"].url == (
-            "http://perdu.com/cgi-bin/a1disp3.cgi?..%2F..%2F..%2F..%2F..%2F..%2F..%2F..%2F..%2F..%2Fetc%2Fpasswd"
+            "http://perdu.com/cgi-bin/a1disp3.cgi?../../../../../../../../../../etc/passwd"
         )
         assert (
                    "This CGI allows attackers read arbitrary files on the host"
                ) in persister.add_payload.call_args_list[0][1]["info"]
 
         assert persister.add_payload.call_args_list[1][1]["request"].url == (
-            "http://perdu.com/phphd_downloads/common.php?phphd_real_path=http%3A%2F%2Fwapiti3.ovh%2Fe.php"
+            "http://perdu.com/phphd_downloads/common.php?phphd_real_path=http://wapiti3.ovh/e.php"
         )
         assert "Remote File Inclusion (RFI)" in persister.add_payload.call_args_list[1][1]["info"]
 
@@ -109,7 +109,7 @@ async def test_false_positives():
         assert persister.add_payload.call_args_list[0][1]["module"] == "nikto"
         assert persister.add_payload.call_args_list[0][1]["category"] == "Potentially dangerous file"
         assert persister.add_payload.call_args_list[0][1]["request"].url == (
-            "http://perdu.com/opendir.php?%2Fetc%2Fpasswd"
+            "http://perdu.com/opendir.php?/etc/passwd"
         )
         assert (
                    "This PHP-Nuke CGI allows attackers to read"
