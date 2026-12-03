@@ -1,7 +1,9 @@
 """The request line Wapiti writes on a real socket: respx stops before the HTTP library serializes the request."""
 import asyncio
 import re
+import socket
 import ssl
+import struct
 from pathlib import Path
 
 import pytest
@@ -58,6 +60,52 @@ class RecordingServer:
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
         await writer.drain()
         writer.close()
+
+    async def __aenter__(self):
+        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        self.port = self._server.sockets[0].getsockname()[1]
+        return self
+
+    async def __aexit__(self, *_):
+        self._server.close()
+        await self._server.wait_closed()
+
+
+class Socks5Relay:
+    """Minimal SOCKS5 proxy (no authentication, CONNECT only) relaying bytes to the requested destination."""
+
+    def __init__(self):
+        self.destinations = []
+        self.port = 0
+        self._server = None
+
+    @staticmethod
+    async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        try:
+            while data := await reader.read(4096):
+                writer.write(data)
+                await writer.drain()
+        except ConnectionError:
+            pass
+        finally:
+            writer.close()
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        _version, methods_count = await reader.readexactly(2)
+        await reader.readexactly(methods_count)
+        writer.write(b"\x05\x00")  # no authentication
+        _version, _command, _reserved, address_type = await reader.readexactly(4)
+        if address_type == 1:
+            host = socket.inet_ntoa(await reader.readexactly(4))
+        else:
+            host = (await reader.readexactly((await reader.readexactly(1))[0])).decode()
+        port = struct.unpack("!H", await reader.readexactly(2))[0]
+        self.destinations.append((host, port))
+
+        remote_reader, remote_writer = await asyncio.open_connection(host, port)
+        writer.write(b"\x05\x00\x00\x01" + bytes(6))  # success
+        await writer.drain()
+        await asyncio.gather(self._pipe(reader, remote_writer), self._pipe(remote_reader, writer))
 
     async def __aenter__(self):
         self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
@@ -136,3 +184,21 @@ async def test_digest_authentication_signs_the_target_that_is_sent():
         assert server.request_lines == [b"GET /digest/../x?q=a%20b HTTP/1.1"] * 2
         # A server checks the uri of the digest against the request line
         assert server.digest_uris == [b"/digest/../x?q=a%20b"]
+
+
+@pytest.mark.asyncio
+async def test_request_line_is_kept_through_a_socks_proxy():
+    async with RecordingServer() as server, Socks5Relay() as socks:
+        root = f"http://127.0.0.1:{server.port}"
+        async with _crawler(root, proxy=f"socks5://127.0.0.1:{socks.port}/") as crawler:
+            await crawler.async_send(Request(f"{root}/a/../b?q=a b"))
+            response = await crawler.async_send(Request(f"{root}/redirect?a=b"), follow_redirects=True)
+
+        assert response.status == 200
+        assert set(socks.destinations) == {("127.0.0.1", server.port)}
+        # A SOCKS proxy relays bytes: the request line is the one sent without a proxy
+        assert server.request_lines == [
+            b"GET /a/../b?q=a%20b HTTP/1.1",
+            b"GET /redirect?a=b HTTP/1.1",
+            b"GET /page?x=a+b HTTP/1.1",
+        ]
