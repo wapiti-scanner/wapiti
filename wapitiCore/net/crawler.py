@@ -259,6 +259,20 @@ class AsyncCrawler:
 
         return self._scope is not None and self._scope.check(str(destination))
 
+    @staticmethod
+    def _set_target(httpx_request: httpx.Request, request: web.Request):
+        """Make httpx write the request target computed by the Request object instead of its own rewrite of the URL.
+
+        httpx removes the dot segments of the path (/a/../b is sent as /b), which defeats path traversal
+        payloads, and offers no public way to opt out. The path and query are set on the URL it already parsed:
+        everything derived from the URL (request line, absolute form for a proxy, digest authentication,
+        resolution of a relative redirect) then agrees with what is sent.
+        """
+        path, has_query, query = request.target.decode("ascii").partition("?")
+        url = httpx_request.url
+        # pylint: disable=protected-access
+        url._uri_reference = url._uri_reference._replace(path=path, query=query if has_query else None)
+
     async def _send(
             self,
             request: httpx.Request,
@@ -365,6 +379,7 @@ class AsyncCrawler:
             final_httpx_request = self._client.build_request(
                 "GET", resource.url, headers=final_headers, timeout=timeout
             )
+            self._set_target(final_httpx_request, resource)
         except UnicodeEncodeError as exc:
             raise httpx.InvalidURL(f"Request contains non-encodable characters: {exc}") from exc
         resource.set_sent_headers(final_httpx_request.headers)
@@ -447,14 +462,14 @@ class AsyncCrawler:
 
             final_httpx_request = self._client.build_request(
                 method,
-                form.path,
-                params=form.get_params,
+                form.url,
                 data=post_params,  # multipart fields only, grouped by name
                 content=content,
                 files=file_params,
                 headers=form_headers,
                 timeout=self.timeout if timeout is None else httpx.Timeout(timeout)
             )
+            self._set_target(final_httpx_request, form)
         except UnicodeEncodeError as exc:
             raise httpx.InvalidURL(f"Request contains non-encodable characters: {exc}") from exc
         form.set_sent_headers(final_httpx_request.headers)
