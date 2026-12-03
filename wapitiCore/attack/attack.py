@@ -621,7 +621,8 @@ class Mutator:
                     )
 
                     evil_req = Request(
-                        f"{request.path}?{quote(raw_payload)}",
+                        # The query string of a URL is sent as is: encode everything, like a parameter value
+                        f"{request.path}?{quote(raw_payload, safe='')}",
                         method=request.method,
                         referer=referer,
                         link_depth=request.link_depth,

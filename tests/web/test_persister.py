@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import httpx
 import respx
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.parsers.html_parser import Html
@@ -437,7 +437,9 @@ async def test_session_without_format_marker_is_rejected(tmp_path):
     # A session with the current marker opens fine
     persister = SqlPersister(str(db_file))
     async with persister._engine.begin() as conn:
-        await conn.execute(persister.scan_infos.insert().values(key=SESSION_FORMAT_KEY, value="2"))
+        await conn.execute(
+            persister.scan_infos.insert().values(key=SESSION_FORMAT_KEY, value=str(sql_persister.SESSION_FORMAT))
+        )
     await persister.create()
     await persister.close()
 
@@ -466,30 +468,32 @@ async def test_old_session_is_migrated_step_by_step_and_drops_what_it_cannot_con
     db_file = tmp_path / "crawl.db"
     await _session_with_two_requests(db_file)
 
+    # The session was just written in the current format: pretend two newer formats exist
+    current = sql_persister.SESSION_FORMAT
     calls = []
 
-    async def from_2_to_3(persister, conn):
-        calls.append(2)
+    async def first_step(persister, conn):
+        calls.append(current)
         # Pretend the second request can't be converted
         result = await conn.execute(select(persister.paths.c.path_id).where(persister.paths.c.path.like("%/drop")))
         await persister.delete_paths(conn, [row.path_id for row in result.fetchall()])
         return 1
 
-    async def from_3_to_4(persister, conn):
-        calls.append(3)
+    async def second_step(persister, conn):
+        calls.append(current + 1)
         await conn.execute(persister.scan_infos.insert().values(key="migrated", value="yes"))
         return 0
 
-    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", 4)
-    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, 2, from_2_to_3)
-    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, 3, from_3_to_4)
+    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", current + 2)
+    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, current, first_step)
+    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, current + 1, second_step)
 
     persister = SqlPersister(str(db_file))
     await persister.create()
     await persister.close()
 
-    assert calls == [2, 3]
-    assert await _paths_and_format(db_file) == (["http://perdu.com/keep"], 4)
+    assert calls == [current, current + 1]
+    assert await _paths_and_format(db_file) == (["http://perdu.com/keep"], current + 2)
 
     # Already migrated: nothing runs again
     calls.clear()
@@ -508,15 +512,16 @@ async def test_failed_migration_leaves_the_session_untouched(tmp_path, monkeypat
         await persister.delete_paths(conn, [1, 2])
         raise ValueError("boom")
 
-    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", 3)
-    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, 2, broken)
+    current = sql_persister.SESSION_FORMAT
+    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", current + 1)
+    monkeypatch.setitem(sql_persister.SESSION_MIGRATIONS, current, broken)
 
     with pytest.raises(sql_persister.IncompatibleSessionError, match="boom"):
         await SqlPersister(str(db_file)).create()
 
     paths, session_format = await _paths_and_format(db_file)
     assert sorted(paths) == ["http://perdu.com/drop", "http://perdu.com/keep"]
-    assert session_format == 2
+    assert session_format == current
 
 
 @pytest.mark.asyncio
@@ -524,13 +529,49 @@ async def test_session_without_migration_path_or_from_newer_version_is_rejected(
     db_file = tmp_path / "crawl.db"
     await _session_with_two_requests(db_file)
 
-    # No migration registered from format 2
-    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", 3)
+    # No migration registered from the format of the session
+    current = sql_persister.SESSION_FORMAT
+    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", current + 1)
     with pytest.raises(sql_persister.IncompatibleSessionError):
         await SqlPersister(str(db_file)).create()
-    assert (await _paths_and_format(db_file))[1] == 2
+    assert (await _paths_and_format(db_file))[1] == current
 
     # Session written by a newer Wapiti
-    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", 1)
+    monkeypatch.setattr(sql_persister, "SESSION_FORMAT", current - 1)
     with pytest.raises(sql_persister.IncompatibleSessionError):
         await SqlPersister(str(db_file)).create()
+
+
+@pytest.mark.asyncio
+async def test_format_2_session_gets_the_query_column_and_keeps_its_requests(tmp_path):
+    db_file = tmp_path / "crawl.db"
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+    url = "http://perdu.com/a?q=a%20b&flag"
+    request = Request("http://perdu.com/a", get_params=[["q", "a b"], ["flag", None]])
+    await persister.save_request(request, Response(httpx.Response(200, text="OK"), url))
+    # Turn the session into what format 2 wrote: no query column, the parameters are only in the params table
+    async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+        await conn.execute(text(f"ALTER TABLE {persister.paths.name} DROP COLUMN query"))
+        await conn.execute(
+            persister.scan_infos.update().where(
+                persister.scan_infos.c.key == sql_persister.SESSION_FORMAT_KEY
+            ).values(value="2")
+        )
+    await persister.close()
+
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    # pylint: disable-next=protected-access
+    assert await persister._get_session_format() == sql_persister.SESSION_FORMAT
+
+    reloaded = [request async for request, _ in persister.get_links()]
+    assert [request.url for request in reloaded] == [url]
+    assert reloaded[0].get_params == [["q", "a b"], ["flag", None]]
+
+    # A request saved after the migration uses the new column, next to the converted one
+    await persister.save_request(Request("http://perdu.com/b?x=a+b&&y=%ZZ"), None)
+    to_browse = [request async for request in persister.get_to_browse()]
+    assert [request.url for request in to_browse] == ["http://perdu.com/b?x=a+b&&y=%ZZ"]
+    await persister.close()

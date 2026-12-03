@@ -301,9 +301,11 @@ class Request:
         """Create a new Request object.
 
         Takes the following arguments:
-            path : The path of the HTTP resource on the server. It can contain a query string.
-            get_params : A list of key/value parameters (each one is a list of two string).
-                                      Each string should already be urlencoded in the good encoding format.
+            path : The path of the HTTP resource on the server. It can contain a query string: that query string
+                                      is the wire form, it is sent as is (get_params then gives its decoded view).
+            get_params : A list of key/value parameters (each one is a list of two string), decoded.
+                                      They are encoded when the request is sent. If given, the query string of
+                                      path is ignored.
             post_params : Same structure as above but specify the parameters sent in the HTTP body.
             file_params : Same as above expect the values are a tuple (filename, file_content).
             encoding : A string specifying the encoding used to send data to this URL.
@@ -396,9 +398,12 @@ class Request:
                 self._file_params = file_params
 
         # eg: get = [['id', '25'], ['color', 'green']]
+        # Query string received as such (wire form): sent as is, the parameters being its decoded view
+        self._raw_query = None
         if not get_params:
             self._get_params = []
             if url_parts.query:
+                self._raw_query = url_parts.query
                 self._get_params = [[k, v] for k, v in parse_qsl(url_parts.query)]
         else:
             if isinstance(get_params, list):
@@ -563,8 +568,8 @@ class Request:
     @property
     def url(self) -> str:
         if not self._cached_url:
-            if self._get_params:
-                self._cached_url = f"{self._resource_path}?{self._encode_params(self._get_params)}"
+            if self.query:
+                self._cached_url = f"{self._resource_path}?{self.query}"
             else:
                 self._cached_url = self._resource_path
         return self._cached_url
@@ -578,9 +583,20 @@ class Request:
         """
         path = self._target_path if self._target_path.startswith("/") else f"/{self._target_path}"
         target = quote(path, safe=_TARGET_PATH_SAFE)
-        if self._get_params:
-            target += "?" + quote(self._encode_params(self._get_params), safe=_TARGET_QUERY_SAFE)
+        if self.query:
+            target += f"?{self.query}"
         return target.encode("ascii")
+
+    @property
+    def query(self) -> str:
+        """Query string as it is sent, without the question mark.
+
+        A query string received as such (URL given to the constructor) is kept byte for byte, only the characters
+        that can't appear on a request line are percent-encoded. Otherwise it is the encoding of the parameters.
+        """
+        if self._raw_query is not None:
+            return quote(self._raw_query, safe=_TARGET_QUERY_SAFE)
+        return quote(self._encode_params(self._get_params), safe=_TARGET_QUERY_SAFE)
 
     @property
     def fragment(self) -> str:
@@ -754,7 +770,7 @@ class Request:
 
     @property
     def encoded_params(self) -> str:
-        return self._encode_params(self._get_params)
+        return self.query
 
     @property
     def encoded_data(self) -> str:

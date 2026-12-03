@@ -128,10 +128,15 @@ async def test_request_line_is_sent_byte_for_byte():
         async with _crawler(root) as crawler:
             await crawler.async_send(Request(f"{root}/cgi-bin/../.%2e/./etc/passwd?q=a b&r=a%2Bb"))
             await crawler.async_send(Request(f"{root}/a/./b?x=a b", method="POST", post_params=[["n", "v"]]))
+            # A query string given as such is sent as is, broken encoding included
+            await crawler.async_send(Request(f"{root}/c?x=a+b&y=%ZZ&&z=%C0%AE;id&w='"))
+            await crawler.async_send(Request(f"{root}/d", get_params=[["x", "a+b"], ["flag", None]]))
 
         assert server.request_lines == [
             b"GET /cgi-bin/../.%2e/./etc/passwd?q=a%20b&r=a%2Bb HTTP/1.1",
             b"POST /a/./b?x=a%20b HTTP/1.1",
+            b"GET /c?x=a+b&y=%ZZ&&z=%C0%AE;id&w=' HTTP/1.1",
+            b"GET /d?x=a%2Bb&flag HTTP/1.1",
         ]
 
 
