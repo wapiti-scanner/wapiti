@@ -33,6 +33,13 @@ if TYPE_CHECKING:
 
 Parameters = Optional[Union[List[List[str]], str]]
 
+# Characters left as is in the path and in the query of a request target. Anything else (space, control and
+# non-ASCII characters, a few delimiters) is percent-encoded. These are the sets httpx applies to a URL.
+_TARGET_PATH_SAFE = "".join(
+    chr(i) for i in range(0x20, 0x7F) if i not in (0x20, 0x22, 0x23, 0x3C, 0x3E, 0x3F, 0x60, 0x7B, 0x7D)
+)
+_TARGET_QUERY_SAFE = "".join(chr(i) for i in range(0x20, 0x7F) if i not in (0x20, 0x22, 0x23, 0x3C, 0x3E))
+
 
 def urlparse(url: str) -> ParseResult:
     url_parts = _urlparse(url)
@@ -319,6 +326,8 @@ class Request:
 
         self._resource_path = urlunparse((url_parts.scheme, url_parts.netloc, url_parts.path, url_parts.params, '', ''))
         self._fragment = url_parts.fragment or ""
+        # Path as it must appear on the request line: dot segments and such are kept
+        self._target_path = urlunparse(('', '', url_parts.path, url_parts.params, '', '')) or "/"
 
         # Most of the members of a Request object are immutable so we compute
         # the data only one time (when asked for) and we keep it in memory for less
@@ -559,6 +568,19 @@ class Request:
             else:
                 self._cached_url = self._resource_path
         return self._cached_url
+
+    @property
+    def target(self) -> bytes:
+        """Request target (path and query) to put on the request line, byte for byte.
+
+        The HTTP library would rewrite the URL (dot segments removed, parameters encoded its own way): the
+        crawler sends this value instead, so what goes on the wire is what this object describes.
+        """
+        path = self._target_path if self._target_path.startswith("/") else f"/{self._target_path}"
+        target = quote(path, safe=_TARGET_PATH_SAFE)
+        if self._get_params:
+            target += "?" + quote(self._encode_params(self._get_params), safe=_TARGET_QUERY_SAFE)
+        return target.encode("ascii")
 
     @property
     def fragment(self) -> str:

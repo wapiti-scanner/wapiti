@@ -32,9 +32,20 @@ CASES = {
             post_params=[["a", "1"], ["a", "2"], ["flag", None], ["s", "a b'/&="]],
         ),
         "POST",
-        # known flaw: the query of a POST is serialized by httpx, unlike the query of a GET
-        b"/form?x=a+b",
+        b"/form?x=a%20b",
         b"a=1&a=2&flag&s=a+b%27%2F%26%3D",
+    ),
+    "get_dot_segments": (
+        lambda: Request("http://perdu.com/cgi-bin/../.%2e/./etc/passwd;x=1?a=b"),
+        "GET",
+        b"/cgi-bin/../.%2e/./etc/passwd;x=1?a=b",
+        b"",
+    ),
+    "get_unsafe_path": (
+        lambda: Request("http://perdu.com/caf\u00e9 <b>/${x}"),
+        "GET",
+        b"/caf%C3%A9%20%3Cb%3E/$%7Bx%7D",
+        b"",
     ),
     "post_urlencoded_string": (
         lambda: Request("http://perdu.com/login", method="POST", post_params="e=a%26b&s=a+b"),
@@ -82,8 +93,10 @@ def _normalize_boundary(request: httpx.Request) -> bytes:
 
 async def _wire(request: Request):
     """Send the request through the crawler and return (method, raw path, body) as received by the server."""
-    with respx.mock:
-        route = respx.route().mock(return_value=httpx.Response(200, text="OK"))
+    # Mock at the httpx level: the default mocker rebuilds the request from what reaches httpcore and parses the
+    # URL again, which would hide the dot segments we send
+    with respx.mock(using="httpx") as router:
+        route = router.route().mock(return_value=httpx.Response(200, text="OK"))
         async with AsyncCrawler.with_configuration(CrawlerConfiguration(Request(ROOT), timeout=1)) as crawler:
             await crawler.async_send(request)
         sent = route.calls[0].request
