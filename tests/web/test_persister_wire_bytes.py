@@ -108,6 +108,20 @@ CASES = {
             b"Content-Type: image/gif\r\n\r\nGIF89a\r\n--BOUNDARY--\r\n"
         ),
     ),
+    "post_multipart_binary_file": (
+        # Not valid UTF-8, with a NUL byte: a database stricter than SQLite refuses it in a text column
+        lambda: Request(
+            "http://perdu.com/upload",
+            method="POST",
+            file_params=[["upload", ("a.bin", b"\x89PNG\x00\xff\xfe\r\n", "image/png")]],
+        ),
+        "POST",
+        b"/upload",
+        (
+            b'--BOUNDARY\r\nContent-Disposition: form-data; name="upload"; filename="a.bin"\r\n'
+            b"Content-Type: image/png\r\n\r\n\x89PNG\x00\xff\xfe\r\n\r\n--BOUNDARY--\r\n"
+        ),
+    ),
 }
 
 

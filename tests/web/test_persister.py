@@ -620,3 +620,63 @@ async def test_format_3_session_gets_the_body_column_and_keeps_its_requests(tmp_
     assert [request.body for request in to_browse] == ["x=a+b&&y=%ZZ"]
     assert to_browse[0].post_params == [["x", "a b"], ["y", "%ZZ"]]
     await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_file_content_is_stored_as_bytes(tmp_path):
+    persister = SqlPersister(str(tmp_path / "crawl.db"))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+    request = Request(
+        "http://perdu.com/upload",
+        method="POST",
+        file_params=[["doc", ("a.txt", "caf\u00e9", "text/plain")], ["pix", ("a.bin", b"\x00\xff")]],
+    )
+    await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+
+    async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+        result = await conn.execute(text(f"SELECT typeof(value2) FROM {persister.params.name} ORDER BY position"))
+        assert [row[0] for row in result.fetchall()] == ["blob", "blob"]
+
+    reloaded = [request async for request, _ in persister.get_forms()][0]
+    # A content given as text comes back as the bytes that are sent
+    assert reloaded.file_params == [
+        ["doc", ("a.txt", "caf\u00e9".encode(), "text/plain")], ["pix", ("a.bin", b"\x00\xff")]
+    ]
+    await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_format_4_session_gets_its_file_contents_as_bytes(tmp_path):
+    db_file = tmp_path / "crawl.db"
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+    request = Request(
+        "http://perdu.com/upload",
+        method="POST",
+        file_params=[["doc", ("a.txt", b"placeholder", "text/plain")], ["pix", ("a.bin", b"\x00\xff")]],
+    )
+    await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+    # Turn the session into what format 4 wrote for a content given as text: text in the column
+    async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+        await conn.execute(
+            text(f"UPDATE {persister.params.name} SET value2 = 'caf\u00e9' WHERE name = 'doc'")
+        )
+        await conn.execute(
+            persister.scan_infos.update().where(
+                persister.scan_infos.c.key == sql_persister.SESSION_FORMAT_KEY
+            ).values(value="4")
+        )
+    await persister.close()
+
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    # pylint: disable-next=protected-access
+    assert await persister._get_session_format() == sql_persister.SESSION_FORMAT
+
+    reloaded = [request async for request, _ in persister.get_forms()][0]
+    assert reloaded.file_params == [
+        ["doc", ("a.txt", "caf\u00e9".encode(), "text/plain")], ["pix", ("a.bin", b"\x00\xff")]
+    ]
+    await persister.close()
