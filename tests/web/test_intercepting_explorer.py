@@ -82,8 +82,37 @@ class TestInterceptingExplorer:
 
         wapiti_request = mitm_to_wapiti_request(mitm_request)
         assert wapiti_request.method == "POST"
-        assert wapiti_request.post_params == [("user", "test"), ("pass", "1&3"), ("empty", "")]
+        assert wapiti_request.post_params == [["user", "test"], ["pass", "1&3"], ["empty", ""]]
         assert wapiti_request.enctype == "application/x-www-form-urlencoded; charset=utf-8"
+        # The body is the one the browser sent
+        assert wapiti_request.body == "user=test&pass=1%263&empty="
+
+    def test_post_urlencoded_body_is_kept_as_sent(self):
+        body = b"q=a+b&r=a%20b&&x=%ZZ&flag&y='or'1"
+        mitm_request = make_request(
+            "POST",
+            "http://example.com/search",
+            content=body,
+            headers={"Content-Type": "application/x-www-form-urlencoded"}
+        )
+
+        wapiti_request = mitm_to_wapiti_request(mitm_request)
+        assert wapiti_request.body == body.decode()
+        assert wapiti_request.post_params == [
+            ["q", "a b"], ["r", "a b"], ["x", "%ZZ"], ["flag", None], ["y", "'or'1"]
+        ]
+
+    def test_urlencoded_body_without_a_form_method(self):
+        mitm_request = make_request(
+            "DELETE",
+            "http://example.com/item",
+            content=b"id=1",
+            headers={"Content-Type": "application/x-www-form-urlencoded"}
+        )
+
+        wapiti_request = mitm_to_wapiti_request(mitm_request)
+        assert wapiti_request.post_params == [("id", "1")]
+        assert wapiti_request.body == "id=1"
 
     def test_post_multipart_with_file(self):
         file_content = bytes(range(256)) + b"\r\n--not a boundary\r\n"

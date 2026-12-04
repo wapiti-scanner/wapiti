@@ -13,7 +13,7 @@ import httpx
 
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration
-from wapitiCore.net.explorer import Explorer
+from wapitiCore.net.explorer import Explorer, filter_query_string
 from wapitiCore.net import Request
 from wapitiCore.net.scope import Scope
 
@@ -251,6 +251,51 @@ async def test_explorer_extract_links_caps_repeated_parameters():
     assert len(kept) == MAX_PARAMETER_OCCURRENCES
     # The first occurrences are kept, so the capped URL is stable when more are appended
     assert kept == ["58", "57", "56", "55", "54"]
+
+
+def test_filter_query_string():
+    # Nothing to remove: the query string is returned as it was given, broken encoding included
+    query_string = "q=a+b&r=a%20b&&x=%E9&y=%ZZ&flag&z=1;id"
+    assert filter_query_string(query_string, set()) == query_string
+
+    # The parameters to ignore are compared decoded, what is kept is left untouched
+    assert filter_query_string("q=a+b&s%69d=1&&x=%E9&sid", {"sid"}) == "q=a+b&&x=%E9"
+    assert filter_query_string("q=a+b&id=1;sid=2&x=1", {"sid"}) == "q=a+b&x=1"
+    assert filter_query_string("sid=1", {"sid"}) == ""
+
+    assert filter_query_string("a=1&a=2&b=%20&a=3", set(), max_occurrences=2) == "a=1&a=2&b=%20"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_explorer_extract_links_keeps_the_query_string_as_given():
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), drop_cookies=True)
+    scope = Scope(Request("http://perdu.com/"), "folder")
+    explorer = Explorer(crawler_configuration, scope, Event())
+    explorer.forbidden_parameters = {"sid"}
+
+    respx.get("http://perdu.com/").mock(
+        return_value=httpx.Response(
+            200,
+            text=(
+                '<html><body><a href="/script?q=a+b&amp;r=a%20b&amp;sid=42&amp;x=%E9&amp;y=%ZZ">link</a>'
+                '<a href="/only?sid=42">other</a></body></html>'
+            ),
+        )
+    )
+
+    request = Request("http://perdu.com/")
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        response = await crawler.async_send(request)
+        results = list(explorer.extract_links(response, request))
+
+    # A link left without parameter gives the same URL as its path-only variant
+    assert sorted({req.url for req in results}) == [
+        "http://perdu.com/only",
+        "http://perdu.com/script",
+        "http://perdu.com/script?q=a+b&r=a%20b&x=%E9&y=%ZZ",
+    ]
+    assert all(req.link_depth == 1 for req in results)
 
 
 @pytest.mark.asyncio
