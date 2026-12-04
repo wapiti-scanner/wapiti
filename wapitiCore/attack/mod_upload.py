@@ -67,17 +67,10 @@ class UploadMutator:
         self._skip_list = skip if isinstance(skip, set) else set()
 
     def mutate(self, request: Request) -> Iterator[Tuple[Request, Parameter, PayloadInfo]]:
-        get_params = request.get_params
-        post_params = request.post_params
-        referer = request.referer
-
         string = random_string(length=24)
         payload = get_payload(string)
 
-        for i in range(len(request.file_params)):
-            new_params = request.file_params
-            param_name = new_params[i][0]
-
+        for i, (param_name, __) in enumerate(request.file_params_ref):
             if self._skip_list and param_name in self._skip_list:
                 continue
 
@@ -85,16 +78,9 @@ class UploadMutator:
                 continue
 
             for file_extension in WEB_SHELL_EXTENSIONS:
-                new_params[i][1] = (f"{random_string()}.{file_extension}", payload, "image/png")
-
-                evil_req = Request(
-                    request.path,
-                    method=request.method,
-                    get_params=get_params,
-                    post_params=post_params,
-                    file_params=new_params,
-                    referer=referer,
-                    link_depth=request.link_depth
+                # Only the file changes: the rest of the request is sent like the original one
+                evil_req = request.with_param(
+                    "FILE", i, (f"{random_string()}.{file_extension}", payload, "image/png")
                 )
                 yield (
                     evil_req,
