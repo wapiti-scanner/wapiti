@@ -40,7 +40,8 @@ Payload = namedtuple("Payload", "evil_request,category,level,parameter,info,type
 # Format 2 stores HTTP headers as JSON (previous sessions used pickle, which executes code on load).
 # Format 3 adds paths.query: the query string of a request as it is sent.
 # Format 4 adds paths.body: the body of a request as it is sent.
-SESSION_FORMAT = 4
+# Format 5 stores the content of an uploaded file (params.value2) as bytes only.
+SESSION_FORMAT = 5
 SESSION_FORMAT_KEY = "session_format"
 
 # A migration converts a session from format N (the key) to format N + 1, inside the transaction it is given.
@@ -61,8 +62,17 @@ async def _add_body_column(persister: "SqlPersister", conn: AsyncConnection) -> 
     return 0
 
 
+async def _file_contents_to_bytes(persister: "SqlPersister", conn: AsyncConnection) -> int:
+    """Format 4 to 5: a file content given as text was stored as text, it becomes its UTF-8 bytes."""
+    await conn.execute(
+        text(f"UPDATE {persister.params.name} SET value2 = CAST(value2 AS BLOB) WHERE typeof(value2) = 'text'")
+    )
+    return 0
+
+
 SESSION_MIGRATIONS[2] = _add_query_column
 SESSION_MIGRATIONS[3] = _add_body_column
+SESSION_MIGRATIONS[4] = _file_contents_to_bytes
 # Name of the single POST param row holding a raw body (JSON, XML...) in the sessions older than format 4
 RAW_BODY_PARAM = "__RAW__"
 _EvilPathRow = namedtuple(
@@ -242,7 +252,7 @@ class SqlPersister:
             Column("position", Integer, nullable=False),
             Column("name", Text, nullable=False),  # Name of the parameter. Encountered some above 1000 characters
             Column("value1", Text),  # Can be really huge
-            Column("value2", Text),  # File content. Will be short most of the time, but we plan on more usage
+            Column("value2", LargeBinary),  # File content, as bytes
             Column("meta", String(255))  # File mime-type
         )
 
@@ -468,7 +478,11 @@ class SqlPersister:
         for i, (name, file_value) in enumerate(request.file_params_ref):
             # file_value will be something like ('pix.gif', b'GIF89a', 'image/gif'), the mime type being optional
             meta = file_value[2] if len(file_value) == 3 else None
-            values.append(row("FILE", i, name, file_value[0], file_value[1], meta))
+            content = file_value[1]
+            if isinstance(content, str):
+                # Stored as the bytes that are sent
+                content = content.encode("utf-8", "surrogatepass")
+            values.append(row("FILE", i, name, file_value[0], content, meta))
 
         return values
 
