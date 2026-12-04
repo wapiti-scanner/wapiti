@@ -84,16 +84,21 @@ def mitm_to_wapiti_request(proxy_request: ProxyRequest) -> Optional[Request]:
     file_params = []
     enctype = ""
     media_type = proxy_request.media_type
+    has_enctype = proxy_request.method in ["POST", "PUT", "PATCH"]
 
     if media_type == "application/x-www-form-urlencoded":
-        post_params.extend(proxy_request.urlencoded_form)
+        if has_enctype:
+            # The body is kept as the browser sent it: Request sends it as is and decodes its parameters
+            post_params = proxy_request.text
+        else:
+            post_params.extend(proxy_request.urlencoded_form)
     elif media_type == "multipart/form-data":
         enctype = "multipart/form-data"
         fields, files = proxy_request.multipart_form
         post_params.extend(fields)
         file_params.extend([name, file_value] for name, file_value in files)
 
-    if not enctype and proxy_request.method in ["POST", "PUT", "PATCH"]:
+    if not enctype and has_enctype:
         enctype = proxy_request.headers.get("Content-Type", "")
 
     if media_type == "application/json":

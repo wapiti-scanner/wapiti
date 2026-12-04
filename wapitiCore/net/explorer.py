@@ -84,18 +84,28 @@ EXCLUDED_MEDIA_EXTENSIONS = (
 BAD_URL_REGEX = re.compile(r"https?:/[^/]+")
 
 
-def limit_parameter_occurrences(params: List[list], max_occurrences: int = MAX_PARAMETER_OCCURRENCES) -> List[list]:
-    """Keep at most `max_occurrences` occurrences of each parameter name, preserving order.
+def filter_query_string(
+        query_string: str, bad_params: set, max_occurrences: int = MAX_PARAMETER_OCCURRENCES
+) -> str:
+    """Remove from a query string the parameters to ignore and the occurrences of a parameter above the limit.
 
-    Prevents the crawler from following links that endlessly append the same
-    parameter, which would otherwise produce ever-growing URLs (issue #252)."""
+    The query string is the wire form: the parameters that are kept are left untouched, byte for byte, as well
+    as their order and the empty pairs. A query string with nothing to remove is returned as it was given.
+
+    The limit prevents the crawler from following links that endlessly append the same parameter, which would
+    otherwise produce ever-growing URLs (issue #252): the first occurrences are the ones that are kept."""
     counts: dict = {}
-    limited = []
-    for key, value in params:
-        counts[key] = counts.get(key, 0) + 1
-        if counts[key] <= max_occurrences:
-            limited.append([key, value])
-    return limited
+    kept = []
+    for pair in query_string.split("&"):
+        keep = True
+        # Same decoded view as Request, which may see several parameters in a pair (a=1;b=2)
+        for name, __ in web.parse_qsl(pair):
+            counts[name] = counts.get(name, 0) + 1
+            if name in bad_params or counts[name] > max_occurrences:
+                keep = False
+        if keep:
+            kept.append(pair)
+    return "&".join(kept)
 
 
 class Explorer:
@@ -408,26 +418,22 @@ class Explorer:
 
             if "?" in new_url:
                 path, query_string = new_url.split("?", 1)
-                # TODO: encoding parameter ?
-                get_params = limit_parameter_occurrences([
-                    list(t) for t in filter(
-                        lambda param_tuple: param_tuple[0] not in self._bad_params,
-                        web.parse_qsl(query_string)
-                    )
-                ])
+                # The query string is kept as the page gave it: Request sends it as is
+                query_string = filter_query_string(query_string, self._bad_params)
+                if query_string:
+                    path += f"?{query_string}"
             elif new_url.endswith(EXCLUDED_MEDIA_EXTENSIONS):
                 # exclude static media files
                 continue
             else:
                 path = new_url
-                get_params = []
 
             if response.is_directory_redirection and new_url == response.redirection_url:
                 depth = request.link_depth
             else:
                 depth = request.link_depth + 1
 
-            new_requests.append(web.Request(path, get_params=get_params, link_depth=depth))
+            new_requests.append(web.Request(path, link_depth=depth))
 
         return new_requests
 
