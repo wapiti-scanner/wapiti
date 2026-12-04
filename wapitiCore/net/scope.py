@@ -18,19 +18,21 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import re
+from urllib.parse import urlunparse
 from typing import Iterable, Union, Set
 
 from tld import get_fld
 from tld.exceptions import TldDomainNotFound
 
 from wapitiCore.net import Request
-from wapitiCore.net.web import urlparse
+from wapitiCore.net.web import ascii_hostname, urlparse
 
 
 def is_same_domain(url: str, request: Request) -> bool:
     url_parts = urlparse(url)
     try:
-        return get_fld(url) == get_fld(request.url)
+        # Through urlparse: the hostname is in the same form as the one of the request
+        return get_fld(urlunparse(url_parts)) == get_fld(request.url)
     except TldDomainNotFound:
         # Internal domain of IP
         # Check hostname instead of netloc to allow other ports
@@ -57,6 +59,9 @@ class Scope:
             url = resource.url
         else:
             url = resource
+            if not url.isascii():
+                # Same form of the hostname as the base request (an internationalized name may be written two ways)
+                url = urlunparse(urlparse(url))
 
         if self._scope == "punk":
             # Life is short
@@ -87,7 +92,7 @@ class Scope:
         if self._scope == "domain":
             return is_same_domain(f"https://{hostname}/", self._base_request)
 
-        return hostname.lower() == (self._base_request.hostname or "").lower()
+        return ascii_hostname(hostname.lower()) == (self._base_request.hostname or "").lower()
 
     def filter(self, resources: Iterable[Union[Request, str]]) -> Set[Union[Request, str]]:
         return {resource for resource in resources if self.check(resource)}

@@ -42,6 +42,7 @@ dependencies = [
     "httpcore>=1.0,<2.0",
     "httpx[brotli,socks]>=0.28.1,<1.0",
     "httpx-ntlm>=1.4,<2.0",
+    "idna>=3.4,<4.0",
     "mako>=1.2,<2.0",
     "packaging>=23.0,<27.0",
     "sqlalchemy>=2.0.46,<3.0",
