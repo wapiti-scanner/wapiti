@@ -286,9 +286,7 @@ class Explorer:
         if bucket is None:
             return False
 
-        digest = hashlib.blake2b(
-            request.post_params_ref.encode("utf-8", "surrogatepass"), digest_size=16
-        ).digest()
+        digest = hashlib.blake2b(request.body_bytes, digest_size=16).digest()
         admitted = self._raw_body_counts.get(bucket)
         if admitted is None:
             admitted = self._raw_body_counts[bucket] = set()

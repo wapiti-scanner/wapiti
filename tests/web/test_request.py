@@ -408,3 +408,33 @@ def test_requests_differing_by_their_fragment():
     assert not first == second  # pylint: disable=unneeded-not
     assert first != second
     assert not Request("http://perdu.com/?a=b+c") != Request("http://perdu.com/?a=b%20c")  # pylint: disable=unneeded-not
+
+
+def test_bytes_body():
+    # Valid UTF-8: the same request as the one made from the string
+    request = Request("http://perdu.com/", method="POST", post_params="a=é&b=c".encode())
+    assert request == Request("http://perdu.com/", method="POST", post_params="a=é&b=c")
+    assert request.body == "a=é&b=c"
+    assert request.body_bytes == b"a=\xc3\xa9&b=c"
+
+    # Not valid UTF-8: the bytes are what is sent, the strings are a view
+    request = Request("http://perdu.com/", method="POST", post_params=b"a=\xe9&b=c")
+    assert request.body_bytes == b"a=\xe9&b=c"
+    assert request.body == "a=�&b=c"
+    assert request.post_params == [["a", "�"], ["b", "c"]]
+
+    # A list of parameters and a multipart request
+    assert Request("http://perdu.com/", method="POST", post_params=[["a", "b c"]]).body_bytes == b"a=b+c"
+    assert Request("http://perdu.com/", post_params=[["a", "b"]], enctype="multipart/form-data").body_bytes is None
+
+
+def test_attacking_a_bytes_body_keeps_the_other_bytes():
+    request = Request("http://perdu.com/", method="POST", post_params=b"a=\xe9&b=c&d=\xff\x00")
+    mutated = request.with_param("POST", 1, "x y'")
+    assert mutated.body_bytes == b"a=\xe9&b=x+y%27&d=\xff\x00"
+    assert mutated.post_params == [["a", "�"], ["b", "x y'"], ["d", "�\x00"]]
+
+    # Attacking the query string leaves the body alone
+    binary = Request("http://perdu.com/?q=1", method="POST", post_params=b"\xff\xfe", enctype="application/x-bin")
+    assert binary.with_param("GET", 0, "z").body_bytes == b"\xff\xfe"
+    assert binary.with_body("{}").body_bytes == b"{}"
