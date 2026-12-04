@@ -24,6 +24,7 @@ from typing import Optional, List, Tuple, Union, TYPE_CHECKING
 import re
 
 import httpx
+import idna
 
 from wapitiCore.main.log import logging
 
@@ -40,7 +41,23 @@ _TARGET_PATH_SAFE = "".join(
 _TARGET_QUERY_SAFE = "".join(chr(i) for i in range(0x20, 0x7F) if i not in (0x20, 0x22, 0x23, 0x3C, 0x3E))
 
 
+def ascii_hostname(hostname: str) -> str:
+    """Give the form of a hostname that is sent to the server: an internationalized name becomes its A-labels.
+
+    A link may use either form (acad\u00e9mie.fr or xn--acadmie-hya.fr): with only one of them left, they are
+    the same host for the scope and for the requests already seen.
+    """
+    if hostname.isascii():
+        return hostname
+    try:
+        return idna.encode(hostname).decode("ascii")
+    except idna.IDNAError:
+        # Not a valid name: left as it is
+        return hostname
+
+
 def urlparse(url: str) -> ParseResult:
+    """Parse a URL, with a hostname in lowercase and in its ASCII form."""
     url_parts = _urlparse(url)
 
     netloc = ""
@@ -56,7 +73,7 @@ def urlparse(url: str) -> ParseResult:
         if ":" in url_parts.hostname:  # IPv6 address — restore brackets
             netloc += f"[{url_parts.hostname}]"
         else:
-            netloc += url_parts.hostname
+            netloc += ascii_hostname(url_parts.hostname)
 
     if url_parts.port is not None:
         netloc += f":{url_parts.port}"

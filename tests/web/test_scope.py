@@ -150,3 +150,46 @@ def test_check_host():
     scope = Scope(Request("http://127.0.0.1:8000/"), "domain")
     assert scope.check_host("127.0.0.1")
     assert not scope.check_host("127.0.0.2")
+
+
+IDNA_URL = "https://www.académie-française.fr/"
+PUNYCODE_URL = "https://www.xn--acadmie-franaise-npb1a.fr/"
+
+
+def test_internationalized_hostname_has_one_form():
+    # httpx gives the URL of a response with A-labels while the pages and the user write the name with accents
+    request = Request(IDNA_URL + "contact?a=b")
+    assert request.hostname == "www.xn--acadmie-franaise-npb1a.fr"
+    assert request.url == PUNYCODE_URL + "contact?a=b"
+    assert str(httpx.URL(IDNA_URL)) == PUNYCODE_URL
+
+    # Both writings are the same request: the second one is not crawled again
+    assert request == Request(PUNYCODE_URL + "contact?a=b")
+    assert request == Request("https://WWW.ACADÉMIE-française.fr/contact?a=b")
+    assert len({request, Request(PUNYCODE_URL + "contact?a=b")}) == 1
+
+    # Nothing else of the URL changes, and an invalid name is left as it is
+    assert Request("http://perdu.com/café?x=é").url == "http://perdu.com/café?x=%C3%A9"
+    assert Request("http://a..é.fr/").hostname == "a..é.fr"
+
+
+@pytest.mark.parametrize("scope_name", ["folder", "subdomain", "domain", "page", "url"])
+def test_scope_with_internationalized_hostname(scope_name):
+    for base_url in (IDNA_URL, PUNYCODE_URL):
+        scope = Scope(Request(base_url), scope_name)
+        for url in (IDNA_URL, PUNYCODE_URL):
+            assert scope.check(url), (base_url, url)
+            assert scope.check(Request(url)), (base_url, url)
+
+        assert scope.check_host("www.académie-française.fr")
+        assert scope.check_host("www.xn--acadmie-franaise-npb1a.fr")
+        # The name without accents is another domain
+        assert not scope.check("https://www.academie-francaise.fr/")
+        assert not scope.check_host("www.academie-francaise.fr")
+
+        if scope_name in ("folder", "subdomain", "domain"):
+            assert scope.check(IDNA_URL + "les-immortels?nom=Valéry")
+            assert scope.check(PUNYCODE_URL + "les-immortels")
+            assert scope.filter({IDNA_URL + "a", PUNYCODE_URL + "b", "https://perdu.com/"}) == {
+                IDNA_URL + "a", PUNYCODE_URL + "b"
+            }
