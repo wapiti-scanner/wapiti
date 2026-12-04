@@ -737,14 +737,7 @@ class XXEUploadMutator:
     def mutate(
         self, request: Request, payloads: PayloadSource
     ) -> Iterator[Tuple[Request, Parameter, PayloadInfo]]:
-        get_params = request.get_params
-        post_params = request.post_params
-        referer = request.referer
-
-        for i in range(len(request.file_params)):
-            new_params = request.file_params
-            param_name = new_params[i][0]
-
+        for i, (param_name, __) in enumerate(request.file_params_ref):
             if self._skip_list and param_name in self._skip_list:
                 continue
 
@@ -784,20 +777,13 @@ class XXEUploadMutator:
 
                 for file_extension in XXE_FILE_EXTENSIONS:
                     # httpx needs bytes as content value
-                    new_params[i][1] = (
+                    new_file = (
                         f"content.{file_extension}",
                         raw_payload.encode(errors="replace"),
                         "text/xml",
                     )
 
-                    evil_req = Request(
-                        request.path,
-                        method=request.method,
-                        get_params=get_params,
-                        post_params=post_params,
-                        file_params=new_params,
-                        referer=referer,
-                        link_depth=request.link_depth,
-                    )
+                    # Only the file changes: the rest of the request is sent like the original one
+                    evil_req = request.with_param("FILE", i, new_file)
                     payload_info.payload = raw_payload
                     yield evil_req, parameter, payload_info

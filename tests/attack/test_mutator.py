@@ -1,6 +1,7 @@
 import pytest
 
-from wapitiCore.attack.attack import Mutator
+from wapitiCore.attack.attack import Mutator, XXEUploadMutator
+from wapitiCore.attack.mod_upload import UploadMutator
 from wapitiCore.net import Request
 from wapitiCore.model import PayloadInfo, str_to_payloadinfo
 
@@ -220,3 +221,36 @@ def test_unknown_payload_encoding_is_refused():
     request = Request("http://perdu.com/p?y=1")
     with pytest.raises(ValueError):
         list(Mutator().mutate(request, [PayloadInfo(payload="x", encoding="base64")]))
+
+
+def test_upload_mutators_keep_the_rest_of_the_request():
+    request = Request(
+        "http://perdu.com/a/../up.php?x=a+b&y=%ZZ",
+        method="POST",
+        post_params=[["tag", "a b"]],
+        file_params=[["doc", ("cv.pdf", b"%PDF", "application/pdf")], ["pix", ("a.gif", b"GIF89a", "image/gif")]],
+        referer="http://perdu.com/",
+        link_depth=2,
+    )
+
+    mutated = list(XXEUploadMutator(parameters=["pix"]).mutate(request, str_to_payloadinfo(["<a/>"])))
+    assert mutated
+    for evil, parameter, __ in mutated:
+        assert parameter.name == "pix"
+        assert evil.target == b"/a/../up.php?x=a+b&y=%ZZ"
+        assert evil.is_multipart and evil.method == "POST"
+        assert evil.post_params == [["tag", "a b"]]
+        assert evil.file_params[0] == ["doc", ("cv.pdf", b"%PDF", "application/pdf")]
+        assert evil.file_params[1][1][1:] == (b"<a/>", "text/xml")
+        assert evil.referer == "http://perdu.com/" and evil.link_depth == 2
+
+    mutated = list(UploadMutator(skip={"pix"}).mutate(request))
+    assert mutated
+    for evil, parameter, __ in mutated:
+        assert parameter.name == "doc"
+        assert evil.target == b"/a/../up.php?x=a+b&y=%ZZ"
+        assert evil.post_params == [["tag", "a b"]]
+        assert evil.file_params[1] == ["pix", ("a.gif", b"GIF89a", "image/gif")]
+        assert evil.file_params[0][1][2] == "image/png"
+    # The original request is left untouched
+    assert request.file_params[0] == ["doc", ("cv.pdf", b"%PDF", "application/pdf")]
