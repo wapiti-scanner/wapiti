@@ -157,6 +157,19 @@ def _pair_spans(raw: str, separators: str) -> List[Tuple[int, int]]:
     return spans
 
 
+def encode_payload(value: str, encoding: str = "standard", plus: bool = False) -> str:
+    """Encode a value put in a query string or, with plus, in a urlencoded body (a space is then a '+').
+
+    encoding is standard (percent-encoded once), raw (left as it is) or double (percent-encoded twice)."""
+    if encoding == "raw":
+        return value
+    if encoding == "double":
+        return quote(quote(value, safe=""), safe="")
+    if encoding != "standard":
+        raise ValueError(f"Unknown payload encoding: {encoding}")
+    return quote_plus(value) if plus else quote(value, safe="")
+
+
 def _replace_pair_value(raw: str, separators: str, index: int, encoded_value: str) -> str:
     """Give a new value to the pair at the given index, every other byte of the string being left untouched."""
     start, end = _pair_spans(raw, separators)[index]
@@ -324,13 +337,9 @@ class Request:
         self._cached_get_keys = None
         self._cached_post_keys = None
         self._cached_file_keys = None
-        self._cached_encoded_params = None
-        self._cached_encoded_data = None
-        self._cached_encoded_files = None
         self._cached_hash = None
 
         self._cached_hash_params = None
-        self._status = None
 
         if not method:
             # For lazy
@@ -404,7 +413,6 @@ class Request:
         self._encoding = encoding
         self._referer = referer
         self._link_depth = link_depth
-        # parsed = urlparse(self._resource_path)
         self._file_path = url_parts.path
         self._hostname = url_parts.hostname
         self._scheme = url_parts.scheme or ""
@@ -418,7 +426,6 @@ class Request:
         self._headers = httpx.Headers(headers or {})
         self.sent_headers: Optional[httpx.Headers] = None
         self._response_content = None
-        self._start_time = None
         self._size = 0
         self._path_id = None
 
@@ -613,30 +620,39 @@ class Request:
             enctype=self._enctype,
         )
 
-    def with_param(self, situation: str, index: int, value) -> "Request":
+    def with_param(self, situation: str, index: int, value, encoding: str = "standard") -> "Request":
         """Return a copy of the request (without its headers) where a parameter received a new value.
 
         situation is GET (query string), POST (urlencoded body or multipart field) or FILE, index is the position
         of the parameter in get_params, post_params or file_params.
         When the query string or the body were given as such, only the bytes of that value change: the other
-        parameters are sent like in the original request. The value is encoded like a parameter given in a list.
+        parameters are sent like in the original request.
+        encoding tells how the value is encoded in a query string or in a urlencoded body, see encode_payload.
+        Anywhere else (multipart field, file) the value is sent as it is.
         """
         query = self._raw_query
         get_params = None
+        if situation == "GET" and query is None and encoding != "standard":
+            # Such a value can't be given through a list of parameters: go through the wire form
+            query = self._encode_params(self._get_params)
+
         if query is None:
             get_params = self.get_params
             if situation == "GET":
                 get_params[index][1] = value
         elif situation == "GET":
-            query = _replace_pair_value(query, "&;", index, quote(value, safe=""))
+            query = _replace_pair_value(query, "&;", index, encode_payload(value, encoding))
 
         post_params = self._raw_body
+        if situation == "POST" and post_params is None and encoding != "standard" and "urlencoded" in self._enctype:
+            post_params = encode_urlencoded_body(self._post_params)
+
         if post_params is None:
             post_params = self.post_params
             if situation == "POST":
                 post_params[index][1] = value
         elif situation == "POST":
-            post_params = _replace_pair_value(post_params, "&", index, quote_plus(value))
+            post_params = _replace_pair_value(post_params, "&", index, encode_payload(value, encoding, plus=True))
 
         file_params = self.file_params
         if situation == "FILE":

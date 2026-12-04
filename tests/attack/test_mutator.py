@@ -1,6 +1,8 @@
+import pytest
+
 from wapitiCore.attack.attack import Mutator
 from wapitiCore.net import Request
-from wapitiCore.model import str_to_payloadinfo
+from wapitiCore.model import PayloadInfo, str_to_payloadinfo
 
 
 def test_mutations():
@@ -163,3 +165,58 @@ def test_requests_built_from_lists_are_mutated_as_before():
         (b"/page.php?a=b%20c&flag", "u=x+y"),
     ]
     assert all(evil.referer == "http://perdu.com/" and evil.link_depth == 3 for evil in mutated)
+
+
+def test_payload_encoding_policy():
+    payloads = [
+        PayloadInfo(payload="a b'%2e"),
+        PayloadInfo(payload="..%c0%af&dbg=1", encoding="raw"),
+        PayloadInfo(payload="a b'", encoding="double"),
+    ]
+
+    # Query string and body given as such
+    request = Request("http://perdu.com/p?x=%E9&y=1", method="POST", post_params="u=a+b&v=1")
+    mutated = [evil for evil, *__ in Mutator(parameters=["y", "v"]).mutate(request, payloads)]
+    assert [(evil.target, evil.body) for evil in mutated] == [
+        (b"/p?x=%E9&y=a%20b%27%252e", "u=a+b&v=1"),
+        (b"/p?x=%E9&y=..%c0%af&dbg=1", "u=a+b&v=1"),
+        (b"/p?x=%E9&y=a%2520b%2527", "u=a+b&v=1"),
+        (b"/p?x=%E9&y=1", "u=a+b&v=a+b%27%252e"),
+        (b"/p?x=%E9&y=1", "u=a+b&v=..%c0%af&dbg=1"),
+        (b"/p?x=%E9&y=1", "u=a+b&v=a%2520b%2527"),
+    ]
+
+    # Parameters given as lists: same bytes for the payload
+    request = Request(
+        "http://perdu.com/p", method="POST", get_params=[["y", "1"]], post_params=[["u", "a b"], ["v", "1"]]
+    )
+    mutated = [evil for evil, *__ in Mutator(parameters=["y", "v"]).mutate(request, payloads)]
+    assert [(evil.target, evil.body) for evil in mutated] == [
+        (b"/p?y=a%20b%27%252e", "u=a+b&v=1"),
+        (b"/p?y=..%c0%af&dbg=1", "u=a+b&v=1"),
+        (b"/p?y=a%2520b%2527", "u=a+b&v=1"),
+        (b"/p?y=1", "u=a+b&v=a+b%27%252e"),
+        (b"/p?y=1", "u=a+b&v=..%c0%af&dbg=1"),
+        (b"/p?y=1", "u=a+b&v=a%2520b%2527"),
+    ]
+
+    # Whole query string injection
+    request = Request("http://perdu.com/p")
+    mutated = [evil for evil, *__ in Mutator(qs_inject=True).mutate(request, payloads)]
+    assert [evil.target for evil in mutated] == [b"/p?a%20b%27%252e", b"/p?..%c0%af&dbg=1", b"/p?a%2520b%2527"]
+
+    # A multipart field is not percent-encoded: the payload is sent as it is, whatever it asks
+    request = Request(
+        "http://perdu.com/p",
+        method="POST",
+        post_params=[["v", "1"]],
+        file_params=[["f", ("a.txt", b"x", "text/plain")]],
+    )
+    mutated = [evil for evil, *__ in Mutator(methods="P").mutate(request, payloads)]
+    assert [evil.post_params for evil in mutated] == [[["v", "a b'%2e"]], [["v", "..%c0%af&dbg=1"]], [["v", "a b'"]]]
+
+
+def test_unknown_payload_encoding_is_refused():
+    request = Request("http://perdu.com/p?y=1")
+    with pytest.raises(ValueError):
+        list(Mutator().mutate(request, [PayloadInfo(payload="x", encoding="base64")]))
