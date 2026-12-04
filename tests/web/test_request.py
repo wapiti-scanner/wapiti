@@ -283,6 +283,53 @@ def test_request_headers():
     user-agent: Custom''',
             httpx.Headers({"User-Agent": "Custom"})
         ),
+        (
+            # The request line is the one that is sent: dot segments kept, unsafe characters encoded
+            Request("http://perdu.com/cgi-bin/../a b?q=a+b&x=%ZZ&&y=\u00e9"),
+            '''GET /cgi-bin/../a%20b?q=a+b&x=%ZZ&&y=%C3%A9 HTTP/1.1''',
+            None
+        ),
+        (
+            # The Content-Type header that was sent is not repeated
+            Request("http://perdu.com/", method="POST", post_params="a=b+c&d=%26"),
+            '''POST / HTTP/1.1
+    host: perdu.com
+    content-type: application/x-www-form-urlencoded; charset=utf-8
+
+    a=b+c&d=%26''',
+            httpx.Headers({"Host": "perdu.com", "Content-Type": "application/x-www-form-urlencoded; charset=utf-8"})
+        ),
+        (
+            Request("http://perdu.com/", method="POST", post_params="<a/>", enctype="text/xml"),
+            '''POST / HTTP/1.1
+    content-type: text/xml
+
+    <a/>''',
+            httpx.Headers({"Content-Type": "text/xml"})
+        ),
+        (
+            # The parts are separated by the boundary that was sent
+            Request(
+                "http://perdu.com/",
+                method="POST",
+                post_params=[["post1", "c"]],
+                file_params=[["file1", ("pix.gif", b"GIF89a", "image/gif")]]
+            ),
+            '''POST / HTTP/1.1
+    content-type: multipart/form-data; boundary=abcd1234
+
+    --abcd1234
+    Content-Disposition: form-data; name="post1"
+
+    c
+    --abcd1234
+    Content-Disposition: form-data; name="file1"; filename="pix.gif"
+    Content-Type: image/gif
+
+    GIF89a
+    --abcd1234--''',
+            httpx.Headers({"Content-Type": "multipart/form-data; boundary=abcd1234"})
+        ),
     ]
 )
 def test_http_repr(request_, expected_output, sent_headers_to_set):
@@ -325,7 +372,25 @@ def test_http_repr(request_, expected_output, sent_headers_to_set):
             ),
             'curl "http://perdu.com/" -H "Content-Type: application/json" -d @payload_file'
         ),
+        (
+            # Same request line as the one Wapiti sends
+            Request("http://perdu.com:8080/cgi-bin/../a b?q=a+b&x=%ZZ&&y=\u00e9"),
+            'curl "http://perdu.com:8080/cgi-bin/../a%20b?q=a+b&x=%ZZ&&y=%C3%A9" --path-as-is'
+        ),
+        (
+            Request("http://perdu.com/login", method="POST", post_params="a=b+c&d=%26"),
+            'curl "http://perdu.com/login" -d "a=b+c&d=%26"'
+        ),
     ]
 )
 def test_curl_repr(request_, expected_output):
     assert curl_repr(request_) == expected_output
+
+
+def test_requests_differing_by_their_fragment():
+    first = Request("http://perdu.com/#a")
+    second = Request("http://perdu.com/#b")
+    # == and != must agree
+    assert not first == second  # pylint: disable=unneeded-not
+    assert first != second
+    assert not Request("http://perdu.com/?a=b+c") != Request("http://perdu.com/?a=b%20c")  # pylint: disable=unneeded-not

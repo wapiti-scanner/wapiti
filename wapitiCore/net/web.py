@@ -534,13 +534,7 @@ class Request:
         if not isinstance(other, Request):
             return NotImplemented
 
-        if self.method != other.method:
-            return True
-
-        if self._resource_path != other.path:
-            return True
-
-        return hash(self) != hash(other)
+        return not self == other
 
     def __gt__(self, other):
         if not isinstance(other, Request):
@@ -905,48 +899,76 @@ def is_valid_url(url: str):
     return False
 
 
+def _target_url(request: Request) -> str:
+    """URL of the request with the path and the query string as they are sent."""
+    if not request.netloc:
+        return request.url
+    return f"{request.scheme}://{request.netloc}{request.target.decode()}"
+
+
 def http_repr(request: Request, left_margin: str = "    ") -> str:
-    # A bare root URL (e.g. "http://host") has no "/" after the netloc, so
-    # split('/', 3) yields only 3 parts: treat it the same as "http://host/".
-    url_parts = request.url.split('/', 3)
-    rel_url = url_parts[3] if len(url_parts) > 3 else ""
-    http_string = f"{left_margin}{request.method} /{rel_url} HTTP/1.1\n"
+    """Describe the request as it is sent: request line, headers and body."""
+    http_string = f"{left_margin}{request.method} {request.target.decode()} HTTP/1.1\n"
 
     headers_to_display = request.sent_headers if request.sent_headers is not None else request.headers
+    content_type = ""
 
     if headers_to_display:
         for header_name, header_value in headers_to_display.items():
             http_string += f"{left_margin}{header_name}: {header_value}\n"
+        content_type = headers_to_display.get("content-type", "")
 
     if request.is_multipart:
-        boundary = "------------------------boundarystring"
-        http_string += f"{left_margin}Content-Type: multipart/form-data; boundary={boundary}\n\n"
+        # The delimiter is the one of the Content-Type header that was sent, if we know it
+        match = re.search(r"boundary=\"?([^\s;\"]+)", content_type)
+        if match:
+            delimiter = f"--{match.group(1)}"
+        else:
+            delimiter = "------------------------boundarystring"
+            http_string += f"{left_margin}Content-Type: multipart/form-data; boundary={delimiter}\n"
+
+        http_string += "\n"
         for field_name, field_value in request.post_params:
             http_string += (
-                f"{left_margin}{boundary}\n{left_margin}Content-Disposition: form-data; "
+                f"{left_margin}{delimiter}\n{left_margin}Content-Disposition: form-data; "
                 f'name="{field_name}"\n\n{left_margin}{field_value}\n'
             )
         for field_name, field_value in request.file_params:
             http_string += (
-                f"{left_margin}{boundary}\n{left_margin}Content-Disposition: form-data; "
-                f'name="{field_name}"; filename="{field_value[0]}"\n\n{left_margin}' +
+                f"{left_margin}{delimiter}\n{left_margin}Content-Disposition: form-data; "
+                f'name="{field_name}"; filename="{field_value[0]}"\n'
+            )
+            if len(field_value) > 2 and field_value[2]:
+                http_string += f"{left_margin}Content-Type: {field_value[2]}\n"
+            http_string += (
+                f"\n{left_margin}" +
                 (field_value[1].decode(errors="replace").replace("\n", "\n" + left_margin).strip()) +
                 "\n"
             )
-        http_string += f"{left_margin}{boundary}--\n"
+        http_string += f"{left_margin}{delimiter}--\n"
     elif request.post_params:
+        if not content_type:
+            if "urlencoded" in request.enctype:
+                content_type = "application/x-www-form-urlencoded"
+            else:
+                content_type = request.enctype
+            http_string += f"{left_margin}Content-Type: {content_type}\n"
+
         if "urlencoded" in request.enctype:
-            http_string += f"{left_margin}Content-Type: application/x-www-form-urlencoded\n"
             http_string += f"\n{left_margin}{request.encoded_data}"
         else:
-            http_string += f"{left_margin}Content-Type: {request.enctype}\n"
             http_string += "\n" + left_margin + request.encoded_data.replace("\n", "\n" + left_margin).strip()
 
     return http_string.rstrip()
 
 
 def curl_repr(request: Request) -> str:
-    curl_string = f'curl "{shell_escape(request.url)}"'
+    """Give a curl command sending the same request line and the same body."""
+    curl_string = f'curl "{shell_escape(_target_url(request))}"'
+    if re.search(r"/\.{1,2}(/|$)", request.target.decode().split("?", 1)[0]):
+        # curl would resolve the dot segments
+        curl_string += " --path-as-is"
+
     if request.referer:
         curl_string += f' -e "{shell_escape(request.referer)}"'
 
