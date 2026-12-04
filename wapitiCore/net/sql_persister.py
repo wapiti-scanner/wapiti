@@ -1084,9 +1084,11 @@ class SqlPersister:
 
     async def flush_session(self):
         await self.flush_attacks()
+        # The rows that reference others go first: a database enforcing foreign keys refuses the other order
         async with self._engine.begin() as conn:
-            await conn.execute(self.paths.delete())
             await conn.execute(self.params.delete())
+            await conn.execute(self.paths.delete())
+            await conn.execute(self.responses.delete())
 
     async def flush_attacks(self):
         async with self._engine.begin() as conn:
@@ -1094,9 +1096,19 @@ class SqlPersister:
             await conn.execute(self.payloads.delete())  # information on vulnerabilities and anomalies
             # Bellow is sqlalchemy syntax, do not replace the comparison
             # pylint: disable=singleton-comparison
-            await conn.execute(self.paths.delete().where(self.paths.c.evil == True))  # Evil requests
-            # Remove params tied to deleted requests
-            await conn.execute(self.params.delete().where(~self.params.c.path_id.in_(select(self.paths.c.path_id))))
+            evil_paths = select(self.paths.c.path_id).where(self.paths.c.evil == True)
+            # Params of the evil requests, then the evil requests themselves (the rows that reference others go
+            # first: a database enforcing foreign keys refuses the other order)
+            await conn.execute(self.params.delete().where(self.params.c.path_id.in_(evil_paths)))
+            await conn.execute(self.paths.delete().where(self.paths.c.evil == True))
+            # Responses to the evil requests: no request points to them anymore
+            await conn.execute(
+                self.responses.delete().where(
+                    ~self.responses.c.response_id.in_(
+                        select(self.paths.c.response_id).where(self.paths.c.response_id.is_not(None))
+                    )
+                )
+            )
             # Passive findings were just deleted with the payloads: forget their deduplication state too,
             # otherwise the same findings would be suppressed instead of reported when attacking again.
             await conn.execute(
