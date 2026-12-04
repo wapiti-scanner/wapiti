@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 import httpx
 import respx
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
+from sqlalchemy.sql.functions import count as sql_count
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.parsers.html_parser import Html
@@ -823,4 +824,47 @@ async def test_format_5_session_gets_its_free_text_encoded(tmp_path):
 
     payloads = [payload async for payload in persister.get_payloads()]
     assert [(payload.parameter, payload.info) for payload in payloads] == [("50% of <b>\u00e9</b>",) * 2]
+    await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_flush_respects_foreign_keys_and_leaves_no_orphan(tmp_path):
+    persister = SqlPersister(str(tmp_path / "crawl.db"))
+
+    # SQLite does not enforce foreign keys unless asked: do it, like the other databases
+    @event.listens_for(persister._engine.sync_engine, "connect")  # pylint: disable=protected-access
+    def enforce_foreign_keys(dbapi_connection, _connection_record):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+    async def count(table) -> int:
+        async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+            return (await conn.execute(select(sql_count()).select_from(table))).scalar()
+
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+    crawled = Request("http://perdu.com/form?a=b", method="POST", post_params=[["c", "d"]])
+    await persister.save_request(crawled, Response(httpx.Response(200, text="OK"), crawled.url))
+    crawled = [request async for request, _ in persister.get_forms()][0]
+    evil = Request("http://perdu.com/form?a=evil", method="POST", post_params=[["c", "d"]])
+    await persister.add_payload(
+        "vulnerability", "mod_test", "Test", 1, evil, "a", "info", [], Response(httpx.Response(500), evil.url)
+    )
+    await persister.set_attacked([crawled.path_id], "mod_test")
+    assert await count(persister.responses) == 2
+
+    await persister.flush_attacks()
+    # The crawled request and its response are kept, everything about the attack is gone
+    assert [request.url async for request, _ in persister.get_forms()] == [crawled.url]
+    assert await count(persister.params) == 2
+    assert await count(persister.responses) == 1
+    assert await count(persister.payloads) == 0
+    assert await count(persister.attack_logs) == 0
+
+    await persister.add_payload(
+        "vulnerability", "mod_test", "Test", 1, evil, "a", "info", [], Response(httpx.Response(500), evil.url)
+    )
+    await persister.flush_session()
+    for table in (persister.paths, persister.params, persister.payloads, persister.attack_logs, persister.responses):
+        assert await count(table) == 0, table.name
+    assert await persister.get_root_url() == "http://perdu.com/"
     await persister.close()
