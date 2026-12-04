@@ -1,5 +1,6 @@
 import os
 import json
+import random
 from pathlib import Path
 
 import pytest
@@ -475,7 +476,7 @@ async def test_old_session_is_migrated_step_by_step_and_drops_what_it_cannot_con
     async def first_step(persister, conn):
         calls.append(current)
         # Pretend the second request can't be converted
-        result = await conn.execute(select(persister.paths.c.path_id).where(persister.paths.c.path.like("%/drop")))
+        result = await conn.execute(select(persister.paths.c.path_id).where(persister.paths.c.path.endswith("/drop")))
         await persister.delete_paths(conn, [row.path_id for row in result.fetchall()])
         return 1
 
@@ -679,4 +680,147 @@ async def test_format_4_session_gets_its_file_contents_as_bytes(tmp_path):
     assert reloaded.file_params == [
         ["doc", ("a.txt", "caf\u00e9".encode(), "text/plain")], ["pix", ("a.bin", b"\x00\xff")]
     ]
+    await persister.close()
+
+
+NASTY_STRINGS = [
+    "",
+    "plain ASCII with spaces and punctuation: /?&=;'\"<>#",
+    "100% sure, %41 is not decoded and %25 stays %25",
+    "caf\u00e9 \u65e5\u672c\u8a9e \U0001f600",
+    "nul\x00 tab\t cr\r lf\n del\x7f",
+    "lone surrogates \udce9 \ud800 and a pair written apart \ud83d\ude00",
+    "\ufffd\ufffe\uffff",
+]
+
+
+def _is_sendable(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def test_encoded_text_is_printable_ascii_and_lossless():
+    alphabet = ["a", "%", " ", "\x00", "\n", "\x7f", "\u00e9", "\u65e5", "\U0001f600", "\udce9", "\ud800", "%25", "%E9"]
+    generator = random.Random(1)
+    samples = NASTY_STRINGS + [
+        "".join(generator.choice(alphabet) for _ in range(generator.randint(0, 12))) for _ in range(5000)
+    ]
+    for sample in samples:
+        encoded = sql_persister.encode_text(sample)
+        assert encoded.isascii() and encoded.isprintable(), repr(sample)
+        assert sql_persister.decode_text(encoded) == sample, repr(sample)
+        # Never encoded twice by mistake: the encoded form of a plain value is the value itself
+        if sample.isascii() and sample.isprintable() and "%" not in sample:
+            assert encoded == sample
+
+
+@pytest.mark.asyncio
+async def test_free_text_survives_the_session_database(tmp_path):
+    persister = SqlPersister(str(tmp_path / "crawl.db"))
+    await persister.create()
+    # Not what the HTTP library would accept on the wire, but nothing must be lost or refused by the storage
+    for index, nasty in enumerate(NASTY_STRINGS):
+        # A lone surrogate can't be sent, so it can't be a parameter: it may still come in a referer, a response
+        # URL or the description of a finding
+        sendable = nasty if _is_sendable(nasty) else "x"
+        request = Request(
+            f"http://perdu.com/{index}",
+            method="POST",
+            get_params=[[sendable, sendable]],
+            post_params=[[sendable, sendable]],
+            file_params=[[sendable, (sendable, b"content")]],
+            referer=nasty,
+        )
+        # (a response always has a URL)
+        response = Response(httpx.Response(200, text="OK"), nasty or "-")
+        await persister.save_request(request, response)
+        await persister.add_payload("vulnerability", "mod_test", "Test", 1, request, nasty, nasty, [], response)
+
+    async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+        for table, column in (
+                (persister.paths, "referer"), (persister.params, "name"), (persister.params, "value1"),
+                (persister.payloads, "parameter"), (persister.payloads, "info"), (persister.responses, "url"),
+        ):
+            result = await conn.execute(text(f"SELECT {column} FROM {table.name}"))
+            for (stored,) in result.fetchall():
+                assert stored.isascii() and stored.isprintable(), (table.name, column, stored)
+
+    payloads = [payload async for payload in persister.get_payloads()]
+    assert [payload.parameter for payload in payloads] == NASTY_STRINGS
+    assert [payload.info for payload in payloads] == NASTY_STRINGS
+    assert [payload.response.url for payload in payloads] == ["-"] + NASTY_STRINGS[1:]
+    for nasty, payload in zip(NASTY_STRINGS, payloads):
+        evil = payload.evil_request
+        sendable = nasty if _is_sendable(nasty) else "x"
+        assert evil.referer == nasty
+        assert evil.get_params == [[sendable, sendable]]
+        assert evil.post_params == [[sendable, sendable]]
+        assert evil.file_params == [[sendable, (sendable, b"content")]]
+
+    # A value compared with an encoded column is encoded the same way
+    await persister.set_root_url(NASTY_STRINGS[4])
+    assert await persister.get_root_url() == NASTY_STRINGS[4]
+    await persister.save_request(Request("http://perdu.com/100% caf\u00e9"), Response(httpx.Response(200), "u"))
+    found = [request.path async for request, _ in persister.get_links(path="http://perdu.com/100% caf\u00e9")]
+    assert found == ["http://perdu.com/100% caf\u00e9"]
+    await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_format_5_session_gets_its_free_text_encoded(tmp_path):
+    db_file = tmp_path / "crawl.db"
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+    plain = Request("http://perdu.com/plain", get_params=[["a", "b"]], referer="http://perdu.com/")
+    nasty = Request("http://perdu.com/nasty", method="POST", post_params=[["n", "v"]], enctype="text/plain")
+    for request in (plain, nasty):
+        await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+    await persister.add_payload("vulnerability", "mod_test", "Test", 1, nasty, "n", "info", [], None)
+    # Turn the session into what format 5 wrote: the values as they are, percent signs and NUL included
+    async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+        for statement, value in (
+                (
+                    f"UPDATE {persister.paths.name} SET path = :v, referer = :v WHERE path LIKE '%nasty'",
+                    "http://perdu.com/100% caf\u00e9",
+                ),
+                (
+                    f"UPDATE {persister.params.name} SET name = :v, value1 = :v WHERE name = 'n'",
+                    "a%20b\x00\U0001f600",
+                ),
+                (f"UPDATE {persister.payloads.name} SET parameter = :v, info = :v", "50% of <b>\u00e9</b>"),
+                (
+                    f"UPDATE {persister.scan_infos.name} SET value = :v WHERE key = 'root_url'",
+                    "http://perdu.com/caf\u00e9%41",
+                ),
+        ):
+            await conn.execute(text(statement), {"v": value})
+        await conn.execute(
+            persister.scan_infos.update().where(
+                persister.scan_infos.c.key == sql_persister.SESSION_FORMAT_KEY
+            ).values(value="5")
+        )
+    await persister.close()
+
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    # pylint: disable-next=protected-access
+    assert await persister._get_session_format() == sql_persister.SESSION_FORMAT
+    assert await persister.get_root_url() == "http://perdu.com/caf\u00e9%41"
+
+    links = [request async for request, _ in persister.get_links()]
+    assert [(request.path, request.get_params, request.referer) for request in links] == [
+        ("http://perdu.com/plain", [["a", "b"]], "http://perdu.com/")
+    ]
+    forms = [request async for request, _ in persister.get_forms()]
+    assert [(request.path, request.referer) for request in forms] == [
+        ("http://perdu.com/100% caf\u00e9", "http://perdu.com/100% caf\u00e9")
+    ]
+    assert forms[0].post_params == [["a%20b\x00\U0001f600", "a%20b\x00\U0001f600"]]
+
+    payloads = [payload async for payload in persister.get_payloads()]
+    assert [(payload.parameter, payload.info) for payload in payloads] == [("50% of <b>\u00e9</b>",) * 2]
     await persister.close()
