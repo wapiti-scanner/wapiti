@@ -19,6 +19,7 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import json
 import os
+from urllib.parse import quote, unquote_to_bytes
 from collections import namedtuple
 from collections.abc import Mapping
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
@@ -41,7 +42,8 @@ Payload = namedtuple("Payload", "evil_request,category,level,parameter,info,type
 # Format 3 adds paths.query: the query string of a request as it is sent.
 # Format 4 adds paths.body: the body of a request as it is sent.
 # Format 5 stores the content of an uploaded file (params.value2) as bytes only.
-SESSION_FORMAT = 5
+# Format 6 stores free text (URLs, parameters, descriptions of the findings) as EncodedText.
+SESSION_FORMAT = 6
 SESSION_FORMAT_KEY = "session_format"
 
 # A migration converts a session from format N (the key) to format N + 1, inside the transaction it is given.
@@ -70,9 +72,92 @@ async def _file_contents_to_bytes(persister: "SqlPersister", conn: AsyncConnecti
     return 0
 
 
+# Printable ASCII characters but the percent sign: what EncodedText leaves as it is
+_ENCODED_TEXT_SAFE = "".join(chr(code) for code in range(0x20, 0x7F) if chr(code) != "%")
+
+
+def encode_text(value: str) -> str:
+    """Turn any string into printable ASCII, without loss: the form in which EncodedText columns are stored.
+
+    Every character outside printable ASCII and the percent sign itself are percent-encoded (UTF-8 bytes).
+    Lone surrogates are encoded too, so the result can always be written, whatever the database."""
+    if value.isascii() and value.isprintable() and "%" not in value:
+        return value
+    return quote(value.encode("utf-8", "surrogatepass"), safe=_ENCODED_TEXT_SAFE)
+
+
+def decode_text(value: str) -> str:
+    """Reverse of encode_text."""
+    if "%" not in value:
+        return value
+    return unquote_to_bytes(value).decode("utf-8", "surrogatepass")
+
+
+class EncodedText(TypeDecorator):  # pylint: disable=too-many-ancestors
+    """Text column for values we don't control (URLs, parameters, payloads reflected in a description...).
+
+    SQLite accepts any string but other databases refuse a NUL character in a text column or need a specific
+    charset for characters outside the BMP. The value is stored as printable ASCII (see encode_text), which every
+    database holds, and the rest of the code never sees that form: a comparison with such a column encodes the
+    compared value the same way.
+    For a partial match use startswith(), endswith() or contains(): the wildcards of a pattern given to like()
+    would be encoded with it.
+    """
+    impl = Text
+    cache_ok = True
+
+    @property
+    def python_type(self):
+        return str
+
+    def process_literal_param(self, value, dialect):
+        return self.process_bind_param(value, dialect)
+
+    def process_bind_param(self, value, dialect):
+        if not isinstance(value, str):
+            return value
+        return encode_text(value)
+
+    def process_result_value(self, value, dialect):
+        if not isinstance(value, str):
+            return value
+        return decode_text(value)
+
+
+# Columns that became EncodedText in format 6, by attribute name of the table in SqlPersister
+_ENCODED_TEXT_COLUMNS = {
+    "scan_infos": ("value",),
+    "paths": ("path", "referer"),
+    "params": ("name", "value1"),
+    "payloads": ("parameter", "info"),
+    "responses": ("url",),
+}
+
+
+async def _encode_free_text(persister: "SqlPersister", conn: AsyncConnection) -> int:
+    """Format 5 to 6: the free text already stored is rewritten as EncodedText."""
+    for table_attribute, columns in _ENCODED_TEXT_COLUMNS.items():
+        table_name = getattr(persister, table_attribute).name
+        for column in columns:
+            # Only the values holding a percent sign or a character outside printable ASCII change
+            rows = await conn.execute(
+                text(f"SELECT rowid, {column} FROM {table_name} WHERE {column} GLOB '*[^ -$&-~]*'")
+            )
+            updates = [
+                {"row_id": row_id, "value": encode_text(value)}
+                for row_id, value in rows.fetchall() if isinstance(value, str)
+            ]
+            if updates:
+                await conn.execute(
+                    text(f"UPDATE {table_name} SET {column} = :value WHERE rowid = :row_id"), updates
+                )
+    return 0
+
+
 SESSION_MIGRATIONS[2] = _add_query_column
 SESSION_MIGRATIONS[3] = _add_body_column
 SESSION_MIGRATIONS[4] = _file_contents_to_bytes
+SESSION_MIGRATIONS[5] = _encode_free_text
 # Name of the single POST param row holding a raw body (JSON, XML...) in the sessions older than format 4
 RAW_BODY_PARAM = "__RAW__"
 _EvilPathRow = namedtuple(
@@ -222,13 +307,13 @@ class SqlPersister:
         self.scan_infos = Table(
             f"{table_prefix}scan_infos", self.metadata,
             Column("key", String(255), nullable=False, index=True),
-            Column("value", Text, nullable=False)  # We keep the root URL here. With URL scope it may be big
+            Column("value", EncodedText, nullable=False)  # We keep the root URL here. With URL scope it may be big
         )
 
         self.paths = Table(
             f"{table_prefix}paths", self.metadata,
             Column("path_id", Integer, primary_key=True),
-            Column("path", Text, nullable=False),  # URL, can be huge
+            Column("path", EncodedText, nullable=False),  # URL, can be huge
             # Query string as sent on the wire. NULL: request stored by an older version, see its GET params
             Column("query", Text),
             # Body as sent on the wire. NULL: multipart request or request stored by an older version, see its
@@ -239,7 +324,7 @@ class SqlPersister:
             Column("depth", Integer, nullable=False),
             Column("encoding", String(length=255)),  # page encoding (like UTF-8...)
             Column("headers", HeadersType),  # Sent HTTP headers as JSON, can be huge
-            Column("referer", Text),  # Another URL so potentially huge
+            Column("referer", EncodedText),  # Another URL so potentially huge
             Column("evil", Boolean, nullable=False, index=True),
             Column("response_id", None, ForeignKey(f"{table_prefix}responses.response_id"), nullable=True, index=True),
         )
@@ -250,8 +335,8 @@ class SqlPersister:
             Column("path_id", None, ForeignKey(f"{table_prefix}paths.path_id"), index=True),
             Column("type", String(length=16), nullable=False),  # HTTP method or "FILE" for multipart
             Column("position", Integer, nullable=False),
-            Column("name", Text, nullable=False),  # Name of the parameter. Encountered some above 1000 characters
-            Column("value1", Text),  # Can be really huge
+            Column("name", EncodedText, nullable=False),  # Name of the parameter, some are above 1000 characters
+            Column("value1", EncodedText),  # Can be really huge
             Column("value2", LargeBinary),  # File content, as bytes
             Column("meta", String(255))  # File mime-type
         )
@@ -262,8 +347,8 @@ class SqlPersister:
             Column("module", String(255), nullable=False),
             Column("category", String(255), nullable=False),  # Vulnerability category, should not be that long
             Column("level", Integer, nullable=False),
-            Column("parameter", Text),  # Vulnerable parameter, can be huge
-            Column("info", Text, nullable=False),
+            Column("parameter", EncodedText),  # Vulnerable parameter, can be huge
+            Column("info", EncodedText, nullable=False),
             # Vulnerability description. If it contains the parameter name then huge.
             Column("type", String(255), nullable=False),  # Something like additional/anomaly/vulnerability
             Column("wstg", String(255), nullable=False),  # Something like additional/anomaly/vulnerability
@@ -280,7 +365,7 @@ class SqlPersister:
         self.responses = Table(
             f"{table_prefix}responses", self.metadata,
             Column("response_id", Integer, primary_key=True),
-            Column("url", Text, nullable=False),  # URL, can be huge
+            Column("url", EncodedText, nullable=False),  # URL, can be huge
             Column("status_code", Integer, nullable=False),  # HTTP status code
             Column("headers", HeadersType),  # HTTP headers as JSON, can be huge
             Column("body", LargeBinary, nullable=False)  # base64 body
