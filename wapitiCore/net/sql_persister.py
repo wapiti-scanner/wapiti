@@ -43,7 +43,8 @@ Payload = namedtuple("Payload", "evil_request,category,level,parameter,info,type
 # Format 4 adds paths.body: the body of a request as it is sent.
 # Format 5 stores the content of an uploaded file (params.value2) as bytes only.
 # Format 6 stores free text (URLs, parameters, descriptions of the findings) as EncodedText.
-SESSION_FORMAT = 6
+# Format 7 does the same for the short values a target or a browser gives (method, content types, encoding).
+SESSION_FORMAT = 7
 SESSION_FORMAT_KEY = "session_format"
 
 # A migration converts a session from format N (the key) to format N + 1, inside the transaction it is given.
@@ -134,9 +135,16 @@ _ENCODED_TEXT_COLUMNS = {
 }
 
 
-async def _encode_free_text(persister: "SqlPersister", conn: AsyncConnection) -> int:
-    """Format 5 to 6: the free text already stored is rewritten as EncodedText."""
-    for table_attribute, columns in _ENCODED_TEXT_COLUMNS.items():
+# Columns that became EncodedText in format 7
+_ENCODED_SHORT_COLUMNS = {
+    "paths": ("method", "enctype", "encoding"),
+    "params": ("meta",),
+}
+
+
+async def _encode_columns(persister: "SqlPersister", conn: AsyncConnection, tables: Dict[str, Tuple[str, ...]]):
+    """Rewrite as EncodedText the values already stored in the given columns."""
+    for table_attribute, columns in tables.items():
         table_name = getattr(persister, table_attribute).name
         for column in columns:
             # Only the values holding a percent sign or a character outside printable ASCII change
@@ -151,6 +159,17 @@ async def _encode_free_text(persister: "SqlPersister", conn: AsyncConnection) ->
                 await conn.execute(
                     text(f"UPDATE {table_name} SET {column} = :value WHERE rowid = :row_id"), updates
                 )
+
+
+async def _encode_free_text(persister: "SqlPersister", conn: AsyncConnection) -> int:
+    """Format 5 to 6: the free text already stored is rewritten as EncodedText."""
+    await _encode_columns(persister, conn, _ENCODED_TEXT_COLUMNS)
+    return 0
+
+
+async def _encode_short_values(persister: "SqlPersister", conn: AsyncConnection) -> int:
+    """Format 6 to 7: the methods, content types and encodings already stored are rewritten as EncodedText."""
+    await _encode_columns(persister, conn, _ENCODED_SHORT_COLUMNS)
     return 0
 
 
@@ -158,6 +177,7 @@ SESSION_MIGRATIONS[2] = _add_query_column
 SESSION_MIGRATIONS[3] = _add_body_column
 SESSION_MIGRATIONS[4] = _file_contents_to_bytes
 SESSION_MIGRATIONS[5] = _encode_free_text
+SESSION_MIGRATIONS[6] = _encode_short_values
 # Name of the single POST param row holding a raw body (JSON, XML...) in the sessions older than format 4
 RAW_BODY_PARAM = "__RAW__"
 _EvilPathRow = namedtuple(
@@ -319,10 +339,11 @@ class SqlPersister:
             # Body as sent on the wire. NULL: multipart request or request stored by an older version, see its
             # POST and FILE params
             Column("body", LargeBinary),
-            Column("method", String(length=16), nullable=False),  # HTTP method
-            Column("enctype", String(length=255), nullable=False),  # HTTP request encoding (like multipart...)
+            # The next three come from the target or the browser: no length limit, any character
+            Column("method", EncodedText, nullable=False),  # HTTP method
+            Column("enctype", EncodedText, nullable=False),  # HTTP request encoding (like multipart...)
             Column("depth", Integer, nullable=False),
-            Column("encoding", String(length=255)),  # page encoding (like UTF-8...)
+            Column("encoding", EncodedText),  # page encoding (like UTF-8...)
             Column("headers", HeadersType),  # Sent HTTP headers as JSON, can be huge
             Column("referer", EncodedText),  # Another URL so potentially huge
             Column("evil", Boolean, nullable=False, index=True),
@@ -338,7 +359,7 @@ class SqlPersister:
             Column("name", EncodedText, nullable=False),  # Name of the parameter, some are above 1000 characters
             Column("value1", EncodedText),  # Can be really huge
             Column("value2", LargeBinary),  # File content, as bytes
-            Column("meta", String(255))  # File mime-type
+            Column("meta", EncodedText)  # File mime-type, as given by the target or the browser
         )
 
         self.payloads = Table(

@@ -868,3 +868,75 @@ async def test_flush_respects_foreign_keys_and_leaves_no_orphan(tmp_path):
         assert await count(table) == 0, table.name
     assert await persister.get_root_url() == "http://perdu.com/"
     await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_method_and_content_types_have_no_limit(tmp_path):
+    persister = SqlPersister(str(tmp_path / "crawl.db"))
+    await persister.create()
+    # What a browser or a target may give: longer than the old limits, with characters a strict database refuses
+    method = "VERYLONGCUSTOMMETHODé"
+    enctype = "multipart/form-data; boundary=" + "x" * 300 + "%00\x00"
+    mime = "image/" + "y" * 300 + "é"
+    request = Request(
+        "http://perdu.com/up",
+        method="POST",
+        post_params=[["a", "b"]],
+        file_params=[["f", ("a.bin", b"\x00", mime)]],
+        enctype=enctype,
+        encoding="x-user-definedé",
+    )
+    await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+    odd = Request("http://perdu.com/odd", method=method)
+    await persister.save_request(odd, Response(httpx.Response(200, text="OK"), odd.url))
+
+    reloaded = [request async for request, _ in persister.get_forms()][0]
+    assert reloaded.enctype == enctype
+    assert reloaded.encoding == "x-user-definedé"
+    assert reloaded.file_params == [["f", ("a.bin", b"\x00", mime)]]
+    # A method is compared with the stored form
+    assert [request.url async for request, _ in persister.get_links()] == []
+    async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+        result = await conn.execute(select(persister.paths.c.method).order_by(persister.paths.c.path_id))
+        assert [row[0] for row in result.fetchall()] == ["POST", method]
+        result = await conn.execute(text(f"SELECT method, enctype, encoding FROM {persister.paths.name}"))
+        for row in result.fetchall():
+            assert all(value.isascii() and value.isprintable() for value in row), row
+    await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_format_6_session_gets_its_short_values_encoded(tmp_path):
+    db_file = tmp_path / "crawl.db"
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+    get_request = Request("http://perdu.com/a?b=c")
+    upload = Request("http://perdu.com/up", method="POST", file_params=[["f", ("a.bin", b"\x00", "image/png")]])
+    for request in (get_request, upload):
+        await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+    # Turn the session into what format 6 wrote: the values as they are
+    async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+        await conn.execute(
+            text(f"UPDATE {persister.paths.name} SET enctype = :e, encoding = :c WHERE method = 'POST'"),
+            {"e": "multipart/form-data; x=50%é", "c": "latiné"},
+        )
+        await conn.execute(text(f"UPDATE {persister.params.name} SET meta = :m WHERE type = 'FILE'"), {"m": "a/b%20c"})
+        await conn.execute(
+            persister.scan_infos.update().where(
+                persister.scan_infos.c.key == sql_persister.SESSION_FORMAT_KEY
+            ).values(value="6")
+        )
+    await persister.close()
+
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    # pylint: disable-next=protected-access
+    assert await persister._get_session_format() == sql_persister.SESSION_FORMAT
+
+    assert [request.url async for request, _ in persister.get_links()] == ["http://perdu.com/a?b=c"]
+    reloaded = [request async for request, _ in persister.get_forms()][0]
+    assert reloaded.enctype == "multipart/form-data; x=50%é"
+    assert reloaded.encoding == "latiné"
+    assert reloaded.file_params == [["f", ("a.bin", b"\x00", "a/b%20c")]]
+    await persister.close()
