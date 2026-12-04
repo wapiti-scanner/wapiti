@@ -19,7 +19,6 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 from copy import deepcopy
 import posixpath
-import sys
 from urllib.parse import urlparse as _urlparse, urlunparse, unquote, quote, quote_plus, urljoin, ParseResult
 from typing import Optional, List, Tuple, Union, TYPE_CHECKING
 import re
@@ -65,117 +64,36 @@ def urlparse(url: str) -> ParseResult:
     return url_parts._replace(netloc=netloc)
 
 
-def urlencode(query, safe='', encoding=None, errors=None, quote_via=quote) -> str:
-    """Encode a dict or sequence of two-element tuples into a URL query string.
+def urlencode(query, safe='', quote_via=quote) -> str:
+    """Encode a sequence of (name, value) pairs into a URL query string, in the order they are given.
 
-    If the query arg is a sequence of two-element tuples, the order of the
-    parameters in the output will match the order of parameters in the
-    input.
-    The components of a query arg may each be either a string or a bytes type.
-    The safe, encoding, and errors parameters are passed down to the function
-    specified by quote_via (encoding and errors only if a component is a str).
-    """
-
-    if hasattr(query, "items"):
-        query = query.items()
-    else:
-        # It's a bother at times that strings and string-like objects are
-        # sequences.
-        try:
-            # non-sequence items should not work with len()
-            # non-empty strings will fail this
-            if len(query) > 0 and not isinstance(query[0], tuple):
-                raise TypeError
-            # Zero-length sequences of all types will get here and succeed,
-            # but that's a minor nit.  Since the original implementation
-            # allowed empty dicts that type of behavior probably should be
-            # preserved for consistency
-        except TypeError as type_error:
-            exception_traceback = sys.exc_info()[2]
-            raise TypeError("not a valid non-string sequence "
-                            "or mapping object").with_traceback(exception_traceback) from type_error
-
-    key_value_pair = []
-
-    for arg_key, arg_value in query:
-        if isinstance(arg_key, bytes):
-            arg_key = quote_via(arg_key, safe)
+    Unlike the standard library, a parameter whose value is None is encoded as a bare name."""
+    pairs = []
+    for name, value in query:
+        name = quote_via(name if isinstance(name, bytes) else str(name), safe)
+        if value is None:
+            pairs.append(name)
         else:
-            arg_key = quote_via(str(arg_key), safe, encoding, errors)
-
-        if arg_value is None:
-            key_value_pair.append(arg_key)
-        elif isinstance(arg_value, bytes):
-            arg_value = quote_via(arg_value, safe)
-            key_value_pair.append(arg_key + '=' + arg_value)
-        elif isinstance(arg_value, str):
-            arg_value = quote_via(arg_value, safe, encoding, errors)
-            key_value_pair.append(arg_key + '=' + arg_value)
-        else:
-            try:
-                # Is this a sufficient test for sequence-ness?
-                len(arg_value)
-            except TypeError:
-                # not a sequence
-                arg_value = quote_via(str(arg_value), safe, encoding, errors)
-                key_value_pair.append(arg_key + '=' + arg_value)
-            else:
-                # loop over the sequence
-                for elt in arg_value:
-                    if isinstance(elt, bytes):
-                        elt = quote_via(elt, safe)
-                    else:
-                        elt = quote_via(str(elt), safe, encoding, errors)
-                    key_value_pair.append(arg_key + '=' + elt)
-    return '&'.join(key_value_pair)
+            pairs.append(f"{name}={quote_via(value if isinstance(value, bytes) else str(value), safe)}")
+    return "&".join(pairs)
 
 
-def parse_qsl(
-        query_string: str, strict_parsing: bool = False,
-        encoding: str = 'utf-8', errors: str = 'replace', max_num_fields: Optional[int] = None
-) -> List[Tuple[str, str]]:
-    """Parse a query given as a string argument.
-        Arguments:
-        query_string: percent-encoded query string to be parsed
-        strict_parsing: flag indicating what to do with parsing errors. If
-            false (the default), errors are silently ignored. If true,
-            errors raise a ValueError exception.
-        encoding and errors: specify how to decode percent-encoded sequences
-            into Unicode characters, as accepted by the bytes.decode() method.
-        max_num_fields: int. If set, then throws a ValueError
-            if there are more than n fields read by parse_qsl().
-        Returns a list, as G-d intended.
-    """
-    # If max_num_fields is defined then check that the number of fields
-    # is less than max_num_fields. This prevents a memory exhaustion DOS
-    # attack via post bodies with many fields.
-    if max_num_fields is not None:
-        num_fields = 1 + query_string.count('&') + query_string.count(';')
-        if max_num_fields < num_fields:
-            raise ValueError('Max number of fields exceeded')
+def parse_qsl(query_string: str, encoding: str = 'utf-8', errors: str = 'replace') -> List[Tuple[str, str]]:
+    """Parse a percent-encoded query string into a list of (name, value) pairs.
 
-    pairs = [s2 for s1 in query_string.split('&') for s2 in s1.split(';')]
+    The pairs are split on '&' and ';', empty pairs are ignored and a name without an equal sign gets None
+    as its value. encoding and errors specify how to decode the percent-encoded sequences."""
     result_list = []
-
-    for pair in pairs:
-        if not pair and not strict_parsing:
+    for pair in (s2 for s1 in query_string.split('&') for s2 in s1.split(';')):
+        if not pair:
             continue
 
-        name_value = pair.split('=', 1)
-        if len(name_value) != 2:
-            if strict_parsing:
-                raise ValueError(f"bad query field: {pair!r}")
-            # Handle case of a control-name with no equal sign
-            name_value.append(None)
-
-        name = name_value[0].replace('+', ' ')
-        name = unquote(name, encoding=encoding, errors=errors)
-
-        if name_value[1]:
-            value = name_value[1].replace('+', ' ')
-            value = unquote(value, encoding=encoding, errors=errors)
-        else:
-            value = name_value[1]
+        name, equal_sign, value = pair.partition('=')
+        name = unquote(name.replace('+', ' '), encoding=encoding, errors=errors)
+        if not equal_sign:
+            value = None
+        elif value:
+            value = unquote(value.replace('+', ' '), encoding=encoding, errors=errors)
 
         result_list.append((name, value))
     return result_list
@@ -223,6 +141,27 @@ def parse_urlencoded_body(body: str) -> List[List[Optional[str]]]:
         else:
             params.append([name, None])
     return params
+
+
+def _pair_spans(raw: str, separators: str) -> List[Tuple[int, int]]:
+    """Positions (start, end) of the name=value pairs of a query string or of a urlencoded body.
+
+    Empty pairs are skipped, so the spans come in the same order as the parameters of the decoded view."""
+    spans = []
+    start = 0
+    for position, char in enumerate(raw + separators[0]):
+        if char in separators:
+            if position > start:
+                spans.append((start, position))
+            start = position + 1
+    return spans
+
+
+def _replace_pair_value(raw: str, separators: str, index: int, encoded_value: str) -> str:
+    """Give a new value to the pair at the given index, every other byte of the string being left untouched."""
+    start, end = _pair_spans(raw, separators)[index]
+    name = raw[start:end].split("=", 1)[0]
+    return f"{raw[:start]}{name}={encoded_value}{raw[end:]}"
 
 
 def shell_escape(string: str) -> str:
@@ -657,6 +596,58 @@ class Request:
         if isinstance(self._post_params, str):
             return self._post_params
         return encode_urlencoded_body(self._post_params)
+
+    def _sibling(self, query: Optional[str], get_params, post_params, file_params) -> "Request":
+        url = self._resource_path
+        if query is not None:
+            url += f"?{quote(query, safe=_TARGET_QUERY_SAFE)}"
+
+        return Request(
+            url,
+            method=self._method,
+            get_params=get_params,
+            post_params=post_params,
+            file_params=file_params,
+            referer=self._referer,
+            link_depth=self._link_depth,
+            enctype=self._enctype,
+        )
+
+    def with_param(self, situation: str, index: int, value) -> "Request":
+        """Return a copy of the request (without its headers) where a parameter received a new value.
+
+        situation is GET (query string), POST (urlencoded body or multipart field) or FILE, index is the position
+        of the parameter in get_params, post_params or file_params.
+        When the query string or the body were given as such, only the bytes of that value change: the other
+        parameters are sent like in the original request. The value is encoded like a parameter given in a list.
+        """
+        query = self._raw_query
+        get_params = None
+        if query is None:
+            get_params = self.get_params
+            if situation == "GET":
+                get_params[index][1] = value
+        elif situation == "GET":
+            query = _replace_pair_value(query, "&;", index, quote(value, safe=""))
+
+        post_params = self._raw_body
+        if post_params is None:
+            post_params = self.post_params
+            if situation == "POST":
+                post_params[index][1] = value
+        elif situation == "POST":
+            post_params = _replace_pair_value(post_params, "&", index, quote_plus(value))
+
+        file_params = self.file_params
+        if situation == "FILE":
+            file_params[index][1] = value
+
+        return self._sibling(query, get_params, post_params, file_params)
+
+    def with_body(self, body: str) -> "Request":
+        """Return a copy of the request (without its headers) with another raw body (JSON, XML...)."""
+        get_params = self.get_params if self._raw_query is None else None
+        return self._sibling(self._raw_query, get_params, body, self.file_params)
 
     @property
     def fragment(self) -> str:

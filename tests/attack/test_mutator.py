@@ -98,3 +98,68 @@ def test_body_given_as_a_string_is_not_encoded_twice():
     mutator = Mutator()
     bodies = [mutated.body for mutated, *__ in mutator.mutate(request, str_to_payloadinfo(["x y"]))]
     assert bodies == ["user=x+y&comment=a+b", "user=a%26b&comment=x+y"]
+
+
+def test_only_the_attacked_parameter_changes_on_the_wire():
+    # Broken on purpose or unusual encoding: the parameters that are not attacked must be sent as they were given
+    request = Request(
+        "http://perdu.com/a/../page.php?x=%E9&y=a+b&&z=%ZZ;w=1&flag",
+        method="POST",
+        post_params="u=a%20b&&v=%C0%AE&t=1",
+    )
+    mutator = Mutator()
+    mutated = [evil for evil, *__ in mutator.mutate(request, str_to_payloadinfo(["' or/1 #"]))]
+
+    assert [(evil.target, evil.body) for evil in mutated] == [
+        (b"/a/../page.php?x=%27%20or%2F1%20%23&y=a+b&&z=%ZZ;w=1&flag", "u=a%20b&&v=%C0%AE&t=1"),
+        (b"/a/../page.php?x=%E9&y=%27%20or%2F1%20%23&&z=%ZZ;w=1&flag", "u=a%20b&&v=%C0%AE&t=1"),
+        (b"/a/../page.php?x=%E9&y=a+b&&z=%27%20or%2F1%20%23;w=1&flag", "u=a%20b&&v=%C0%AE&t=1"),
+        (b"/a/../page.php?x=%E9&y=a+b&&z=%ZZ;w=%27%20or%2F1%20%23&flag", "u=a%20b&&v=%C0%AE&t=1"),
+        (b"/a/../page.php?x=%E9&y=a+b&&z=%ZZ;w=1&flag=%27%20or%2F1%20%23", "u=a%20b&&v=%C0%AE&t=1"),
+        (b"/a/../page.php?x=%E9&y=a+b&&z=%ZZ;w=1&flag", "u=%27+or%2F1+%23&&v=%C0%AE&t=1"),
+        (b"/a/../page.php?x=%E9&y=a+b&&z=%ZZ;w=1&flag", "u=a%20b&&v=%27+or%2F1+%23&t=1"),
+        (b"/a/../page.php?x=%E9&y=a+b&&z=%ZZ;w=1&flag", "u=a%20b&&v=%C0%AE&t=%27+or%2F1+%23"),
+    ]
+    # The attack modules read the payload back in the decoded view
+    assert mutated[1].get_params[1] == ["y", "' or/1 #"]
+    assert mutated[6].post_params[1] == ["v", "' or/1 #"]
+    assert all(evil.method == "POST" and evil.enctype == request.enctype for evil in mutated)
+
+
+def test_query_string_is_kept_when_the_body_is_attacked():
+    json_request = Request(
+        "http://perdu.com/api?x=a+b&y=%ZZ", method="POST", post_params='{"k": "v"}', enctype="application/json"
+    )
+    mutated = [evil for evil, *__ in Mutator(methods="P").mutate(json_request, str_to_payloadinfo(["zz"]))]
+    assert [(evil.target, evil.body) for evil in mutated] == [(b"/api?x=a+b&y=%ZZ", '{"k": "zz"}')]
+    assert mutated[0].is_json
+
+    upload = Request(
+        "http://perdu.com/up?x=a+b&y=%ZZ",
+        method="POST",
+        post_params=[["a", "b c"]],
+        file_params=[["file", ("pix.gif", b"GIF89a", "image/gif")]],
+    )
+    mutated = [evil for evil, *__ in Mutator(methods="F").mutate(upload, str_to_payloadinfo(["zz"]))]
+    assert len(mutated) == 1
+    assert mutated[0].target == b"/up?x=a+b&y=%ZZ"
+    assert mutated[0].post_params == [["a", "b c"]]
+    assert mutated[0].file_params == [["file", ("zz", b"GIF89a", "image/gif")]]
+
+
+def test_requests_built_from_lists_are_mutated_as_before():
+    request = Request(
+        "http://perdu.com/page.php",
+        method="POST",
+        get_params=[["a", "b c"], ["flag", None]],
+        post_params=[["u", "a b"]],
+        referer="http://perdu.com/",
+        link_depth=3,
+    )
+    mutated = [evil for evil, *__ in Mutator().mutate(request, str_to_payloadinfo(["x y"]))]
+    assert [(evil.target, evil.body) for evil in mutated] == [
+        (b"/page.php?a=x%20y&flag", "u=a+b"),
+        (b"/page.php?a=b%20c&flag=x%20y", "u=a+b"),
+        (b"/page.php?a=b%20c&flag", "u=x+y"),
+    ]
+    assert all(evil.referer == "http://perdu.com/" and evil.link_depth == 3 for evil in mutated)
