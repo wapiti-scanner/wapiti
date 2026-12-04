@@ -387,6 +387,20 @@ def test_curl_repr(request_, expected_output):
     assert curl_repr(request_) == expected_output
 
 
+@pytest.mark.parametrize(
+    "url, target",
+    [
+        ("http://perdu.com", b"/"),
+        ("http://perdu.com//", b"//"),
+        ("http://perdu.com////wp-content/readme.txt", b"////wp-content/readme.txt"),
+        ("http://perdu.com/a//b/;x=1?c=d", b"/a//b/;x=1?c=d"),
+        ("http://perdu.com/a;x=1;y", b"/a;x=1;y"),
+    ]
+)
+def test_target_keeps_the_path_as_given(url, target):
+    assert Request(url).target == target
+
+
 def test_requests_differing_by_their_fragment():
     first = Request("http://perdu.com/#a")
     second = Request("http://perdu.com/#b")

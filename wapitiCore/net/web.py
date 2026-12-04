@@ -375,7 +375,8 @@ class Request:
         self._resource_path = urlunparse((url_parts.scheme, url_parts.netloc, url_parts.path, url_parts.params, '', ''))
         self._fragment = url_parts.fragment or ""
         # Path as it must appear on the request line: dot segments and such are kept
-        self._target_path = urlunparse(('', '', url_parts.path, url_parts.params, '', '')) or "/"
+        # (built by hand: without a host, urlunparse may drop leading slashes depending on the Python version)
+        self._target_path = url_parts.path + (f";{url_parts.params}" if url_parts.params else "") or "/"
 
         # Most of the members of a Request object are immutable so we compute
         # the data only one time (when asked for) and we keep it in memory for less
