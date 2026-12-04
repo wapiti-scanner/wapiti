@@ -122,6 +122,24 @@ CASES = {
             b"Content-Type: image/png\r\n\r\n\x89PNG\x00\xff\xfe\r\n\r\n--BOUNDARY--\r\n"
         ),
     ),
+    "post_urlencoded_bytes_not_utf8": (
+        # What a browser sends from a page in ISO-8859-1, or a body broken on purpose
+        lambda: Request("http://perdu.com/login", method="POST", post_params=b"name=caf\xe9&x=%ZZ&y=\xc0\xae\x00"),
+        "POST",
+        b"/login",
+        b"name=caf\xe9&x=%ZZ&y=\xc0\xae\x00",
+    ),
+    "post_binary_body": (
+        lambda: Request(
+            "http://perdu.com/api",
+            method="POST",
+            post_params=b"\x89PNG\r\n\x00\xff\xfe",
+            enctype="application/octet-stream",
+        ),
+        "POST",
+        b"/api",
+        b"\x89PNG\r\n\x00\xff\xfe",
+    ),
 }
 
 

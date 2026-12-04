@@ -296,6 +296,8 @@ class Request:
             post_params : Same structure as above but specify the parameters sent in the HTTP body.
                                       It can also be a string: that string is the wire form of the body, it is sent
                                       as is (for an urlencoded body, post_params then gives its decoded view).
+                                      Bytes are a wire form too, for a body that is not valid UTF-8: they are
+                                      sent as is, the string views replacing what can't be decoded.
             file_params : Same as above expect the values are a tuple (filename, file_content).
             encoding : A string specifying the encoding used to send data to this URL.
                                   Don't mistake it with the encoding of the webpage pointed out by the Request.
@@ -354,6 +356,16 @@ class Request:
         # same structure as _get_params, see below
         # Urlencoded body received as such (wire form): sent as is, the parameters being its decoded view
         self._raw_body = None
+        # Body received as bytes that are not valid UTF-8: what is sent, the string being only a view of it
+        self._body_bytes = None
+        if isinstance(post_params, bytes):
+            try:
+                post_params = post_params.decode("utf-8")
+            except UnicodeDecodeError:
+                if not self.is_multipart:
+                    self._body_bytes = post_params
+                post_params = post_params.decode("utf-8", "replace")
+
         if not post_params:
             # None or empty string or empty list
             self._post_params = []
@@ -595,6 +607,15 @@ class Request:
             return self._post_params
         return encode_urlencoded_body(self._post_params)
 
+    @property
+    def body_bytes(self) -> Optional[bytes]:
+        """Bytes of the body as they are sent, None for a multipart request."""
+        if self.is_multipart:
+            return None
+        if self._body_bytes is not None:
+            return self._body_bytes
+        return self.body.encode("utf-8", "surrogatepass")
+
     def _sibling(self, query: Optional[str], get_params, post_params, file_params) -> "Request":
         url = self._resource_path
         if query is not None:
@@ -644,6 +665,13 @@ class Request:
                 post_params[index][1] = value
         elif situation == "POST":
             post_params = _replace_pair_value(post_params, "&", index, encode_payload(value, encoding, plus=True))
+
+        if self._body_bytes is not None:
+            # Work on a lossless view so the bytes of the other parameters stay as they are
+            lossless = self._body_bytes.decode("utf-8", "surrogateescape")
+            if situation == "POST":
+                lossless = _replace_pair_value(lossless, "&", index, encode_payload(value, encoding, plus=True))
+            post_params = lossless.encode("utf-8", "surrogateescape")
 
         file_params = self.file_params
         if situation == "FILE":

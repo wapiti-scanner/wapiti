@@ -425,7 +425,7 @@ class AsyncCrawler:
                     post_params = _group_multipart_fields(form.post_params_ref)
             else:
                 # The request is its own serializer: the body is sent as it describes it
-                content = form.body or None
+                content = form.body_bytes or None
                 if content and isinstance(form.post_params_ref, list):
                     # httpx used to set it when it encoded the form itself
                     form_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")

@@ -827,3 +827,24 @@ class TestInterceptingExplorer:
         assert visited[0] == seed.url
         assert explorer._pattern_counts[seed.pattern] == 1000  # pylint: disable=protected-access
         assert explorer._file_counts[seed.dir_name] == 10  # pylint: disable=protected-access
+
+
+def test_mitm_to_wapiti_request_keeps_the_bytes_of_the_body():
+    def proxy_request(content: bytes, content_type: str) -> ProxyRequest:
+        return ProxyRequest(
+            method="POST",
+            scheme="http",
+            host="perdu.com",
+            port=80,
+            target="/form",
+            headers=httpx.Headers({"Content-Type": content_type}),
+            content=content,
+        )
+
+    request = mitm_to_wapiti_request(proxy_request(b"name=caf\xe9&x=\x00", "application/x-www-form-urlencoded"))
+    assert request.body_bytes == b"name=caf\xe9&x=\x00"
+    assert request.post_params == [["name", "caf�"], ["x", "\x00"]]
+
+    request = mitm_to_wapiti_request(proxy_request(b"\x89PNG\xff", "application/octet-stream"))
+    assert request.body_bytes == b"\x89PNG\xff"
+    assert request.enctype == "application/octet-stream"

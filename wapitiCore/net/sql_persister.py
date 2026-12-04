@@ -546,7 +546,7 @@ class SqlPersister:
         return {
             "path": request.path,
             "query": request.query,
-            "body": None if request.body is None else request.body.encode("utf-8", "surrogatepass"),
+            "body": request.body_bytes,
             "method": request.method,
             "enctype": request.enctype,
             "depth": request.link_depth,
@@ -649,7 +649,8 @@ class SqlPersister:
         if path_row.body is not None and ("urlencoded" in path_row.enctype or not post_params):
             # Without an urlencoded content type a string would be taken as an opaque body (JSON, XML...): a body
             # which has parameters rows was built from a list (form using text/plain...) and is rebuilt from them
-            post_params = path_row.body.decode("utf-8", "surrogatepass")
+            # Request takes the bytes as text when they are valid UTF-8
+            post_params = path_row.body
 
         request = Request(
             url,
