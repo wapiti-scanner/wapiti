@@ -39,7 +39,8 @@ Payload = namedtuple("Payload", "evil_request,category,level,parameter,info,type
 # and register in SESSION_MIGRATIONS how to convert a session from the previous format.
 # Format 2 stores HTTP headers as JSON (previous sessions used pickle, which executes code on load).
 # Format 3 adds paths.query: the query string of a request as it is sent.
-SESSION_FORMAT = 3
+# Format 4 adds paths.body: the body of a request as it is sent.
+SESSION_FORMAT = 4
 SESSION_FORMAT_KEY = "session_format"
 
 # A migration converts a session from format N (the key) to format N + 1, inside the transaction it is given.
@@ -54,11 +55,18 @@ async def _add_query_column(persister: "SqlPersister", conn: AsyncConnection) ->
     return 0
 
 
+async def _add_body_column(persister: "SqlPersister", conn: AsyncConnection) -> int:
+    """Format 3 to 4: the requests already stored keep a NULL body and are still rebuilt from their parameters."""
+    await conn.execute(text(f"ALTER TABLE {persister.paths.name} ADD COLUMN body BLOB"))
+    return 0
+
+
 SESSION_MIGRATIONS[2] = _add_query_column
-# Name of the single POST param row holding a raw body (JSON, XML...)
+SESSION_MIGRATIONS[3] = _add_body_column
+# Name of the single POST param row holding a raw body (JSON, XML...) in the sessions older than format 4
 RAW_BODY_PARAM = "__RAW__"
 _EvilPathRow = namedtuple(
-    "_EvilPathRow", ["path", "query", "method", "enctype", "depth", "encoding", "headers", "referer"]
+    "_EvilPathRow", ["path", "query", "body", "method", "enctype", "depth", "encoding", "headers", "referer"]
 )
 
 
@@ -213,6 +221,9 @@ class SqlPersister:
             Column("path", Text, nullable=False),  # URL, can be huge
             # Query string as sent on the wire. NULL: request stored by an older version, see its GET params
             Column("query", Text),
+            # Body as sent on the wire. NULL: multipart request or request stored by an older version, see its
+            # POST and FILE params
+            Column("body", LargeBinary),
             Column("method", String(length=16), nullable=False),  # HTTP method
             Column("enctype", String(length=255), nullable=False),  # HTTP request encoding (like multipart...)
             Column("depth", Integer, nullable=False),
@@ -419,6 +430,7 @@ class SqlPersister:
         return {
             "path": request.path,
             "query": request.query,
+            "body": None if request.body is None else request.body.encode("utf-8", "surrogatepass"),
             "method": request.method,
             "enctype": request.enctype,
             "depth": request.link_depth,
@@ -451,9 +463,7 @@ class SqlPersister:
         post_params = request.post_params_ref
         if isinstance(post_params, list):
             values.extend(row("POST", i, name, value) for i, (name, value) in enumerate(post_params))
-        elif post_params:
-            # Raw body (JSON, XML...)
-            values.append(row("POST", 0, RAW_BODY_PARAM, post_params))
+        # A raw body (JSON, XML...) has no parameters to index: it is only stored in the paths table
 
         for i, (name, file_value) in enumerate(request.file_params_ref):
             # file_value will be something like ('pix.gif', b'GIF89a', 'image/gif'), the mime type being optional
@@ -487,8 +497,8 @@ class SqlPersister:
     ) -> Request:
         """Rebuild a Request from its paths row and its (type, name, value1, value2, meta) params rows.
 
-        The query string comes from the paths row, which holds it as it was sent. The GET params rows are only
-        an index of it, except for the requests stored before the query column existed.
+        The query string and the body come from the paths row, which holds them as they were sent. The GET and
+        POST params rows are only an index of them, except for the requests stored before these columns existed.
         """
         url = path_row.path
         if path_row.query:
@@ -515,6 +525,11 @@ class SqlPersister:
                     file_params.append([name, (value1, value2)])
             else:
                 raise ValueError(f"Unknown param type {param_type}")
+
+        if path_row.body is not None and ("urlencoded" in path_row.enctype or not post_params):
+            # Without an urlencoded content type a string would be taken as an opaque body (JSON, XML...): a body
+            # which has parameters rows was built from a list (form using text/plain...) and is rebuilt from them
+            post_params = path_row.body.decode("utf-8", "surrogatepass")
 
         request = Request(
             url,
@@ -752,7 +767,7 @@ class SqlPersister:
         statement = select(
             self.paths,
             self.responses.c.status_code,
-            self.responses.c.body,
+            self.responses.c.body.label("response_body"),
             self.responses.c.headers.label("response_headers")
         ).select_from(
             self.paths.join(
@@ -775,7 +790,7 @@ class SqlPersister:
                 },
                 "response": {
                     "status_code": row.status_code,
-                    "body": row.body.decode("utf-8", errors="replace"),
+                    "body": row.response_body.decode("utf-8", errors="replace"),
                     "headers": [[key, value] for key, value in (row.response_headers or {}).items()]
                 },
             } for row in result.fetchall()]
@@ -909,6 +924,7 @@ class SqlPersister:
             self.payloads,
             self.paths.c.path.label("evil_path"),
             self.paths.c.query.label("evil_query"),
+            self.paths.c.body.label("evil_body"),
             self.paths.c.method.label("evil_method"),
             self.paths.c.enctype.label("evil_enctype"),
             self.paths.c.depth.label("evil_depth"),
@@ -941,6 +957,7 @@ class SqlPersister:
             evil_path = _EvilPathRow(
                 path=row.evil_path,
                 query=row.evil_query,
+                body=row.evil_body,
                 method=row.evil_method,
                 enctype=row.evil_enctype,
                 depth=row.evil_depth,

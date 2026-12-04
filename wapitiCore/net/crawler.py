@@ -19,7 +19,7 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 # Standard libraries
-from urllib.parse import quote_plus, urlunparse
+from urllib.parse import urlunparse
 import warnings
 import functools
 from typing import Optional, TYPE_CHECKING
@@ -89,31 +89,6 @@ async def drop_cookies_from_request(request):
         del request.headers["cookie"]
     except KeyError:
         pass
-
-
-def _form_value_to_str(value) -> str:
-    # Same conversion httpx applies to form values
-    if value is True:
-        return "true"
-    if value is False:
-        return "false"
-    return str(value)
-
-
-def _encode_urlencoded_body(params) -> str:
-    """Encode a list of [name, value] pairs as an application/x-www-form-urlencoded body.
-
-    Same encoding as httpx (urlencode, a space becoming '+'), but unlike passing a dict to httpx the duplicate
-    names (a=1&a=2) and the order of the parameters are kept, and a parameter without a value (None) is sent
-    as a bare name like it was received, instead of name=.
-    """
-    pairs = []
-    for name, value in params:
-        if value is None:
-            pairs.append(quote_plus(_form_value_to_str(name)))
-        else:
-            pairs.append(f"{quote_plus(_form_value_to_str(name))}={quote_plus(_form_value_to_str(value))}")
-    return "&".join(pairs)
 
 
 def _group_multipart_fields(params) -> dict:
@@ -438,27 +413,22 @@ class AsyncCrawler:
 
         if form.is_multipart or "urlencoded" in form.enctype:
             file_params = form.file_params
-            post_params = form.post_params
         else:
             file_params = None
-            post_params = form.post_params
 
         content = None
+        post_params = None
 
         try:
-            if post_params:
-                if isinstance(post_params, str):
-                    content = post_params
-                    post_params = None
-                elif form.is_multipart:
-                    post_params = _group_multipart_fields(post_params)
-                else:
-                    content = _encode_urlencoded_body(post_params)
-                    post_params = None
+            if form.is_multipart:
+                if form.post_params_ref:
+                    post_params = _group_multipart_fields(form.post_params_ref)
+            else:
+                # The request is its own serializer: the body is sent as it describes it
+                content = form.body or None
+                if content and isinstance(form.post_params_ref, list):
                     # httpx used to set it when it encoded the form itself
                     form_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
-            else:
-                post_params = None
 
             final_httpx_request = self._client.build_request(
                 method,

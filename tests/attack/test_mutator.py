@@ -87,3 +87,14 @@ def test_missing_value():
     for __ in mutator.mutate(req2, str_to_payloadinfo(["[FILE_NAME]::$DATA"])):
         count += 1
     assert count == 0
+
+
+def test_body_given_as_a_string_is_not_encoded_twice():
+    # --data, the raw login form and the Nikto database give the body already encoded
+    request = Request("http://perdu.com/login", method="POST", post_params="user=a%26b&comment=a+b")
+    assert request.post_params == [["user", "a&b"], ["comment", "a b"]]
+    assert request.body == request.encoded_data == "user=a%26b&comment=a+b"
+
+    mutator = Mutator()
+    bodies = [mutated.body for mutated, *__ in mutator.mutate(request, str_to_payloadinfo(["x y"]))]
+    assert bodies == ["user=x+y&comment=a+b", "user=a%26b&comment=x+y"]

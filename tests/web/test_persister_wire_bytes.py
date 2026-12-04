@@ -1,7 +1,7 @@
 """Golden tests: the bytes Wapiti actually puts on the wire, before and after a trip through the session database.
 
-The expected values freeze the current behavior, known flaws included (marked "known flaw"): a change to how
-requests are serialized or stored must show up here as an explicit diff.
+The expected values freeze the current behavior: a change to how requests are serialized or stored must show up
+here as an explicit diff.
 """
 import re
 
@@ -63,8 +63,23 @@ CASES = {
         lambda: Request("http://perdu.com/login", method="POST", post_params="e=a%26b&s=a+b"),
         "POST",
         b"/login",
-        # known flaw: the already encoded string is encoded again
-        b"e=a%2526b&s=a%2Bb",
+        b"e=a%26b&s=a+b",
+    ),
+    "post_urlencoded_string_broken_on_purpose": (
+        # Same as the query string: what --data or the Nikto database gives must reach the target untouched
+        lambda: Request(
+            "http://perdu.com/login", method="POST", post_params="x=%ZZ&y=%C0%AE&&z=1;id&w='or'1&v=a b\u00e9"
+        ),
+        "POST",
+        b"/login",
+        b"x=%ZZ&y=%C0%AE&&z=1;id&w='or'1&v=a b\xc3\xa9",
+    ),
+    "post_list_text_plain": (
+        # Wapiti sends such a form urlencoded: it must still have parameters to attack once reloaded
+        lambda: Request("http://perdu.com/form", method="POST", post_params=[["a", "b c"]], enctype="text/plain"),
+        "POST",
+        b"/form",
+        b"a=b+c",
     ),
     "post_json": (
         lambda: Request(
@@ -160,5 +175,9 @@ async def test_wire_bytes_are_frozen_and_survive_the_session_database(tmp_path, 
 
     assert await _wire(factory()) == (method, raw_path, body)
 
+    original = factory()
     for read_path, request in (await _reload_all(tmp_path, factory)).items():
         assert await _wire(request) == (method, raw_path, body), read_path
+        # The decoded view the attack modules work on is the same too
+        assert request == original, read_path
+        assert request.post_params == original.post_params, read_path
