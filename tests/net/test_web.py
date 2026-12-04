@@ -3,7 +3,8 @@ import pytest
 
 from wapitiCore.net.response import Response, detail_response
 from wapitiCore.net import Request
-from wapitiCore.net.web import is_valid_url, shell_escape, urlparse
+from wapitiCore.net.request_repr import shell_escape
+from wapitiCore.net.web import is_valid_url, urlparse
 
 
 def test_detail_response():

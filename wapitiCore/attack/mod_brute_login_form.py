@@ -30,7 +30,8 @@ from wapitiCore.attack.attack import Attack
 from wapitiCore.language.vulnerability import Messages
 from wapitiCore.definitions.credentials import CredentialsFinding
 from wapitiCore.net.auth import is_login_destination_allowed
-from wapitiCore.net.web import http_repr, urlparse
+from wapitiCore.net.request_repr import http_repr
+from wapitiCore.net.web import urlparse
 from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net.response import Response
 from wapitiCore.net import Request

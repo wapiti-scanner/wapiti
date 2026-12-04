@@ -18,7 +18,7 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import codecs
 
-from wapitiCore.net.web import http_repr, curl_repr
+from wapitiCore.net.request_repr import http_repr, curl_repr
 from wapitiCore.report.reportgenerator import ReportGenerator
 
 

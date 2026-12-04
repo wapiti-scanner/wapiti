@@ -31,7 +31,7 @@ from wapitiCore.main.log import logging, log_verbose, log_red
 from wapitiCore.attack.attack import Attack, random_string
 from wapitiCore.definitions.dangerous_resource import DangerousResourceFinding
 from wapitiCore.net import Request, Response
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 
 
 # Nikto databases are csv files with the following fields (in order) :

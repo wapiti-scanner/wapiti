@@ -31,7 +31,7 @@ from wapitiCore.definitions.log4shell import Log4ShellFinding
 from wapitiCore.main.log import log_red, logging, log_verbose
 from wapitiCore.net.response import Response
 from wapitiCore.net import Request
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 
 
 class ModuleLog4Shell(Attack):

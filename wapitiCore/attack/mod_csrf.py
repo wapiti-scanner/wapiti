@@ -28,7 +28,7 @@ from wapitiCore.definitions.csrf import CsrfFinding
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import Response
 from wapitiCore.main.log import log_red
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 
 
 BRACKETED_FIELD_RE = re.compile(r"[^\[\]]+(?:\[[^\[\]]*\])+")

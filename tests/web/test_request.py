@@ -11,7 +11,7 @@ import pytest
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler
-from wapitiCore.net.web import http_repr, curl_repr
+from wapitiCore.net.request_repr import http_repr, curl_repr
 
 
 @pytest.fixture(autouse=True)
