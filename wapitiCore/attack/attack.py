@@ -424,7 +424,6 @@ class Mutator:
         get_params = request.get_params
         post_params = request.post_params
         file_params = request.file_params
-        referer = request.referer
 
         # On a raw body (JSON, XML, plain text...) we exclude post and file parameters as it won't work with
         # this mutator: the body is a string, not a list of parameters.
@@ -434,16 +433,20 @@ class Mutator:
         )
         for params_list in all_params:
             parameter_situation = None
+            wire_situation = ""
             if params_list is get_params:
                 parameter_situation = ParameterSituation.QUERY_STRING
+                wire_situation = "GET"
                 if not self._mutate_get:
                     continue
             elif params_list is post_params:
                 parameter_situation = ParameterSituation.POST_BODY
+                wire_situation = "POST"
                 if not self._mutate_post:
                     continue
             elif params_list is file_params:
                 parameter_situation = ParameterSituation.MULTIPART
+                wire_situation = "FILE"
                 if not self._mutate_file:
                     continue
 
@@ -531,7 +534,7 @@ class Mutator:
                             raw_payload = raw_payload.replace(
                                 "[DIRVALUE]", saved_value[0].rsplit("/", 1)[0]
                             )
-                            params_list[i][1] = (
+                            new_value = (
                                 raw_payload,
                                 saved_value[1],
                                 saved_value[2],
@@ -549,18 +552,10 @@ class Mutator:
                             raw_payload = raw_payload.replace(
                                 "[DIRVALUE]", saved_value.rsplit("/", 1)[0]
                             )
-                            params_list[i][1] = raw_payload
+                            new_value = raw_payload
 
-                        evil_req = Request(
-                            request.path,
-                            method=request.method,
-                            get_params=get_params,
-                            post_params=post_params,
-                            file_params=file_params,
-                            referer=referer,
-                            link_depth=request.link_depth,
-                            enctype=request.enctype,
-                        )
+                        # Only the attacked parameter changes: the others are sent like in the original request
+                        evil_req = request.with_param(wire_situation, i, new_value)
                         payload_info.payload = raw_payload
                         yield evil_req, parameter, payload_info
 
@@ -642,9 +637,6 @@ class Mutator:
             # we may bump into POST/PUT/etc requests without body
             return
 
-        get_params = request.get_params
-        referer = request.referer
-
         injection_points = find_injectable([], data)
 
         for json_path in injection_points:
@@ -714,15 +706,7 @@ class Mutator:
 
                 set_item(data, json_path, raw_payload)
 
-                evil_req = Request(
-                    request.path,
-                    method=request.method,
-                    enctype="application/json",
-                    get_params=get_params,
-                    post_params=json.dumps(data),
-                    referer=referer,
-                    link_depth=request.link_depth,
-                )
+                evil_req = request.with_body(json.dumps(data))
                 payload_info.payload = raw_payload
                 yield evil_req, parameter, payload_info
                 # put back the previous value
