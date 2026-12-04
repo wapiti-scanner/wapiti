@@ -42,7 +42,7 @@ from importlib.resources import files
 from httpx import ReadTimeout, RequestError
 
 from wapitiCore.definitions import FindingBase
-from wapitiCore.net.web import urlparse
+from wapitiCore.net.web import encode_payload, urlparse
 from wapitiCore.model import PayloadInfo
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -555,7 +555,9 @@ class Mutator:
                             new_value = raw_payload
 
                         # Only the attacked parameter changes: the others are sent like in the original request
-                        evil_req = request.with_param(wire_situation, i, new_value)
+                        evil_req = request.with_param(
+                            wire_situation, i, new_value, getattr(payload_info, "encoding", None) or "standard"
+                        )
                         payload_info.payload = raw_payload
                         yield evil_req, parameter, payload_info
 
@@ -616,8 +618,11 @@ class Mutator:
                     )
 
                     evil_req = Request(
-                        # The query string of a URL is sent as is: encode everything, like a parameter value
-                        f"{request.path}?{quote(raw_payload, safe='')}",
+                        # The query string of a URL is sent as is: the payload is encoded here, like a parameter value
+                        # unless it asks for something else
+                        request.path + "?" + encode_payload(
+                            raw_payload, getattr(payload_info, "encoding", None) or "standard"
+                        ),
                         method=request.method,
                         referer=referer,
                         link_depth=request.link_depth,
