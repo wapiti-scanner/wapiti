@@ -554,6 +554,7 @@ async def test_format_2_session_gets_the_query_column_and_keeps_its_requests(tmp
     # Turn the session into what format 2 wrote: no query column, the parameters are only in the params table
     async with persister._engine.begin() as conn:  # pylint: disable=protected-access
         await conn.execute(text(f"ALTER TABLE {persister.paths.name} DROP COLUMN query"))
+        await conn.execute(text(f"ALTER TABLE {persister.paths.name} DROP COLUMN body"))
         await conn.execute(
             persister.scan_infos.update().where(
                 persister.scan_infos.c.key == sql_persister.SESSION_FORMAT_KEY
@@ -574,4 +575,48 @@ async def test_format_2_session_gets_the_query_column_and_keeps_its_requests(tmp
     await persister.save_request(Request("http://perdu.com/b?x=a+b&&y=%ZZ"), None)
     to_browse = [request async for request in persister.get_to_browse()]
     assert [request.url for request in to_browse] == ["http://perdu.com/b?x=a+b&&y=%ZZ"]
+    await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_format_3_session_gets_the_body_column_and_keeps_its_requests(tmp_path):
+    db_file = tmp_path / "crawl.db"
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+    form = Request("http://perdu.com/form", method="POST", post_params=[["q", "a b"], ["flag", None]])
+    api = Request("http://perdu.com/api", method="POST", post_params='{"a": 1}', enctype="application/json")
+    for request in (form, api):
+        await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+    # Turn the session into what format 3 wrote: no body column, a raw body is a single marked row of params
+    async with persister._engine.begin() as conn:  # pylint: disable=protected-access
+        await conn.execute(text(f"ALTER TABLE {persister.paths.name} DROP COLUMN body"))
+        await conn.execute(
+            persister.params.insert().values(
+                path_id=2, type="POST", position=0, name=sql_persister.RAW_BODY_PARAM, value1='{"a": 1}'
+            )
+        )
+        await conn.execute(
+            persister.scan_infos.update().where(
+                persister.scan_infos.c.key == sql_persister.SESSION_FORMAT_KEY
+            ).values(value="3")
+        )
+    await persister.close()
+
+    persister = SqlPersister(str(db_file))
+    await persister.create()
+    # pylint: disable-next=protected-access
+    assert await persister._get_session_format() == sql_persister.SESSION_FORMAT
+
+    reloaded = {request.path: request async for request, _ in persister.get_forms()}
+    assert reloaded["http://perdu.com/form"].post_params == [["q", "a b"], ["flag", None]]
+    assert reloaded["http://perdu.com/form"].body == "q=a+b&flag"
+    assert reloaded["http://perdu.com/api"].post_params == '{"a": 1}'
+    assert reloaded["http://perdu.com/api"] == api
+
+    # A request saved after the migration uses the new column, next to the converted ones
+    await persister.save_request(Request("http://perdu.com/b", method="POST", post_params="x=a+b&&y=%ZZ"), None)
+    to_browse = [request async for request in persister.get_to_browse()]
+    assert [request.body for request in to_browse] == ["x=a+b&&y=%ZZ"]
+    assert to_browse[0].post_params == [["x", "a b"], ["y", "%ZZ"]]
     await persister.close()

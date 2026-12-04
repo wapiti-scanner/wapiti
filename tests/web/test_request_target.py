@@ -1,4 +1,5 @@
-"""The request line Wapiti writes on a real socket: respx stops before the HTTP library serializes the request."""
+"""The request line and the body Wapiti writes on a real socket: respx stops before the HTTP library serializes
+the request."""
 import asyncio
 import re
 import socket
@@ -17,13 +18,16 @@ SSL_DIRECTORY = Path(__file__).parent.parent / "data" / "ssl"
 
 
 class RecordingServer:
-    """Minimal HTTP server recording the request lines it receives. /redirect answers with a redirection.
+    """Minimal HTTP server recording the request lines and the bodies it receives. /redirect answers with a
+    redirection.
 
     It also acts as a tunneling proxy: after a CONNECT it plays the part of the HTTPS server itself.
     """
 
     def __init__(self):
         self.request_lines = []
+        self.bodies = []
+        self.content_types = []
         self.digest_uris = []
         self.port = 0
         self._server = None
@@ -42,6 +46,11 @@ class RecordingServer:
             head = await reader.readuntil(b"\r\n\r\n")
             request_line = head.split(b"\r\n", 1)[0]
             self.request_lines.append(request_line)
+
+        length = re.search(rb"\r\ncontent-length: *(\d+)", head, re.IGNORECASE)
+        self.bodies.append(await reader.readexactly(int(length.group(1))) if length else b"")
+        content_type = re.search(rb"\r\ncontent-type: *([^\r]*)", head, re.IGNORECASE)
+        self.content_types.append(content_type.group(1) if content_type else None)
 
         if b"/digest" in request_line and b"authorization: digest" not in head.lower():
             writer.write(
@@ -137,6 +146,33 @@ async def test_request_line_is_sent_byte_for_byte():
             b"POST /a/./b?x=a%20b HTTP/1.1",
             b"GET /c?x=a+b&y=%ZZ&&z=%C0%AE;id&w=' HTTP/1.1",
             b"GET /d?x=a%2Bb&flag HTTP/1.1",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_body_is_sent_byte_for_byte():
+    async with RecordingServer() as server:
+        root = f"http://127.0.0.1:{server.port}"
+        async with _crawler(root) as crawler:
+            # A body given as such is sent as is, broken encoding included
+            await crawler.async_send(Request(f"{root}/a", method="POST", post_params="x=a+b&y=%ZZ&&z=%C0%AE;id&w='"))
+            await crawler.async_send(Request(f"{root}/b", post_params=[["x", "a b"], ["x", "a+b"], ["flag", None]]))
+            await crawler.async_send(
+                Request(f"{root}/c", method="POST", post_params='{"a": "\u00e9"}', enctype="application/json")
+            )
+            await crawler.async_send(Request(f"{root}/d", method="POST"))
+
+        assert server.bodies == [
+            b"x=a+b&y=%ZZ&&z=%C0%AE;id&w='",
+            b"x=a+b&x=a%2Bb&flag",
+            b'{"a": "\xc3\xa9"}',
+            b"",
+        ]
+        assert server.content_types == [
+            b"application/x-www-form-urlencoded",
+            b"application/x-www-form-urlencoded",
+            b"application/json",
+            b"application/x-www-form-urlencoded",
         ]
 
 

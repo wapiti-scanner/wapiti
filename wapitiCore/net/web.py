@@ -20,7 +20,7 @@
 from copy import deepcopy
 import posixpath
 import sys
-from urllib.parse import urlparse as _urlparse, urlunparse, unquote, quote, urljoin, ParseResult
+from urllib.parse import urlparse as _urlparse, urlunparse, unquote, quote, quote_plus, urljoin, ParseResult
 from typing import Optional, List, Tuple, Union, TYPE_CHECKING
 import re
 
@@ -181,6 +181,50 @@ def parse_qsl(
     return result_list
 
 
+def _form_value_to_str(value) -> str:
+    # Same conversion httpx applies to form values
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    return str(value)
+
+
+def encode_urlencoded_body(params) -> str:
+    """Encode a list of [name, value] pairs as an application/x-www-form-urlencoded body.
+
+    Same encoding as httpx (urlencode, a space becoming '+'), but unlike passing a dict to httpx the duplicate
+    names (a=1&a=2) and the order of the parameters are kept, and a parameter without a value (None) is sent
+    as a bare name like it was received, instead of name=.
+    """
+    pairs = []
+    for name, value in params:
+        if value is None:
+            pairs.append(quote_plus(_form_value_to_str(name)))
+        else:
+            pairs.append(f"{quote_plus(_form_value_to_str(name))}={quote_plus(_form_value_to_str(value))}")
+    return "&".join(pairs)
+
+
+def parse_urlencoded_body(body: str) -> List[List[Optional[str]]]:
+    """Decoded view of an application/x-www-form-urlencoded body, as a list of [name, value] pairs.
+
+    The pairs are only split on '&' and a name without an equal sign gets None as its value.
+    """
+    params = []
+    for pair in body.split("&"):
+        if not pair:
+            continue
+
+        name, equal_sign, value = pair.partition("=")
+        name = unquote(name.replace("+", " "), errors="replace")
+        if equal_sign:
+            params.append([name, unquote(value.replace("+", " "), errors="replace")])
+        else:
+            params.append([name, None])
+    return params
+
+
 def shell_escape(string: str) -> str:
     string = string.replace('\\', '\\\\')
     string = string.replace('"', '\\"')
@@ -307,6 +351,8 @@ class Request:
                                       They are encoded when the request is sent. If given, the query string of
                                       path is ignored.
             post_params : Same structure as above but specify the parameters sent in the HTTP body.
+                                      It can also be a string: that string is the wire form of the body, it is sent
+                                      as is (for an urlencoded body, post_params then gives its decoded view).
             file_params : Same as above expect the values are a tuple (filename, file_content).
             encoding : A string specifying the encoding used to send data to this URL.
                                   Don't mistake it with the encoding of the webpage pointed out by the Request.
@@ -366,6 +412,8 @@ class Request:
                     self._enctype = "application/x-www-form-urlencoded"
 
         # same structure as _get_params, see below
+        # Urlencoded body received as such (wire form): sent as is, the parameters being its decoded view
+        self._raw_body = None
         if not post_params:
             # None or empty string or empty list
             self._post_params = []
@@ -374,16 +422,18 @@ class Request:
                 # Non-empty list
                 self._post_params = deepcopy(post_params)
             elif isinstance(post_params, str):
-                if "urlencoded" in self.enctype or self.is_multipart:
+                if "urlencoded" in self.enctype:
+                    self._raw_body = post_params
+                    self._post_params = parse_urlencoded_body(post_params)
+                elif self.is_multipart:
                     # special case of multipart is dealt when sending request
                     self._post_params = []
-                    if post_params:
-                        for post_param in post_params.split("&"):
-                            if post_param.find("=") > 0:
-                                self._post_params.append(post_param.split("=", 1))
-                            else:
-                                # ?param without value
-                                self._post_params.append([post_param, None])
+                    for post_param in post_params.split("&"):
+                        if post_param.find("=") > 0:
+                            self._post_params.append(post_param.split("=", 1))
+                        else:
+                            # ?param without value
+                            self._post_params.append([post_param, None])
                 else:
                     # must be something like application/json or text/xml
                     self._post_params = post_params
@@ -599,6 +649,21 @@ class Request:
         return quote(self._encode_params(self._get_params), safe=_TARGET_QUERY_SAFE)
 
     @property
+    def body(self) -> Optional[str]:
+        """Body as it is sent, None for a multipart request whose body is built by the HTTP library.
+
+        A body received as such (string given to the constructor) is kept as is. Otherwise it is the urlencoded
+        form of the parameters.
+        """
+        if self.is_multipart:
+            return None
+        if self._raw_body is not None:
+            return self._raw_body
+        if isinstance(self._post_params, str):
+            return self._post_params
+        return encode_urlencoded_body(self._post_params)
+
+    @property
     def fragment(self) -> str:
         return self._fragment
 
@@ -774,8 +839,10 @@ class Request:
 
     @property
     def encoded_data(self) -> str:
-        """Return a raw string of key/value parameters for POST requests"""
-        return self._encode_params(self._post_params)
+        """Return the body of the request as it is sent (for multipart: the urlencoded form of its fields)"""
+        if self.is_multipart:
+            return self._encode_params(self._post_params)
+        return self.body
 
     @property
     def encoded_files(self) -> str:

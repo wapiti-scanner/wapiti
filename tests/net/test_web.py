@@ -2,6 +2,7 @@ import httpx
 import pytest
 
 from wapitiCore.net.response import Response, detail_response
+from wapitiCore.net import Request
 from wapitiCore.net.web import is_valid_url, shell_escape, urlparse
 
 
@@ -120,3 +121,28 @@ def test_urlparse_ipv6_full_address():
     assert result.netloc == "[2001:db8::1]:443"
     assert result.hostname == "2001:db8::1"
     assert result.port == 443
+
+
+def test_request_body():
+    # Parameters given as a list are encoded like an HTML form, values of any type included
+    request = Request(
+        "http://perdu.com/", post_params=[["a", "b c"], ["on", True], ["off", False], ["n", 1], ["f", None]]
+    )
+    assert request.body == request.encoded_data == "a=b+c&on=true&off=false&n=1&f"
+
+    # A string is the wire form: kept as is, the parameters being its decoded view
+    request = Request("http://perdu.com/", method="POST", post_params="a=b+c&&=x&e=&f&g=%E9%ZZ")
+    assert request.body == "a=b+c&&=x&e=&f&g=%E9%ZZ"
+    assert request.post_params == [["a", "b c"], ["", "x"], ["e", ""], ["f", None], ["g", "�%ZZ"]]
+
+    request = Request("http://perdu.com/", method="POST", post_params="<a/>", enctype="text/xml")
+    assert request.body == request.post_params == "<a/>"
+
+    assert Request("http://perdu.com/").body == ""
+    assert Request("http://perdu.com/", method="POST").body == ""
+
+    # The body of a multipart request is built by the HTTP library
+    request = Request("http://perdu.com/", method="POST", post_params="a=b&c", enctype="multipart/form-data")
+    assert request.body is None
+    assert request.post_params == [["a", "b"], ["c", None]]
+    assert request.encoded_data == "a=b&c"
