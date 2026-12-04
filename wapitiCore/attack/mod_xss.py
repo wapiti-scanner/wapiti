@@ -30,7 +30,7 @@ from wapitiCore.definitions.html_injection import HtmlInjectionFinding
 from wapitiCore.definitions.resource_consumption import ResourceConsumptionFinding
 from wapitiCore.definitions.internal_error import InternalErrorFinding
 from wapitiCore.model import PayloadInfo
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 from wapitiCore.net.xss_utils import generate_payloads, valid_xss_content_type, check_payload
 from wapitiCore.net.csp_utils import has_strong_csp
 from wapitiCore.net import Request, Response

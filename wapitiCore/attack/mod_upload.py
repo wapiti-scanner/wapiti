@@ -30,7 +30,7 @@ from wapitiCore.model import PayloadInfo
 from wapitiCore.net.response import Response
 from wapitiCore.net import Request
 from wapitiCore.net.scope import wildcard_translate
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 from wapitiCore.parsers.html_parser import Html
 
 WEB_SHELL_EXTENSIONS = ["php", "phtml", "php7", "phps", "phar"]

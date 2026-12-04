@@ -25,7 +25,7 @@ from wapitiCore.attack.attack import Attack
 from wapitiCore.definitions.spring4shell import Spring4ShellFinding
 from wapitiCore.main.log import log_red, log_verbose
 from wapitiCore.net import Request, Response
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 
 
 class ModuleSpring4Shell(Attack):

@@ -24,7 +24,7 @@ import json
 from httpx import Response
 
 from wapitiCore.net.response import detail_response
-from wapitiCore.net.web import http_repr, curl_repr
+from wapitiCore.net.request_repr import http_repr, curl_repr
 from wapitiCore.report.reportgenerator import ReportGenerator
 
 

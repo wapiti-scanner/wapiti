@@ -27,7 +27,7 @@ from httpx import ReadTimeout, RequestError, InvalidURL
 from wapitiCore.main.log import log_red, log_orange, log_verbose, logging
 from wapitiCore.attack.attack import Attack, Parameter
 from wapitiCore.model import PayloadInfo
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 from wapitiCore.parsers.ini_payload_parser import IniPayloadReader, replace_tags
 from wapitiCore.language.vulnerability import Messages
 from wapitiCore.definitions.file import PathTraversalFinding

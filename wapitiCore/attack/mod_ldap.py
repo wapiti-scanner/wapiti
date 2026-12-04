@@ -32,7 +32,7 @@ from wapitiCore.language.vulnerability import Messages
 from wapitiCore.definitions.ldapi import LdapInjectionFinding
 from wapitiCore.definitions.internal_error import InternalErrorFinding
 from wapitiCore.net import Request, Response
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 from wapitiCore.parsers.ini_payload_parser import IniPayloadReader, replace_tags
 
 

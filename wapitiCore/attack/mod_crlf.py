@@ -28,7 +28,7 @@ from wapitiCore.definitions.resource_consumption import ResourceConsumptionFindi
 from wapitiCore.model import PayloadInfo, str_to_payloadinfo
 from wapitiCore.net import Request, Response
 from wapitiCore.main.log import logging, log_verbose, log_orange, log_red
-from wapitiCore.net.web import http_repr
+from wapitiCore.net.request_repr import http_repr
 
 
 class ModuleCrlf(Attack):
