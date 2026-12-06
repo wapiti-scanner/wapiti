@@ -18,6 +18,8 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import asyncio
+from http.cookiejar import CookieJar
+from typing import List, Optional
 from urllib.parse import urlunparse
 import argparse
 import sys
@@ -30,7 +32,7 @@ from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net import Request
 from wapitiCore.net.auth import login_with_raw_data, async_fetch_login_page
 from wapitiCore.net.web import urlparse
-
+from wapitiCore.main.log import logging
 
 
 def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
@@ -64,7 +66,7 @@ def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
 
     if ("http_user" in arguments and "http_password" not in arguments) or \
        ("http_user" not in arguments and "http_password" in arguments):
-        raise InvalidOptionValue("--auth-user and --auth-password", arguments.http_credentials)
+        raise InvalidOptionValue("--auth-user and --auth-password", "Both options are required when one is used")
 
 
     headers = {}
@@ -77,6 +79,80 @@ def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
         crawler_configuration.headers = headers
 
     return crawler_configuration
+
+
+async def interactive_login(
+        crawler_configuration: CrawlerConfiguration,
+        page_source: str,
+        page_url: str,
+) -> Optional[CookieJar]:
+    """Let the operator pick a form in the page at page_url and fill it, then send it.
+
+    Returns the cookies held after the submission, or None if no form was sent.
+    """
+    forms = []
+    for i, form in enumerate(Html(page_source, page_url).iter_forms()):
+        form_request = form.to_requests()[0]
+        if i == 0:
+            print('')
+            print("Choose the form you want to use or enter 'q' to leave :")
+
+        print(f"{i}) {form_request}")
+        forms.append(form_request)
+
+    if not forms:
+        logging.warning("No form found on %s, only the cookies set by the page are saved", page_url)
+        return None
+
+    nchoice = -1
+    print('')
+    while True:
+        choice = input("Enter a number : ")
+        if choice.isdigit():
+            nchoice = int(choice)
+            if len(forms) > nchoice >= 0:
+                break
+        elif choice == 'q':
+            return None
+
+    form = forms[nchoice]
+    print('')
+    print("Please enter values for the following form: ")
+    print(f"url = {form.url}")
+
+    post_params = form.post_params
+    for i, post_param_tuple in enumerate(post_params):
+        field, value = post_param_tuple
+        if value:
+            new_value = input(field + " (" + value + ") : ")
+            if not new_value:
+                new_value = value
+        else:
+            new_value = input(f"{field}: ")
+        post_params[i] = [field, new_value]
+
+    request = Request(form.url, post_params=post_params)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        # Interactive tool, the operator picked the form: follow the login wherever it goes
+        await crawler.async_send(request, follow_redirects=True, allow_offsite_redirects=True)
+        return crawler.cookie_jar
+
+
+def save_cookies(filename: str, server: str, cookie_jars: List[CookieJar]):
+    """Replace the cookies of server in the JSON cookie file by the ones of cookie_jars."""
+    json_cookie = jsoncookie.JsonCookie()
+    json_cookie.load(filename)
+    json_cookie.delete(server)
+    for cookie_jar in cookie_jars:
+        json_cookie.addcookies(cookie_jar)
+    json_cookie.dump()
+
+    # Names only: the values are session secrets, they have no place on the terminal
+    names = sorted({cookie.name for cookie_jar in cookie_jars for cookie in cookie_jar})
+    if names:
+        print(f"Cookies saved in {filename}: {', '.join(names)}")
+    else:
+        logging.warning("No cookie was received, %s holds no cookie for %s", filename, server)
 
 
 async def getcookie_main(arguments):
@@ -184,22 +260,27 @@ async def getcookie_main(arguments):
 
     args = parser.parse_args(arguments)
 
+    # Same leniency as wapiti: a URL without a path is given the root path
+    if not urlparse(args.url).path:
+        args.url += "/"
     parts = urlparse(args.url)
-    if not parts.scheme or not parts.netloc or not parts.path:
-        print("Invalid base URL was specified, please give a complete URL with protocol scheme"
-              " and slash after the domain name.")
-        sys.exit()
+    if not parts.scheme or not parts.netloc:
+        logging.error("Invalid base URL was specified, please give a complete URL with protocol scheme.")
+        sys.exit(2)
 
     server = parts.netloc
-    crawler_configuration = args_to_crawlerconfiguration(args)
-
-    # Open or create the cookie file and delete previous cookies from this server
-    json_cookie = jsoncookie.JsonCookie()
-    json_cookie.load(args.cookie)
-    json_cookie.delete(server)
+    try:
+        crawler_configuration = args_to_crawlerconfiguration(args)
+    except InvalidOptionValue as exception:
+        logging.error(exception)
+        sys.exit(2)
 
     page_source, page_url = await async_fetch_login_page(crawler_configuration, args.url, args.headless)
-    json_cookie.addcookies(crawler_configuration.cookies)
+    if page_source is None:
+        logging.error("Unable to fetch %s, no cookie was saved", args.url)
+        sys.exit(1)
+
+    cookie_jars = [crawler_configuration.cookies]
 
     if "form_data" in args:
         raw_credential = RawCredential(
@@ -208,57 +289,22 @@ async def getcookie_main(arguments):
             args.form_enctype
         )
         await login_with_raw_data(crawler_configuration, raw_credential)
-        json_cookie.addcookies(crawler_configuration.cookies)
+        cookie_jars.append(crawler_configuration.cookies)
     else:
         # Not data specified, try interactive mode by fetching forms
-        forms = []
-        html = Html(page_source, page_url or args.url)
-        for i, form in enumerate(html.iter_forms()):
-            form_request = form.to_requests()[0]
-            if i == 0:
-                print('')
-                print("Choose the form you want to use or enter 'q' to leave :")
+        try:
+            cookie_jar = await interactive_login(crawler_configuration, page_source, page_url or args.url)
+        except (EOFError, KeyboardInterrupt):
+            logging.error(
+                "\nNo answer was given, the form was not sent and no cookie was saved. "
+                "Use --form-data to log in without interaction."
+            )
+            sys.exit(1)
 
-            print(f"{i}) {form_request}")
-            forms.append(form_request)
+        if cookie_jar is not None:
+            cookie_jars.append(cookie_jar)
 
-        valid_choice_done = False
-        if forms:
-            nchoice = -1
-            print('')
-            while not valid_choice_done:
-                choice = input("Enter a number : ")
-                if choice.isdigit():
-                    nchoice = int(choice)
-                    if len(forms) > nchoice >= 0:
-                        valid_choice_done = True
-                elif choice == 'q':
-                    break
-
-            if valid_choice_done:
-                form = forms[nchoice]
-                print('')
-                print("Please enter values for the following form: ")
-                print(f"url = {form.url}")
-
-                post_params = form.post_params
-                for i, post_param_tuple in enumerate(post_params):
-                    field, value = post_param_tuple
-                    if value:
-                        new_value = input(field + " (" + value + ") : ")
-                        if not new_value:
-                            new_value = value
-                    else:
-                        new_value = input(f"{field}: ")
-                    post_params[i] = [field, new_value]
-
-                request = Request(form.url, post_params=post_params)
-                async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
-                    # Interactive tool, the operator picked the form: follow the login wherever it goes
-                    await crawler.async_send(request, follow_redirects=True, allow_offsite_redirects=True)
-                    json_cookie.addcookies(crawler.cookie_jar)
-
-    json_cookie.dump()
+    save_cookies(args.cookie, server, cookie_jars)
 
 
 def getcookie_asyncio_wrapper():
