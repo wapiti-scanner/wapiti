@@ -68,7 +68,6 @@ class JsonCookie:
             if cookie.path not in self.cookiedict[domain_key].keys():
                 self.cookiedict[domain_key][cookie.path] = {}
 
-            print(cookie)
             cookie_attrs = {
                 "value": cookie.value,
                 "expires": cookie.expires,
