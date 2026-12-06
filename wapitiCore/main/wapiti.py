@@ -38,9 +38,9 @@ from wapitiCore.net.sql_persister import IncompatibleSessionError
 from wapitiCore.controller.wapiti import Wapiti
 from wapitiCore.main.banners import print_banner, print_easter_eggs
 from wapitiCore.net.web import is_valid_url, urlparse
-from wapitiCore.parsers.commandline import parse_args
+from wapitiCore.parsers.commandline import (parse_args, http_credential_from_args, form_credential_from_args,
+                                            raw_credential_from_args)
 from wapitiCore.main.log import logging, log_blue
-from wapitiCore.net.classes import HttpCredential, FormCredential, RawCredential
 from wapitiCore.net.auth import (async_try_form_login, load_form_script, check_http_auth, login_with_raw_data,
                                  authenticate_with_side_file)
 from wapitiCore.net import Request
@@ -358,21 +358,12 @@ async def wapiti_main():
         if args.drop_set_cookie:
             wap.set_drop_cookies()
 
-        if "http_credentials" in args:
-            # This option is deprecated, but we still support it
-            # Should be removed in the future
-            if "%" in args.http_credentials:
-                username, password = args.http_credentials.split("%", 1)
-                wap.set_http_credentials(HttpCredential(username, password, args.auth_method))
-            else:
-                raise InvalidOptionValue("-a", args.http_credentials)
-        elif "http_user" in args and "http_password" in args:
-            wap.set_http_credentials(HttpCredential(args.http_user, args.http_password, args.auth_method))
+        http_credential = http_credential_from_args(args)
+        if http_credential:
+            wap.set_http_credentials(http_credential)
 
-        if ("http_user" in args and "http_password" not in args) or \
-                ("http_user" not in args and "http_password" in args):
-            raise InvalidOptionValue("--auth-user and --auth-password",
-                                     "Both options are required when one is used")
+        form_credential = form_credential_from_args(args)
+        raw_credential = raw_credential_from_args(args)
 
         for bad_param in args.excluded_parameters:
             wap.add_bad_param(bad_param)
@@ -418,41 +409,10 @@ async def wapiti_main():
 
     assert os.path.exists(wap.history_file)
 
-    if "http_credentials" in args or ("http_user" in args and "http_password" in args):
+    if http_credential:
         if not await check_http_auth(wap.crawler_configuration):
             logging.warning("[!] HTTP authentication failed, a 4xx status code was received")
             return
-
-    form_credential = None
-    if "form_credentials" in args:
-        if "form_url" not in args:
-            raise InvalidOptionValue(
-                "--form-url",
-                "This option is required when --form-user and --form-password or form-cred is used")
-        # This option is deprecated, but we still support it
-        # Should be removed in the future
-        if "%" in args.form_credentials:
-            username, password = args.form_credentials.split("%", 1)
-            form_credential = FormCredential(
-                username,
-                password,
-                args.form_url,
-            )
-        else:
-            raise InvalidOptionValue("--form-cred", args.form_credentials)
-    elif "form_user" in args and "form_password" in args:
-        if "form_url" not in args:
-            raise InvalidOptionValue(
-                "--form-url",
-                "This option is required when --form-user and --form-password or form-cred is used")
-        form_credential = FormCredential(
-            args.form_user,
-            args.form_password,
-            args.form_url,
-        )
-
-    if ("form_user" in args and "form_password" not in args) or ("form_user" not in args and "form_password" in args):
-        raise InvalidOptionValue("--form-user and --form-password", "Both options are required when one is used")
 
     if "form_script" in args:
         await load_form_script(
@@ -461,15 +421,7 @@ async def wapiti_main():
             form_credential,  # Either None or filled
             wap.headless_mode
         )
-    elif "form_data" in args:
-        if "form_url" not in args:
-            raise InvalidOptionValue("--form-url", "This option is required when --form-data is used")
-
-        raw_credential = RawCredential(
-            args.form_data,
-            args.form_url,
-            args.form_enctype
-        )
+    elif raw_credential:
         await login_with_raw_data(wap.crawler_configuration, raw_credential)
     elif form_credential:
         is_logged_in, form, excluded_urls = await async_try_form_login(
