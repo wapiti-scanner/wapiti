@@ -221,3 +221,47 @@ def test_form_with_only_nameless_identity_fields_is_not_a_login_form():
         '<input type="text" name="search" value="q">'
     )
     assert _login_form_page("POST", fields).find_login_form() == (None, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "enctype, expected",
+    [
+        (None, "application/x-www-form-urlencoded"),
+        ("application/json", "application/x-www-form-urlencoded"),
+        ("text/xml", "application/x-www-form-urlencoded"),
+        ("", "application/x-www-form-urlencoded"),
+        (" Multipart/Form-Data ", "multipart/form-data"),
+        ("text/plain", "text/plain"),
+    ],
+)
+def test_form_enctype_is_the_one_a_browser_uses(enctype, expected):
+    attribute = "" if enctype is None else f' enctype="{enctype}"'
+    body = (
+        f'<html><body><form action="/api" method="POST"{attribute}>'
+        f'{USER_FIELD}{PASSWORD_FIELD}</form></body></html>'
+    )
+    page = Html(body, LOGIN_URL)
+
+    request = next(page.iter_forms()).to_requests()[0]
+    assert request.enctype == expected
+    login_request, _, _ = page.find_login_form()
+    assert login_request.enctype == expected
+
+
+def test_json_enctype_form_is_sent_urlencoded():
+    body = (
+        '<html><body><form action="/api" method="post" enctype="application/json">'
+        '<input name="user" value="bob"></form></body></html>'
+    )
+    request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
+
+    assert not request.is_json
+    assert request.body == "user=bob"
+
+
+def test_get_form_has_no_enctype():
+    body = '<html><body><form action="/search" enctype="multipart/form-data"><input name="q"></form></body></html>'
+    request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
+
+    assert request.method == "GET"
+    assert not request.is_multipart
