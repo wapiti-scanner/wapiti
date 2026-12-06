@@ -38,6 +38,8 @@ from wapitiCore.net.web import urlparse
 from wapitiCore.parsers.javascript import extract_js_redirections
 
 DISCONNECT_REGEX = r'(?i)((log|sign)\s?(out|off)|disconnect|déconnexion)'
+# The only encodings a browser submits a form with, any other enctype value falls back to the first one
+FORM_ENCTYPES = ("application/x-www-form-urlencoded", "multipart/form-data", "text/plain")
 CONNECT_ERROR_REGEX = r'(invalid|'\
                       r'authentication failed|'\
                       r'denied|'\
@@ -167,6 +169,18 @@ class HtmlFormField:
             display_value = self.value
 
         return f"HtmlFormField(name='{self.name}', type='{self.tag_type}', value='{display_value}')"
+
+
+def form_enctype(enctype: Optional[str], method: str) -> str:
+    """Encoding a browser would submit the form with, given its enctype attribute and its method.
+
+    A GET form has no body. A POST form whose enctype is missing or unknown (application/json for instance)
+    is sent urlencoded: sending it under its declared Content-Type would not be what the site receives.
+    """
+    if method == "GET":
+        return ""
+    enctype = (enctype or "").strip().lower()
+    return enctype if enctype in FORM_ENCTYPES else FORM_ENCTYPES[0]
 
 
 class HtmlForm:
@@ -635,7 +649,7 @@ class Html:
             url = self._make_absolute(form.attrs.get("action", "").strip() or self._url)
             # If no method is specified then it's GET. If an invalid method is used then it fallbacks to GET too.
             method = "POST" if form.attrs.get("method", "GET").upper() == "POST" else "GET"
-            enctype = "" if method == "GET" else form.attrs.get("enctype", "application/x-www-form-urlencoded").lower()
+            enctype = form_enctype(form.attrs.get("enctype"), method)
 
             form_fields: List[HtmlFormField] = []
             form_actions: Set[str] = set()
@@ -799,7 +813,7 @@ class Html:
             if len(username_field_idx) == 1 and len(password_field_idx) == 1:
                 url = self._make_absolute(form.attrs.get("action", "").strip() or self._url)
                 method = form.attrs.get("method", "GET").strip().upper()
-                enctype = form.attrs.get("enctype", "application/x-www-form-urlencoded").lower()
+                enctype = form_enctype(form.attrs.get("enctype"), method)
                 post_params = []
                 get_params = []
                 if method == "POST":
