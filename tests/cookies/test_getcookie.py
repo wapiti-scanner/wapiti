@@ -6,7 +6,7 @@ import pytest
 import respx
 import httpx
 
-from wapitiCore.main.getcookie import getcookie_main
+from wapitiCore.main.getcookie import args_to_crawlerconfiguration, build_parser, getcookie_main
 
 
 @pytest.mark.asyncio
@@ -344,3 +344,137 @@ async def test_getcookie_skips_forms_without_fields(tmp_path):
     request, _ = await run_interactive(tmp_path, page, ["0", "bob"])
 
     assert request.url.path == "/login"
+
+
+LOGIN_PAGE = (
+    "<form action='/login' method='post'>"
+    "<input type='hidden' name='csrf' value='t0k3n'>"
+    "<input type='text' name='username'><input type='password' name='password'>"
+    "</form>"
+)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_form_credentials(tmp_path, capsys):
+    """--form-user/--form-password log in through the login form of -u, without asking anything."""
+    url = "https://login.wapiti.test/"
+    respx.get(url).mock(
+        return_value=httpx.Response(200, headers=[("set-cookie", "pre=1; Path=/")], content=LOGIN_PAGE)
+    )
+    login = respx.post("https://login.wapiti.test/login").mock(
+        return_value=httpx.Response(
+            200,
+            headers=[("set-cookie", "session=abc; Path=/")],
+            content="<a href='/logout.php'>Logout</a>",
+        )
+    )
+    cookie_file = tmp_path / "cookies.json"
+
+    with patch("builtins.input", side_effect=AssertionError("no question expected")):
+        await getcookie_main(["-u", url, "-c", str(cookie_file), "--form-user", "bob", "--form-password", "s3cr3t"])
+
+    assert login.calls.last.request.content == b"csrf=t0k3n&username=bob&password=s3cr3t"
+    saved = json.loads(cookie_file.read_text(encoding="utf-8"))[".login.wapiti.test"]["/"]
+    assert set(saved) == {"pre", "session"}
+    output = capsys.readouterr().out
+    assert "Login success" in output
+    assert "https://login.wapiti.test/logout.php" in output
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_form_credentials_with_form_url(tmp_path, caplog):
+    """--form-url gives the login page when it is not -u, an unconfirmed login is reported."""
+    respx.get("https://login.wapiti.test/account/login").mock(return_value=httpx.Response(200, content=LOGIN_PAGE))
+    respx.post("https://login.wapiti.test/login").mock(
+        return_value=httpx.Response(200, headers=[("set-cookie", "session=abc; Path=/")], content="Welcome")
+    )
+    cookie_file = tmp_path / "cookies.json"
+
+    await getcookie_main([
+        "-u", "https://login.wapiti.test/",
+        "-c", str(cookie_file),
+        "--form-user", "bob",
+        "--form-password", "s3cr3t",
+        "--form-url", "https://login.wapiti.test/account/login",
+    ])
+
+    assert "login could not be confirmed" in caplog.text
+    assert "session" in json.loads(cookie_file.read_text(encoding="utf-8"))[".login.wapiti.test"]["/"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_form_script(tmp_path):
+    """--form-script runs the authentication plugin and saves the cookies it obtained."""
+    script = tmp_path / "auth.py"
+    script.write_text(
+        "from wapitiCore.net.crawler import AsyncCrawler\n"
+        "from wapitiCore.net import Request\n\n"
+        "async def run(crawler_configuration, form_credential, headless):\n"
+        "    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:\n"
+        "        await crawler.async_send(Request('https://script.wapiti.test/sso', method='POST',\n"
+        "                                         post_params=[['user', form_credential.username]]))\n"
+        "        crawler_configuration.cookies = crawler.cookie_jar\n",
+        encoding="utf-8",
+    )
+    sso = respx.post("https://script.wapiti.test/sso").mock(
+        return_value=httpx.Response(200, headers=[("set-cookie", "token=xyz; Path=/")])
+    )
+    cookie_file = tmp_path / "cookies.json"
+
+    await getcookie_main([
+        "-u", "https://script.wapiti.test/",
+        "-c", str(cookie_file),
+        "--form-script", str(script),
+        "--form-user", "bob",
+        "--form-password", "s3cr3t",
+    ])
+
+    assert sso.calls.last.request.content == b"user=bob"
+    assert "token" in json.loads(cookie_file.read_text(encoding="utf-8"))[".script.wapiti.test"]["/"]
+
+
+@pytest.mark.asyncio
+async def test_getcookie_side_file_failure(tmp_path, caplog):
+    """A failed login with a side file stops without writing the cookie file."""
+    cookie_file = tmp_path / "cookies.json"
+    with patch("wapitiCore.main.getcookie.authenticate_with_side_file", return_value=None):
+        with pytest.raises(SystemExit) as exc_info:
+            await getcookie_main(["-u", "https://side.wapiti.test/", "-c", str(cookie_file), "-sf", "login.side"])
+
+    assert exc_info.value.code == 1
+    assert "side file failed" in caplog.text
+    assert not cookie_file.exists()
+
+
+@pytest.mark.parametrize(
+    "extra_args, timeout, secure",
+    [
+        ([], 10.0, False),
+        (["-t", "3.5", "--verify-ssl", "1"], 3.5, True),
+    ],
+)
+def test_getcookie_connection_options(extra_args, timeout, secure):
+    args = build_parser().parse_args(["-u", "https://x.wapiti.test/", "-c", "cookies.json", *extra_args])
+    configuration = args_to_crawlerconfiguration(args)
+    assert configuration.timeout == timeout
+    assert configuration.secure is secure
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        ["--form-user", "bob"],
+        ["--form-password", "s3cr3t"],
+        ["--form-cred", "bob"],
+    ],
+)
+async def test_getcookie_invalid_form_options(extra_args, tmp_path, caplog):
+    with pytest.raises(SystemExit) as exc_info:
+        await getcookie_main(["-u", "https://form.wapiti.test/", "-c", str(tmp_path / "cookies.json"), *extra_args])
+
+    assert exc_info.value.code == 2
+    assert "Invalid argument for option" in caplog.text

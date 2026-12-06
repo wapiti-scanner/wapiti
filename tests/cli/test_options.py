@@ -272,6 +272,29 @@ async def test_invalid_attack_options_exit_cleanly(extra_args, caplog):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        ["--form-user", "bob", "--form-password", "s3cr3t"],
+        ["--form-cred", "bob%s3cr3t"],
+        ["--form-data", "user=bob"],
+        ["--form-user", "bob", "--form-url", "http://perdu.com/login"],
+        ["--form-cred", "bob", "--form-url", "http://perdu.com/login"],
+    ],
+)
+async def test_invalid_form_options_exit_cleanly(extra_args, caplog):
+    """A missing --form-url or an incomplete form credential must exit with a clean message, not a traceback."""
+    testargs = ["wapiti", "-u", "http://perdu.com/", *extra_args]
+
+    with mock.patch.object(sys, "argv", testargs):
+        with pytest.raises(SystemExit) as exc_info:
+            await wapiti_main()
+
+    assert exc_info.value.code == 2
+    assert "Invalid argument for option" in caplog.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("port", ["65536", "70000", "-1"])
 async def test_out_of_range_mitm_port_exits_cleanly(port, caplog):
     """--mitm-port outside 1-65535 must exit with a clean message, not a ValueError traceback."""

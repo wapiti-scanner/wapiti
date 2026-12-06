@@ -18,8 +18,11 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import argparse
+from typing import Optional
 
 from wapitiCore import WAPITI_VERSION
+from wapitiCore.controller.exceptions import InvalidOptionValue
+from wapitiCore.net.classes import FormCredential, HttpCredential, RawCredential
 from wapitiCore.report import GENERATORS
 
 
@@ -119,102 +122,7 @@ def parse_args() -> argparse.Namespace:
         type=float
     )
 
-    # This option is deprecated
-    # Should be removed in a future version
-    parser.add_argument(
-        "-a", "--auth-cred",
-        dest="http_credentials",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="(DEPRECATED) Set HTTP authentication credentials",
-        metavar="CREDENTIALS"
-    )
-
-    parser.add_argument(
-        "--auth-user",
-        dest="http_user",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="Set HTTP authentication username credentials",
-        metavar="USERNAME",
-    )
-
-    parser.add_argument(
-        "--auth-password",
-        dest="http_password",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="Set HTTP authentication password credentials",
-        metavar="PASSWORD",
-    )
-
-    parser.add_argument(
-        "--auth-method",
-        default="basic",
-        help="Set the HTTP authentication method to use",
-        choices=["basic", "digest", "ntlm"]
-    )
-
-    # This option is deprecated
-    # Should be removed in a future version
-    parser.add_argument(
-        "--form-cred",
-        dest="form_credentials",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="(DEPRECATED) Set login form credentials",
-        metavar="CREDENTIALS"
-    )
-
-    parser.add_argument(
-        "--form-user",
-        dest="form_user",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="Set login form credentials",
-        metavar="USERNAME"
-    )
-
-    parser.add_argument(
-        "--form-password",
-        dest="form_password",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="Set password form credentials",
-        metavar="PASSWORD"
-    )
-
-    parser.add_argument(
-        "--form-url",
-        dest="form_url",
-        default=argparse.SUPPRESS,
-        help="Set login form URL",
-        metavar="URL"
-    )
-
-    parser.add_argument(
-        "--form-data",
-        dest="form_data",
-        default=argparse.SUPPRESS,
-        help="Set login form POST data",
-        metavar="DATA"
-    )
-
-    parser.add_argument(
-        "--form-enctype",
-        dest="form_enctype",
-        default="application/x-www-form-urlencoded",
-        help="Set enctype to use to POST form data to form URL",
-        metavar="DATA"
-    )
-
-    parser.add_argument(
-        "--form-script",
-        dest="form_script",
-        default=argparse.SUPPRESS,
-        help="Use a custom Python authentication plugin",
-        metavar="FILENAME"
-    )
+    add_authentication_arguments(parser)
 
     parser.add_argument(
         "-c", "--cookie",
@@ -224,13 +132,6 @@ def parse_args() -> argparse.Namespace:
         ),
         default=argparse.SUPPRESS,
         metavar="COOKIE_FILE"
-    )
-
-    parser.add_argument(
-        "-sf", "--side-file",
-        help="Use a .side file generated using Selenium IDE to perform an authenticated scan.",
-        default=argparse.SUPPRESS,
-        metavar="SIDE_FILE"
     )
 
     parser.add_argument(
@@ -539,3 +440,170 @@ def parse_args() -> argparse.Namespace:
     )
 
     return parser.parse_args()
+
+
+def add_authentication_arguments(parser: argparse.ArgumentParser):
+    """HTTP and login form authentication options, shared by wapiti and wapiti-getcookie."""
+    # This option is deprecated
+    # Should be removed in a future version
+    parser.add_argument(
+        "-a", "--auth-cred",
+        dest="http_credentials",
+        action="store",
+        default=argparse.SUPPRESS,
+        help="(DEPRECATED) Set HTTP authentication credentials",
+        metavar="CREDENTIALS"
+    )
+
+    parser.add_argument(
+        "--auth-user",
+        dest="http_user",
+        action="store",
+        default=argparse.SUPPRESS,
+        help="Set HTTP authentication username credentials",
+        metavar="USERNAME",
+    )
+
+    parser.add_argument(
+        "--auth-password",
+        dest="http_password",
+        action="store",
+        default=argparse.SUPPRESS,
+        help="Set HTTP authentication password credentials",
+        metavar="PASSWORD",
+    )
+
+    parser.add_argument(
+        "--auth-method",
+        default="basic",
+        help="Set the HTTP authentication method to use",
+        choices=["basic", "digest", "ntlm"]
+    )
+
+    # This option is deprecated
+    # Should be removed in a future version
+    parser.add_argument(
+        "--form-cred",
+        dest="form_credentials",
+        action="store",
+        default=argparse.SUPPRESS,
+        help="(DEPRECATED) Set login form credentials",
+        metavar="CREDENTIALS"
+    )
+
+    parser.add_argument(
+        "--form-user",
+        dest="form_user",
+        action="store",
+        default=argparse.SUPPRESS,
+        help="Set login form credentials",
+        metavar="USERNAME"
+    )
+
+    parser.add_argument(
+        "--form-password",
+        dest="form_password",
+        action="store",
+        default=argparse.SUPPRESS,
+        help="Set password form credentials",
+        metavar="PASSWORD"
+    )
+
+    parser.add_argument(
+        "--form-url",
+        dest="form_url",
+        default=argparse.SUPPRESS,
+        help="Set login form URL",
+        metavar="URL"
+    )
+
+    parser.add_argument(
+        "--form-data",
+        dest="form_data",
+        default=argparse.SUPPRESS,
+        help="Set login form POST data",
+        metavar="DATA"
+    )
+
+    parser.add_argument(
+        "--form-enctype",
+        dest="form_enctype",
+        default="application/x-www-form-urlencoded",
+        help="Set enctype to use to POST form data to form URL",
+        metavar="DATA"
+    )
+
+    parser.add_argument(
+        "--form-script",
+        dest="form_script",
+        default=argparse.SUPPRESS,
+        help="Use a custom Python authentication plugin",
+        metavar="FILENAME"
+    )
+
+    parser.add_argument(
+        "-sf", "--side-file",
+        help="Use a .side file generated using Selenium IDE to perform an authenticated scan.",
+        default=argparse.SUPPRESS,
+        metavar="SIDE_FILE"
+    )
+
+
+def http_credential_from_args(args: argparse.Namespace) -> Optional[HttpCredential]:
+    """The HTTP credentials given by -a or --auth-user/--auth-password, None if there are none."""
+    if ("http_user" in args) != ("http_password" in args):
+        raise InvalidOptionValue("--auth-user and --auth-password", "Both options are required when one is used")
+
+    if "http_credentials" in args:
+        # This option is deprecated, but we still support it
+        # Should be removed in the future
+        if "%" not in args.http_credentials:
+            raise InvalidOptionValue("-a", args.http_credentials)
+        username, password = args.http_credentials.split("%", 1)
+        return HttpCredential(username, password, args.auth_method)
+
+    if "http_user" in args:
+        return HttpCredential(args.http_user, args.http_password, args.auth_method)
+
+    return None
+
+
+def _form_url(args: argparse.Namespace, default_url: Optional[str], options: str) -> str:
+    if "form_url" in args:
+        return args.form_url
+    if default_url:
+        return default_url
+    raise InvalidOptionValue("--form-url", f"This option is required when {options} is used")
+
+
+def form_credential_from_args(args: argparse.Namespace, default_url: Optional[str] = None) -> Optional[FormCredential]:
+    """The login form credentials given by --form-cred or --form-user/--form-password, None if there are none.
+
+    The login page is --form-url, or default_url when that option is not given.
+    """
+    if ("form_user" in args) != ("form_password" in args):
+        raise InvalidOptionValue("--form-user and --form-password", "Both options are required when one is used")
+
+    if "form_credentials" in args:
+        # This option is deprecated, but we still support it
+        # Should be removed in the future
+        if "%" not in args.form_credentials:
+            raise InvalidOptionValue("--form-cred", args.form_credentials)
+        username, password = args.form_credentials.split("%", 1)
+    elif "form_user" in args:
+        username, password = args.form_user, args.form_password
+    else:
+        return None
+
+    return FormCredential(username, password, _form_url(args, default_url, "--form-user and --form-password"))
+
+
+def raw_credential_from_args(args: argparse.Namespace, default_url: Optional[str] = None) -> Optional[RawCredential]:
+    """The raw login data given by --form-data, None if there is none.
+
+    The data is sent to --form-url, or to default_url when that option is not given.
+    """
+    if "form_data" not in args:
+        return None
+
+    return RawCredential(args.form_data, _form_url(args, default_url, "--form-data"), args.form_enctype)

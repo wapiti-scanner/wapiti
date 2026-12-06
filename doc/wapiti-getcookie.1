@@ -1,21 +1,23 @@
 .\" generated with Ronn-NG/v0.10.1
 .\" http://github.com/apjanke/ronn-ng/tree/0.10.1
-.TH "WAPITI\-GETCOOKIE" "1" "May 2026" ""
+.TH "WAPITI\-GETCOOKIE" "1" "December 2026" ""
 .SH "NAME"
 \fBwapiti\-getcookie\fR \- A Wapiti utility to fetch cookies from a webpage and store them in the Wapiti JSON format\.
 .SH "SYNOPSIS"
 \fBwapiti\-getcookie\fR \-u \fIURL\fR \-c \fICOOKIE\fR \fIoptions\fR
 .SH "DESCRIPTION"
-wapiti\-getcookie is a user\-friendly interactive console utility that can be used to fill a web\-form or fetch a URL and extract the cookies sent by the remote server\.
+wapiti\-getcookie logs in to a website and stores the cookies sent by the remote server\.
+.br
+It accepts the same authentication options as Wapiti\. Without any of them it lists the forms found on the page given with \-u and asks you for the value of each field of the form you choose\.
 .br
 Cookie information are stored in the JSON cookie file you have to specify with the \-c option\.
 .br
-Those cookies can be loaded by Wapiti using the same \-c option\.
+Those cookies can be loaded by Wapiti using the same \-c option, so you log in once and run several scans with the same session\. The logout URLs found after a login with \fB\-\-form\-user\fR are displayed: give them to Wapiti with \fB\-x\fR so the scan does not end the session\.
 .SH "OPTIONS"
 .IP "\(bu" 4
 \fB\-u\fR, \fB\-\-url\fR \fIURL\fR
 .br
-First page to fetch for cookies\.
+First page to fetch for cookies\. It is also the login page when \fB\-\-form\-url\fR is not given\.
 .IP "\(bu" 4
 \fB\-c\fR, \fB\-\-cookie\fR \fICOOKIE_FILE\fR
 .br
@@ -45,17 +47,53 @@ Given value should be in the form login%password (% is used as a separator)\.
 .br
 NTLM authentication may require you to install an additional Python module\.
 .IP "\(bu" 4
+\fB\-\-form\-cred\fR \fICREDENTIALS\fR
+.br
+(DEPRECATED) Set credentials to use for web form authentication on the target\.
+.br
+Given value should be in the form login%password (% is used as a separator)
+.IP "\(bu" 4
+\fB\-\-form\-user\fR \fIUSERNAME\fR
+.br
+Set username to use for web form authentication on the target\.
+.br
+wapiti\-getcookie extracts the login form of the login page, fills it with the provided credentials and checks whether the login succeeded\.
+.IP "\(bu" 4
+\fB\-\-form\-password\fR \fIPASSWORD\fR
+.br
+Set password to use for web form authentication on the target\.
+.IP "\(bu" 4
+\fB\-\-form\-url\fR \fIURL\fR
+.br
+Login page, or the URL raw credentials are sent to with \fB\-\-form\-data\fR\. Default is the URL given with \fB\-u\fR\.
+.IP "\(bu" 4
 \fB\-\-form\-data\fR \fIDATA\fR
 .br
-wapiti\-getcookie will parse forms and ask your input for each field found\.
-.br
-But you can also pass every parameter and value as a string directly through this option\.
+Raw body to send to the form URL instead of filling a form\.
 .br
 Example: \-\-form\-data 'login=admin&password=letmein&submit=Login'
 .IP "\(bu" 4
-\fB\-\-form\-enctype\fR \fIENCTYPE\fR Set enctype to use to POST form data to form URL (default is application/x\-www\-form\-urlencoded)\.
+\fB\-\-form\-enctype\fR \fIENCTYPE\fR
+.br
+Send data specified with \fB\-\-form\-data\fR using the given content\-type (default is "application/x\-www\-form\-urlencoded")
+.IP "\(bu" 4
+\fB\-\-form\-script\fR \fIFILENAME\fR
+.br
+Use a custom Python authentication plugin\.
+.IP "\(bu" 4
+\fB\-sf\fR, \fB\-\-side\-file\fR \fIFILENAME\fR
+.br
+Use a \.side file generated using Selenium IDE to log in\.
 .IP "\(bu" 4
 \fB\-\-headless\fR \fIMODE\fR Use a Firefox headless crawler for browsing (slower)\. Valid choices are no, hidden, visible (default is no)\.
+.IP "\(bu" 4
+\fB\-t\fR, \fB\-\-timeout\fR \fISECONDS\fR
+.br
+Time to wait (in seconds) for a HTTP response before considering failure (default is 10)\.
+.IP "\(bu" 4
+\fB\-\-verify\-ssl\fR \fIVALUE\fR
+.br
+Certificates are not validated by default\. That behavior can be changed by passing 1 as a value to that option\.
 .IP "\(bu" 4
 \fB\-H\fR, \fB\-\-header\fR \fIHEADER\fR
 .br

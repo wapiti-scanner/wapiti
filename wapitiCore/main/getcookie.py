@@ -22,7 +22,7 @@ from getpass import getpass
 from http.cookiejar import CookieJar
 import mimetypes
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlunparse
 import argparse
 import sys
@@ -30,12 +30,15 @@ import sys
 from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.net import jsoncookie
 from wapitiCore.net.crawler import AsyncCrawler
-from wapitiCore.net.classes import CrawlerConfiguration, HttpCredential, RawCredential
+from wapitiCore.net.classes import CrawlerConfiguration, FormCredential
 from wapitiCore.parsers.html_parser import Html, HtmlForm, HtmlFormField, get_input_field_value
 from wapitiCore.net import Request
-from wapitiCore.net.auth import login_with_raw_data, async_fetch_login_page
+from wapitiCore.net.auth import (async_fetch_login_page, async_try_form_login, authenticate_with_side_file,
+                                 load_form_script, login_with_raw_data)
 from wapitiCore.net.web import urlparse
-from wapitiCore.main.log import logging
+from wapitiCore.main.log import logging, configure as configure_logging
+from wapitiCore.parsers.commandline import (add_authentication_arguments, form_credential_from_args,
+                                            http_credential_from_args, raw_credential_from_args)
 
 
 def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
@@ -55,22 +58,9 @@ def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
     if "user_agent" in arguments:
         crawler_configuration.user_agent = arguments.user_agent
 
-    if "http_credentials" in arguments:
-            # This option is deprecated, but we still support it
-            # Should be removed in the future
-        if "%" in arguments.http_credentials:
-            username, password = arguments.http_credentials.split("%", 1)
-            crawler_configuration.http_credential = HttpCredential(username, password, arguments.auth_method)
-        else:
-            raise InvalidOptionValue("-a", arguments.http_credentials)
-    elif "http_user" in arguments and "http_password" in arguments:
-        crawler_configuration.http_credential = HttpCredential(arguments.http_user, arguments.http_password,
-                                                               arguments.auth_method)
-
-    if ("http_user" in arguments and "http_password" not in arguments) or \
-       ("http_user" not in arguments and "http_password" in arguments):
-        raise InvalidOptionValue("--auth-user and --auth-password", "Both options are required when one is used")
-
+    crawler_configuration.http_credential = http_credential_from_args(arguments)
+    crawler_configuration.timeout = arguments.timeout
+    crawler_configuration.secure = bool(arguments.check_ssl)
 
     headers = {}
     for custom_header in arguments.headers:
@@ -220,29 +210,29 @@ async def interactive_login(
         return crawler.cookie_jar
 
 
-def save_cookies(filename: str, server: str, cookie_jars: List[CookieJar]):
-    """Replace the cookies of server in the JSON cookie file by the ones of cookie_jars."""
+def save_cookies(filename: str, server: str, cookie_jar: Optional[CookieJar]):
+    """Replace the cookies of server in the JSON cookie file by the ones of cookie_jar."""
+    cookies = list(cookie_jar) if cookie_jar is not None else []
     json_cookie = jsoncookie.JsonCookie()
     json_cookie.load(filename)
     json_cookie.delete(server)
-    for cookie_jar in cookie_jars:
-        json_cookie.addcookies(cookie_jar)
+    json_cookie.addcookies(cookies)
     json_cookie.dump()
 
     # Names only: the values are session secrets, they have no place on the terminal
-    names = sorted({cookie.name for cookie_jar in cookie_jars for cookie in cookie_jar})
+    names = sorted({cookie.name for cookie in cookies})
     if names:
         print(f"Cookies saved in {filename}: {', '.join(names)}")
     else:
         logging.warning("No cookie was received, %s holds no cookie for %s", filename, server)
 
 
-async def getcookie_main(arguments):
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Wapiti-getcookie: An utility to grab cookies from a webpage")
 
     parser.add_argument(
         '-u', '--url',
-        help='First page to fetch for cookies',
+        help='First page to fetch for cookies, also the login page when --form-url is not given',
         required=True
     )
 
@@ -263,57 +253,7 @@ async def getcookie_main(arguments):
         help="Use Tor listener (127.0.0.1:9050)",
     )
 
-    # This option is deprecated
-    # Should be removed in a future version
-    parser.add_argument(
-        "-a", "--auth-cred",
-        dest="http_credentials",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="(DEPRECATED) Set HTTP authentication credentials",
-        metavar="CREDENTIALS",
-    )
-
-    parser.add_argument(
-        "--auth-user",
-        dest="http_user",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="Set HTTP authentication credentials",
-        metavar="USERNAME",
-    )
-
-    parser.add_argument(
-        "--auth-password",
-        dest="http_password",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="Set HTTP authentication credentials",
-        metavar="PASSWORD",
-    )
-
-    parser.add_argument(
-        "--auth-method",
-        default="basic",
-        help="Set the authentication type to use",
-        choices=["basic", "digest", "ntlm"]
-    )
-
-    parser.add_argument(
-        "--form-data",
-        dest="form_data",
-        default=argparse.SUPPRESS,
-        help="Set login form POST data",
-        metavar="DATA"
-    )
-
-    parser.add_argument(
-        "--form-enctype",
-        dest="form_enctype",
-        default="application/x-www-form-urlencoded",
-        help="Set enctype to use to POST form data to form URL",
-        metavar="DATA"
-    )
+    add_authentication_arguments(parser)
 
     parser.add_argument(
         "--headless",
@@ -321,6 +261,22 @@ async def getcookie_main(arguments):
         default="no",
         help="Use a Firefox headless crawler for browsing (slower)",
         choices=["no", "hidden", "visible"]
+    )
+
+    parser.add_argument(
+        "-t", "--timeout",
+        type=float, default=10.0,
+        help="Set timeout for requests",
+        metavar="SECONDS"
+    )
+
+    parser.add_argument(
+        "--verify-ssl",
+        default=0,
+        dest="check_ssl",
+        help="Set SSL check (default is no check)",
+        type=int,
+        choices=[0, 1]
     )
 
     parser.add_argument(
@@ -339,8 +295,38 @@ async def getcookie_main(arguments):
         metavar="HEADER",
         dest="headers"
     )
+    return parser
 
-    args = parser.parse_args(arguments)
+
+async def fetch_page(crawler_configuration: CrawlerConfiguration, url: str, headless: str) -> Tuple[str, str]:
+    """Fetch the page at url, keeping its cookies in crawler_configuration. Exits if it cannot be fetched."""
+    page_source, page_url = await async_fetch_login_page(crawler_configuration, url, headless)
+    if page_source is None:
+        logging.error("Unable to fetch %s, no cookie was saved", url)
+        sys.exit(1)
+    return page_source, page_url or url
+
+
+async def login_with_form_credential(
+        crawler_configuration: CrawlerConfiguration,
+        form_credential: FormCredential,
+        headless: str,
+):
+    """Find the login form, send the credentials and tell the operator how it went."""
+    is_logged_in, _, disconnect_urls = await async_try_form_login(crawler_configuration, form_credential, headless)
+    if not is_logged_in:
+        logging.warning("[!] The login could not be confirmed, the cookies received are saved anyway")
+
+    if disconnect_urls:
+        # wapiti excludes them by itself after a form login, a scan using the cookie file must be told
+        print("Logout URLs found, exclude them from the scan with -x so the session is kept:")
+        for url in disconnect_urls:
+            print(f"    {url}")
+
+
+async def getcookie_main(arguments):
+    args = build_parser().parse_args(arguments)
+    configure_logging([{"sink": sys.stdout, "level": "INFO", "colorize": sys.stdout.isatty()}])
 
     # Same leniency as wapiti: a URL without a path is given the root path
     if not urlparse(args.url).path:
@@ -350,43 +336,45 @@ async def getcookie_main(arguments):
         logging.error("Invalid base URL was specified, please give a complete URL with protocol scheme.")
         sys.exit(2)
 
-    server = parts.netloc
     try:
         crawler_configuration = args_to_crawlerconfiguration(args)
+        form_credential = form_credential_from_args(args, default_url=args.url)
+        raw_credential = raw_credential_from_args(args, default_url=args.url)
     except InvalidOptionValue as exception:
         logging.error(exception)
         sys.exit(2)
 
-    page_source, page_url = await async_fetch_login_page(crawler_configuration, args.url, args.headless)
-    if page_source is None:
-        logging.error("Unable to fetch %s, no cookie was saved", args.url)
-        sys.exit(1)
+    # Same order as wapiti: the side file first, then one of the login form options
+    if "side_file" in args:
+        if await authenticate_with_side_file(crawler_configuration, args.side_file, args.headless) is None:
+            logging.error("The login with the side file failed, no cookie was saved")
+            sys.exit(1)
 
-    cookie_jars = [crawler_configuration.cookies]
-
-    if "form_data" in args:
-        raw_credential = RawCredential(
-            args.form_data,
-            args.url,
-            args.form_enctype
-        )
+    if "form_script" in args:
+        await load_form_script(args.form_script, crawler_configuration, form_credential, args.headless)
+    elif raw_credential:
+        # The login page may set cookies the login request needs
+        await fetch_page(crawler_configuration, args.url, args.headless)
         await login_with_raw_data(crawler_configuration, raw_credential)
-        cookie_jars.append(crawler_configuration.cookies)
-    else:
-        # Not data specified, try interactive mode by fetching forms
+    elif form_credential:
+        await login_with_form_credential(crawler_configuration, form_credential, args.headless)
+    elif "side_file" not in args:
+        # No login option given, let the operator fill a form of the page
+        page_source, page_url = await fetch_page(crawler_configuration, args.url, args.headless)
         try:
-            cookie_jar = await interactive_login(crawler_configuration, page_source, page_url or args.url)
+            cookie_jar = await interactive_login(crawler_configuration, page_source, page_url)
         except (EOFError, KeyboardInterrupt):
             logging.error(
                 "\nNo answer was given, the form was not sent and no cookie was saved. "
-                "Use --form-data to log in without interaction."
+                "Use --form-data or --form-user/--form-password to log in without interaction."
             )
             sys.exit(1)
 
         if cookie_jar is not None:
-            cookie_jars.append(cookie_jar)
+            crawler_configuration.cookies = cookie_jar
 
-    save_cookies(args.cookie, server, cookie_jars)
+    # Every login step starts from the cookies of the previous ones, the last jar holds them all
+    save_cookies(args.cookie, parts.netloc, crawler_configuration.cookies)
 
 
 def getcookie_asyncio_wrapper():

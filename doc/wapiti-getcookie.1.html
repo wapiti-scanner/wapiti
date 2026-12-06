@@ -82,17 +82,20 @@
 
 <h2 id="DESCRIPTION">DESCRIPTION</h2>
 
-<p>wapiti-getcookie is a user-friendly interactive console utility that can be used to fill a web-form or fetch a URL 
-and extract the cookies sent by the remote server.<br>
+<p>wapiti-getcookie logs in to a website and stores the cookies sent by the remote server.<br>
+It accepts the same authentication options as Wapiti. Without any of them it lists the forms found on the page 
+given with -u and asks you for the value of each field of the form you choose.<br>
 Cookie information are stored in the JSON cookie file you have to specify with the -c option.<br>
-Those cookies can be loaded by Wapiti using the same -c option.</p>
+Those cookies can be loaded by Wapiti using the same -c option, so you log in once and run several scans with the 
+same session. The logout URLs found after a login with <code>--form-user</code> are displayed: give them to Wapiti with <code>-x</code> 
+so the scan does not end the session.</p>
 
 <h2 id="OPTIONS">OPTIONS</h2>
 
 <ul>
   <li>
     <p><code>-u</code>, <code>--url</code> <var>URL</var><br>
-First page to fetch for cookies.</p>
+First page to fetch for cookies. It is also the login page when <code>--form-url</code> is not given.</p>
   </li>
   <li>
     <p><code>-c</code>, <code>--cookie</code> <var>COOKIE_FILE</var><br>
@@ -126,18 +129,52 @@ Set the authentication mechanism to use. Valid choices are basic, digest and ntl
 NTLM authentication may require you to install an additional Python module.</p>
   </li>
   <li>
+    <p><code>--form-cred</code> <var>CREDENTIALS</var><br>
+(DEPRECATED) Set credentials to use for web form authentication on the target.<br>
+Given value should be in the form login%password (% is used as a separator)</p>
+  </li>
+  <li>
+    <p><code>--form-user</code> <var>USERNAME</var><br>
+Set username to use for web form authentication on the target.<br>
+wapiti-getcookie extracts the login form of the login page, fills it with the provided credentials and checks 
+whether the login succeeded.</p>
+  </li>
+  <li>
+    <p><code>--form-password</code> <var>PASSWORD</var><br>
+Set password to use for web form authentication on the target.</p>
+  </li>
+  <li>
+    <p><code>--form-url</code> <var>URL</var><br>
+Login page, or the URL raw credentials are sent to with <code>--form-data</code>. Default is the URL given with <code>-u</code>.</p>
+  </li>
+  <li>
     <p><code>--form-data</code> <var>DATA</var><br>
-wapiti-getcookie will parse forms and ask your input for each field found.<br>
-But you can also pass every parameter and value as a string directly through this option.<br>
+Raw body to send to the form URL instead of filling a form.<br>
 Example: --form-data 'login=admin&amp;password=letmein&amp;submit=Login'</p>
   </li>
   <li>
-    <p><code>--form-enctype</code> <var>ENCTYPE</var>
-Set enctype to use to POST form data to form URL (default is application/x-www-form-urlencoded).</p>
+    <p><code>--form-enctype</code> <var>ENCTYPE</var><br>
+Send data specified with <code>--form-data</code> using the given content-type (default is "application/x-www-form-urlencoded")</p>
+  </li>
+  <li>
+    <p><code>--form-script</code> <var>FILENAME</var><br>
+Use a custom Python authentication plugin.</p>
+  </li>
+  <li>
+    <p><code>-sf</code>, <code>--side-file</code> <var>FILENAME</var><br>
+Use a .side file generated using Selenium IDE to log in.</p>
   </li>
   <li>
     <p><code>--headless</code> <var>MODE</var>
 Use a Firefox headless crawler for browsing (slower). Valid choices are no, hidden, visible (default is no).</p>
+  </li>
+  <li>
+    <p><code>-t</code>, <code>--timeout</code> <var>SECONDS</var><br>
+Time to wait (in seconds) for a HTTP response before considering failure (default is 10).</p>
+  </li>
+  <li>
+    <p><code>--verify-ssl</code> <var>VALUE</var><br>
+Certificates are not validated by default. That behavior can be changed by passing 1 as a value to that option.</p>
   </li>
   <li>
     <p><code>-H</code>, <code>--header</code> <var>HEADER</var><br>
@@ -175,7 +212,7 @@ Please read the LICENSE file for more information.</p>
 
   <ol class='man-decor man-foot man foot'>
     <li class='tl'></li>
-    <li class='tc'>May 2026</li>
+    <li class='tc'>December 2026</li>
     <li class='tr'>wapiti-getcookie(1)</li>
   </ol>
 
