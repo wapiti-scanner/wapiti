@@ -54,8 +54,9 @@ async def test_getcookie_no_form():
 
 @pytest.mark.asyncio
 @respx.mock
-@patch("builtins.input", side_effect=["0", "bob", "letmein"])  # Mock calls to input()
-async def test_getcookie_fill_one_form(_):
+@patch("wapitiCore.main.getcookie.getpass", return_value="letmein")
+@patch("builtins.input", side_effect=["0", "bob"])  # Mock calls to input()
+async def test_getcookie_fill_one_form(_, __):
     with NamedTemporaryFile("w") as json_fd:
         url = "https://www.vboysstockholm.com/welcome/"
         respx.get(url).mock(
@@ -257,3 +258,89 @@ async def test_getcookie_invalid_url(tmp_path, caplog):
 
     assert exc_info.value.code == 2
     assert "Invalid base URL" in caplog.text
+
+
+async def run_interactive(tmp_path, page: str, answers: list, password: str = ""):
+    """Run getcookie on page with the given answers and return the request sent for the chosen form."""
+    url = "https://forms.wapiti.test/"
+    respx.get(url).mock(return_value=httpx.Response(200, content=page))
+    sent = respx.route(host="forms.wapiti.test").mock(
+        return_value=httpx.Response(200, headers=[("set-cookie", "session=abc; Path=/")])
+    )
+    with patch("builtins.input", side_effect=answers), \
+            patch("wapitiCore.main.getcookie.getpass", return_value=password) as mocked_getpass:
+        await getcookie_main(["-u", url, "-c", str(tmp_path / "cookies.json")])
+
+    return sent.calls.last.request, mocked_getpass
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_get_form(tmp_path):
+    """The fields of a GET form are asked and sent in the query string."""
+    page = "<form action='/auth' method='get'><input name='user'><input type='password' name='pin'></form>"
+    request, _ = await run_interactive(tmp_path, page, ["0", "bob"], password="1234")
+
+    assert request.method == "GET"
+    assert request.url.path == "/auth"
+    assert dict(request.url.params) == {"user": "bob", "pin": "1234"}
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_keeps_hidden_fields_and_no_made_up_password(tmp_path):
+    """A hidden field keeps the value of the page without asking, an empty password is not given a made-up value."""
+    page = (
+        "<form action='/login' method='post'>"
+        "<input type='hidden' name='csrf' value='t0k3n'>"
+        "<input name='user'><input type='password' name='pass'>"
+        "</form>"
+    )
+    request, mocked_getpass = await run_interactive(tmp_path, page, ["0", "bob"])
+
+    assert mocked_getpass.call_args.args[0] == "pass : "
+    assert request.method == "POST"
+    assert request.content == b"csrf=t0k3n&user=bob&pass="
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_multipart_form_with_file(tmp_path):
+    """A multipart form is sent as multipart, with the file chosen by the operator."""
+    upload = tmp_path / "avatar.png"
+    upload.write_bytes(b"PNGDATA")
+    page = (
+        "<form action='/login' method='post' enctype='multipart/form-data'>"
+        "<input name='user'><input type='file' name='avatar'>"
+        "</form>"
+    )
+    request, _ = await run_interactive(tmp_path, page, ["0", "bob", str(upload)])
+
+    assert request.headers["content-type"].startswith("multipart/form-data")
+    body = request.content
+    assert b'name="user"' in body and b"bob" in body
+    assert b'filename="avatar.png"' in body and b"PNGDATA" in body
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_unknown_enctype(tmp_path):
+    """Like a browser, a form with an enctype browsers do not know is sent urlencoded."""
+    page = "<form action='/login' method='post' enctype='application/json'><input name='user'></form>"
+    request, _ = await run_interactive(tmp_path, page, ["0", "bob"])
+
+    assert request.headers["content-type"] == "application/x-www-form-urlencoded"
+    assert request.content == b"user=bob"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_skips_forms_without_fields(tmp_path):
+    """A form without any field sending a value is not offered (it used to end in an IndexError)."""
+    page = (
+        "<form action='/js'><button type='button'>Menu</button></form>"
+        "<form action='/login' method='post'><input name='user'></form>"
+    )
+    request, _ = await run_interactive(tmp_path, page, ["0", "bob"])
+
+    assert request.url.path == "/login"

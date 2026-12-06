@@ -18,8 +18,11 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import asyncio
+from getpass import getpass
 from http.cookiejar import CookieJar
-from typing import List, Optional
+import mimetypes
+import os
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlunparse
 import argparse
 import sys
@@ -28,7 +31,7 @@ from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.net import jsoncookie
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration, HttpCredential, RawCredential
-from wapitiCore.parsers.html_parser import Html
+from wapitiCore.parsers.html_parser import Html, HtmlForm, HtmlFormField, get_input_field_value
 from wapitiCore.net import Request
 from wapitiCore.net.auth import login_with_raw_data, async_fetch_login_page
 from wapitiCore.net.web import urlparse
@@ -81,6 +84,86 @@ def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
     return crawler_configuration
 
 
+# Fields the operator is not asked about: their value is the one of the page (a CSRF token for example)
+SILENT_FIELD_TYPES = {"hidden", "submit", "image"}
+# Fields whose value only comes from the page or the operator: no made-up value is ever proposed
+TYPED_FIELD_TYPES = {
+    "text", "password", "email", "search", "tel", "url", "number", "textarea",
+    "date", "datetime", "datetime-local", "month", "time", "week",
+}
+
+
+def default_field_value(field: HtmlFormField) -> Any:
+    """The value a browser would send for field if the operator does not change it."""
+    if isinstance(field.value, str) and field.value:
+        return field.value
+    if field.tag_type in TYPED_FIELD_TYPES or field.tag_type == "hidden":
+        return ""
+    # Radio buttons, select lists, checkboxes, submit buttons: the same choice as the crawler
+    return get_input_field_value(field)
+
+
+def describe_form(form: HtmlForm) -> str:
+    names = ", ".join(field.name for field in form.fields if get_input_field_value(field) is not None)
+    return f"{form.method} {form.action} ({names})"
+
+
+def ask_field_value(field: HtmlFormField) -> Any:
+    """Ask the operator for the value of field, returns None to leave the field out."""
+    if field.tag_type == "file":
+        path = input(f"{field.name} (path of the file to send, empty to leave it out) : ")
+        if not path:
+            return None
+        with open(path, "rb") as file_data:
+            content = file_data.read()
+        return os.path.basename(path), content, mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+    default = default_field_value(field)
+    choices = ""
+    if field.tag_type in ("radio", "select") and isinstance(field.value, list):
+        choices = f" [{' | '.join(field.value)}]"
+    prompt = f"{field.name}{choices} ({default}) : " if default else f"{field.name}{choices} : "
+    ask = getpass if field.tag_type == "password" else input
+    return ask(prompt) or default
+
+
+def form_to_request(form: HtmlForm, values: Dict[str, Any]) -> Request:
+    """Build the request a browser would send for form filled with values (field name to value)."""
+    get_params, post_params, file_params = [], [], []
+    for field in form.fields:
+        if field.name not in values:
+            continue
+
+        value = values[field.name]
+        if field.tag_type == "file" and form.method == "POST" and "multipart" in form.enctype:
+            file_params.append([field.name, value])
+            continue
+
+        if field.tag_type == "file":
+            # Without multipart a browser only sends the name of the file
+            value = value[0]
+
+        if form.method == "GET":
+            get_params.append([field.name, value])
+        else:
+            post_params.append([field.name, value])
+
+    enctype = ""
+    if form.method == "POST":
+        # Browsers only know multipart and urlencoded (plus text/plain), anything else is sent urlencoded
+        enctype = "multipart/form-data" if "multipart" in form.enctype else "application/x-www-form-urlencoded"
+
+    return Request(
+        form.action,
+        method=form.method,
+        get_params=get_params,
+        post_params=post_params,
+        file_params=file_params,
+        enctype=enctype,
+        referer=form.url,
+    )
+
+
 async def interactive_login(
         crawler_configuration: CrawlerConfiguration,
         page_source: str,
@@ -90,51 +173,50 @@ async def interactive_login(
 
     Returns the cookies held after the submission, or None if no form was sent.
     """
-    forms = []
-    for i, form in enumerate(Html(page_source, page_url).iter_forms()):
-        form_request = form.to_requests()[0]
-        if i == 0:
-            print('')
-            print("Choose the form you want to use or enter 'q' to leave :")
-
-        print(f"{i}) {form_request}")
-        forms.append(form_request)
+    # A form without any field that sends a value (a lone JS button) cannot log anyone in
+    forms = [
+        form for form in Html(page_source, page_url).iter_forms()
+        if any(get_input_field_value(field) is not None for field in form.fields)
+    ]
 
     if not forms:
         logging.warning("No form found on %s, only the cookies set by the page are saved", page_url)
         return None
 
-    nchoice = -1
+    print('')
+    print("Choose the form you want to use or enter 'q' to leave :")
+    for i, form in enumerate(forms):
+        print(f"{i}) {describe_form(form)}")
+
     print('')
     while True:
         choice = input("Enter a number : ")
-        if choice.isdigit():
-            nchoice = int(choice)
-            if len(forms) > nchoice >= 0:
-                break
-        elif choice == 'q':
+        if choice.isdigit() and len(forms) > int(choice) >= 0:
+            form = forms[int(choice)]
+            break
+        if choice == 'q':
             return None
 
-    form = forms[nchoice]
     print('')
-    print("Please enter values for the following form: ")
-    print(f"url = {form.url}")
+    print("Please enter values for the following form (empty answer keeps the value in brackets): ")
+    print(f"url = {form.action}")
 
-    post_params = form.post_params
-    for i, post_param_tuple in enumerate(post_params):
-        field, value = post_param_tuple
-        if value:
-            new_value = input(field + " (" + value + ") : ")
-            if not new_value:
-                new_value = value
+    values = {}
+    for field in form.fields:
+        if get_input_field_value(field) is None or field.name in values:
+            continue
+
+        if field.tag_type in SILENT_FIELD_TYPES:
+            value = default_field_value(field)
         else:
-            new_value = input(f"{field}: ")
-        post_params[i] = [field, new_value]
+            value = ask_field_value(field)
 
-    request = Request(form.url, post_params=post_params)
+        if value is not None:
+            values[field.name] = value
+
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         # Interactive tool, the operator picked the form: follow the login wherever it goes
-        await crawler.async_send(request, follow_redirects=True, allow_offsite_redirects=True)
+        await crawler.async_send(form_to_request(form, values), follow_redirects=True, allow_offsite_redirects=True)
         return crawler.cookie_jar
 
 
