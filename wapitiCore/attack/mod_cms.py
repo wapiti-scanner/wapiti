@@ -36,7 +36,7 @@ MSG_TECHNO_VERSIONED = "{0} {1} detected"
 
 
 class ModuleCms(Attack):
-    """Base class for detecting version."""
+    """Detect the CMS of the website (Drupal, Joomla, Magento, PrestaShop, SPIP, TYPO3, WordPress) and its plugins."""
     name = "cms"
     passive_scan_responses = False
 

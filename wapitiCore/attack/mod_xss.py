@@ -42,7 +42,7 @@ def get_random_string_payload(_: Request, __: Parameter) -> Iterator[PayloadInfo
 
 
 class ModuleXss(Attack):
-    """Detects stored (aka permanent) Cross-Site Scripting vulnerabilities on the web server."""
+    """Detect reflected Cross-Site Scripting (XSS) vulnerabilities."""
 
     name = "xss"
     parallelize_attacks = True
