@@ -3,6 +3,7 @@ import collections
 from http import cookiejar
 from typing import List, Tuple, Dict
 
+from wapitiCore.net.jsoncookie import cookie_domain
 from wapitiCore.net.proxy.flow import Flow, is_expired_cookie
 
 TOrigin = Tuple[str, int, str]
@@ -58,9 +59,13 @@ class AsyncStickyCookie:
 
     async def request(self, flow: Flow):
         cookie_list: List[Tuple[str, str]] = []
+        host = flow.request.host
+        # Initial cookies carry the domain http.cookiejar expects: "localhost.local" or "[::1].local"
+        # for dotless hosts, with brackets around IPv6 addresses (see jsoncookie.cookie_domain)
+        cookie_host = cookie_domain(f"[{host}]" if ":" in host else host)
         for (domain, port, path), c in self.jar.items():
             match = [
-                domain_match(flow.request.host, domain),
+                domain_match(host, domain) or domain_match(cookie_host, domain),
                 flow.request.port == port or not port,
                 flow.request.target.startswith(path)
             ]
