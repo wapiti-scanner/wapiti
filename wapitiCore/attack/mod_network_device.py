@@ -33,7 +33,7 @@ from wapitiCore.net.response import Response
 
 
 class ModuleNetworkDevice(Attack):
-    """Base class for detecting version."""
+    """Detect network devices (Check Point, Citrix, Fortinet, Harbor, Ivanti, Palo Alto, UBIKA) and their version."""
     name = "network_device"
     passive_scan_responses = False
 

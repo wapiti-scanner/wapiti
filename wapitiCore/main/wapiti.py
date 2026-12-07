@@ -26,13 +26,15 @@ import threading
 from argparse import Namespace
 from importlib import import_module
 from inspect import getdoc
+from pathlib import Path
 from sqlite3 import OperationalError
+from typing import Dict
 
 import httpx
 from httpx import RequestError
 
 from wapitiCore.attack.active_scanner import module_to_class_name
-from wapitiCore.attack.modules.core import all_modules, common_modules, resolve_module_settings
+from wapitiCore.attack.modules.core import all_modules, common_modules, passive_modules, resolve_module_settings
 from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.net.sql_persister import IncompatibleSessionError
 from wapitiCore.controller.wapiti import Wapiti
@@ -48,6 +50,8 @@ from wapitiCore.report import GENERATORS
 from wapitiCore.parsers.swagger import Swagger
 
 global_stop_event = asyncio.Event()
+
+PASSIVE_MODULES_DIR = Path(__file__).parent.parent / "attack" / "modules" / "passive"
 
 
 def inner_ctrl_c_signal_handler(_, __):
@@ -110,6 +114,24 @@ def ping(url: str):
     return True
 
 
+def passive_module_classes() -> Dict[str, type]:
+    """Classes of the passive modules, by module name.
+
+    Passive modules live in their own package and their file name may differ from their name
+    (mod_cookie_flags.py holds the cookieflags module), so they can't be imported by name.
+    """
+    classes = {}
+    for module_file in sorted(PASSIVE_MODULES_DIR.glob("mod_*.py")):
+        try:
+            mod = import_module("wapitiCore.attack.modules.passive." + module_file.stem)
+        except ImportError:
+            continue
+        module_class = getattr(mod, module_to_class_name(module_file.stem), None)
+        if module_class is not None:
+            classes[module_class.name] = module_class
+    return classes
+
+
 def handle_special_commands(args: Namespace):
     """Handle special commands before main processing."""
     if args.scope == "punk":
@@ -117,16 +139,26 @@ def handle_special_commands(args: Namespace):
 
     if args.list_modules:
         print("[*] Available modules:")
+        passive_classes = passive_module_classes()
         for module_name in sorted(all_modules):
-            try:
-                mod = import_module("wapitiCore.attack.mod_" + module_name)
-                class_name = module_to_class_name(module_name)
-                is_common = " (used by default)" if module_name in common_modules else ""
-                print(f"\t{module_name}{is_common}")
-                print("\t\t" + getdoc(getattr(mod, class_name)))
-                print('')
-            except ImportError:
-                continue
+            if module_name in passive_classes:
+                module_class = passive_classes[module_name]
+            else:
+                try:
+                    mod = import_module("wapitiCore.attack.mod_" + module_name)
+                except ImportError:
+                    continue
+                module_class = getattr(mod, module_to_class_name(module_name))
+
+            tags = []
+            if module_name in passive_modules:
+                tags.append("passive")
+            if module_name in common_modules:
+                tags.append("used by default")
+            suffix = f" ({', '.join(tags)})" if tags else ""
+            print(f"\t{module_name}{suffix}")
+            print("\t\t" + " ".join(getdoc(module_class).split()))
+            print('')
         sys.exit()
 
 
