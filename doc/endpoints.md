@@ -13,7 +13,7 @@ endpoint (using the internal URL) to see if a vulnerable script actually fetched
 ## Differences between the external and internal endpoints and why you should set up your own
 
 If you don't define your own endpoint URLs (with `--external-endpoint` and `--internal-endpoint`) then the default
-endpoint will be `http://wapiti3.ovh/` for both options.
+endpoint will be `https://wapiti3.ovh/` for both options (use `--endpoint` to set both at once).
 
 But you may prefer to set up your own endpoints for several reasons.
 
@@ -29,10 +29,30 @@ you will have to make the endpoint listen on an IP of that network. You may end 
 - External endpoint: http://192.168.1.85/ - this is the URL that the target will request
 - Internal endpoint: http://127.0.0.1/ - this is the URL that Wapiti will request at the end of the attack to get results
 
-The XXE module also use the endpoints options. The whole process is described in the `doc/xxe_module.md` file.
+The XXE module also uses the endpoints options. The whole process is described in the `doc/xxe_module.md` file.
+
+## How to host your own HTTP endpoint
+
+The endpoint scripts are in the `endpoint/` folder of this repository. Copy the folder, including its `.htaccess` file,
+to the root of a web server running PHP, enable URL rewriting (`mod_rewrite` with `AllowOverride All` on Apache) and
+make the `ssrf_data` and `xxe_data` folders writable by the web server.
+
+`Dockerfile.endpoint` builds a ready-to-use Apache and PHP image:
+
+```sh
+docker build -t wapiti-endpoint -f Dockerfile.endpoint .
+docker run -d -p 80:80 wapiti-endpoint
+```
 
 ## What is the DNS endpoint?
 
 The log4shell attack module uses a DNS endpoint to see if a scanned website is vulnerable to the popular log4j vulnerability.
 
-The default endpoint used is dns.wapiti3.ovh which is a DNS server.
+The default endpoint used is dns.wapiti3.ovh which is a DNS server. Use `--dns-endpoint` to set another domain.
+
+The module injects payloads such as `${jndi:dns://<dns endpoint>/<id>.l}`: a vulnerable Log4j makes the target send a
+DNS query for `<id>.l` directly to the DNS server at that address. Wapiti then asks the same server for the `TXT` record
+of `<id>.c`, and the answer `true` means the target sent the query.
+
+To use your own DNS endpoint, the domain must resolve to the IP address of a DNS server behaving that way. That server
+is not part of this repository.
