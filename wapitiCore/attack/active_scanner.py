@@ -1,9 +1,9 @@
 import asyncio
-import os
 import signal
 import sys
 from enum import Enum
 from importlib import import_module
+from io import StringIO
 from operator import attrgetter
 from pathlib import Path
 from traceback import print_tb
@@ -453,24 +453,24 @@ class ActiveScanner:
             return True
 
     async def send_bug_report(self, exception: Exception, traceback_, module_name: str, original_request: Request):
-        async with AsyncCrawler.with_configuration(self.crawler_configuration) as crawler:
-            traceback_file = str(uuid1())
-            with open(traceback_file, "w", encoding="utf-8") as traceback_fd:
-                print_tb(traceback_, file=traceback_fd)
-                print(f"{exception.__class__.__name__}: {exception}", file=traceback_fd)
-                print(f"Occurred in {module_name} on {original_request}", file=traceback_fd)
-                logging.info("Wapiti %s. httpx %s. OS %s", WAPITI_VERSION, httpx_version, sys.platform)
+        # The report is built in memory: a file written in the current directory was left behind
+        # whenever the upload failed with something other than a RequestError (or was cancelled).
+        report_name = str(uuid1())
+        report = StringIO()
+        print_tb(traceback_, file=report)
+        print(f"{exception.__class__.__name__}: {exception}", file=report)
+        print(f"Occurred in {module_name} on {original_request}", file=report)
+        print(f"Wapiti {WAPITI_VERSION}. httpx {httpx_version}. OS {sys.platform}", file=report)
 
+        upload_request = Request(
+            "https://wapiti3.ovh/upload.php",
+            file_params=[
+                ["crash_report", (report_name, report.getvalue().encode("utf-8", errors="replace"), "text/plain")]
+            ]
+        )
+        async with AsyncCrawler.with_configuration(self.crawler_configuration) as crawler:
             try:
-                with open(traceback_file, "rb") as traceback_byte_fd:
-                    upload_request = Request(
-                        "https://wapiti3.ovh/upload.php",
-                        file_params=[
-                            ["crash_report", (traceback_file, traceback_byte_fd.read(), "text/plain")]
-                        ]
-                    )
                 page = await crawler.async_send(upload_request)
-                log_blue(f"Sending crash report {traceback_file} ... {page.content}")
+                log_blue(f"Sending crash report {report_name} ... {page.content}")
             except RequestError:
                 logging.error("Error sending crash report")
-            os.unlink(traceback_file)

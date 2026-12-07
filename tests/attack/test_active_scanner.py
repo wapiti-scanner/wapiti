@@ -148,6 +148,57 @@ async def test_send_bug_report_request_error():
     assert respx.calls.call_count == 1
 
 
+@pytest.mark.asyncio
+@respx.mock
+async def test_send_bug_report_content(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://example.com/"))
+    scanner = ActiveScanner(MagicMock(), crawler_configuration)
+
+    try:
+        raise RuntimeError("Boom")
+    except RuntimeError as exception:
+        fake_exception = exception
+
+    respx.post("https://wapiti3.ovh/upload.php").mock(return_value=httpx.Response(200, content=b"UPLOAD_OK"))
+
+    await scanner.send_bug_report(
+        fake_exception, fake_exception.__traceback__, "mod_test", Request("http://example.com/?a=1")
+    )
+
+    body = respx.calls.last.request.content
+    assert b'name="crash_report"' in body
+    assert b"RuntimeError: Boom" in body
+    assert b"Occurred in mod_test on GET http://example.com/?a=1" in body
+    assert b"Wapiti " in body
+    # Nothing is written in the current directory
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_send_bug_report_writes_no_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://example.com/"))
+    scanner = ActiveScanner(MagicMock(), crawler_configuration)
+    fake_exception = RuntimeError("Boom")
+    files_during_upload = []
+
+    def upload(_request):
+        # A report written to the current directory stayed there if Wapiti stopped during the upload
+        files_during_upload.extend(tmp_path.iterdir())
+        return httpx.Response(200, content=b"UPLOAD_OK")
+
+    respx.post("https://wapiti3.ovh/upload.php").mock(side_effect=upload)
+
+    await scanner.send_bug_report(
+        fake_exception, fake_exception.__traceback__, "mod_test", Request("http://example.com/")
+    )
+
+    assert respx.calls.call_count == 1
+    assert not files_during_upload
+
+
 @patch("pathlib.Path.glob", return_value=[Path("mod_broken.py")])
 @patch("wapitiCore.attack.active_scanner.import_module")
 @patch("wapitiCore.main.log.logging.error")
