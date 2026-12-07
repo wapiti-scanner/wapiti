@@ -26,6 +26,30 @@ from http.cookiejar import Cookie, CookieJar
 IP_REGEX = re.compile(r"^(?P<ip>(\d+\.\d+\.\d+.\d+)|(\[([\da-f:]+)\])(\.local)?)(?P<port>:\d+)?$")
 
 
+def cookie_domain(host: str) -> str:
+    """Return the domain http.cookiejar expects for the cookies of host.
+
+    http.cookiejar treats a host without any dot (localhost, an intranet name or an IPv6 address
+    between brackets) as host.local: a cookie stored for such a host must carry this domain,
+    otherwise it is never sent.
+    """
+    if "." not in host.lstrip("."):
+        return host + ".local"
+    return host
+
+
+def with_cookie_domains(cookie_jar: CookieJar) -> CookieJar:
+    """Return a jar holding the cookies of cookie_jar, each with the domain http.cookiejar expects for its host.
+
+    Browsers store the host of a cookie as is (localhost, [::1]), see cookie_domain().
+    """
+    fixed_jar = CookieJar()
+    for cookie in cookie_jar:
+        cookie.domain = cookie_domain(cookie.domain)
+        fixed_jar.set_cookie(cookie)
+    return fixed_jar
+
+
 class JsonCookie:
     """This class allows to store (and load) cookies in a JSON formatted file."""
 
@@ -54,12 +78,9 @@ class JsonCookie:
                 # Match either an IPv4 address or an IPv6 address with a local suffix
                 domain_key = search_ip.group("ip")
             else:
-                domain = cookie.domain
-                # For hostnames on local network we must add a 'local' tld (needed by cookielib),
-                # same normalization as the one applied for reading in cookiejar()/delete(), otherwise
+                # Same normalization as the one applied for reading in cookiejar()/delete(), otherwise
                 # a cookie saved for a dotless host (e.g. "localhost") is never found back on read.
-                if '.' not in domain.lstrip('.'):
-                    domain += ".local"
+                domain = cookie_domain(cookie.domain)
                 domain_key = domain if domain[0] == '.' else '.' + domain
 
             if domain_key not in self.cookiedict.keys():
@@ -78,6 +99,21 @@ class JsonCookie:
             self.cookiedict[domain_key][cookie.path][cookie.name] = cookie_attrs
         return True
 
+    @staticmethod
+    def _domain_key(domain: str) -> str:
+        """Key of the cookies of domain in the JSON dictionary.
+
+        Domain comes from a urlparse().netloc so we must take care of the optional port number.
+        IP addresses are kept as is (with the '.local' suffix for IPv6 ones), hostnames get a leading dot.
+        """
+        search_ip = IP_REGEX.match(domain)
+        if search_ip:
+            # IPv4 (ex: '127.0.0.1') or IPv6 (ex: '[::1]') address
+            return cookie_domain(search_ip.group("ip"))
+
+        domain = cookie_domain(domain.split(":")[0])
+        return domain if domain[0] == '.' else '.' + domain
+
     def cookiejar(self, domain):
         """Returns a cookielib.CookieJar object containing cookies matching the given domain."""
         cookie_jar = CookieJar()
@@ -85,26 +121,13 @@ class JsonCookie:
         if not domain:
             return cookie_jar
 
-        # Domain comes from a urlparse().netloc so we must take care of optional port number
-        search_ip = IP_REGEX.match(domain)
-        if search_ip:
-            # IPv4 (ex: '127.0.0.1') or IPv6 (ex: '[::1]') address.
-            # We must append the '.local' suffix pour IPv6 addresses.
-            domain = search_ip.group("ip")
-            if domain.startswith("[") and not domain.endswith(".local"):
-                domain += ".local"
-            matching_domains = [domain]
+        domain_key = self._domain_key(domain)
+        if IP_REGEX.match(domain):
+            candidates = [domain_key]
         else:
-            domain = domain.split(":")[0]
-
-            # For hostnames on local network we must add a 'local' tld (needed by cookielib)
-            if '.' not in domain:
-                domain += ".local"
-
-            domain_key = domain if domain[0] == '.' else '.' + domain
             exploded = domain_key.split(".")
-            parent_domains = ["." + ".".join(exploded[x:]) for x in range(1, len(exploded) - 1)]
-            matching_domains = [d for d in parent_domains if d in self.cookiedict]
+            candidates = ["." + ".".join(exploded[x:]) for x in range(1, len(exploded) - 1)]
+        matching_domains = [d for d in candidates if d in self.cookiedict]
 
         if not matching_domains:
             return cookie_jar
@@ -144,19 +167,7 @@ class JsonCookie:
         if not domain:
             return False
 
-        search_ip = IP_REGEX.match(domain)
-        if search_ip:
-            # IPv4 (ex: '127.0.0.1') or IPv6 (ex: '[::1]') address
-            # We must append the '.local' suffix pour IPv6 addresses.
-            domain = search_ip.group("ip")
-            if domain.startswith("[") and not domain.endswith(".local"):
-                domain += ".local"
-        else:
-            domain = domain.split(":")[0]
-            # For hostnames on local network we must add a 'local' tld (needed by cookielib)
-            if '.' not in domain:
-                domain += ".local"
-            domain = domain if domain[0] == '.' else '.' + domain
+        domain = self._domain_key(domain)
 
         if domain not in self.cookiedict.keys():
             return False

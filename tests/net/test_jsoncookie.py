@@ -176,3 +176,16 @@ async def test_exception_jsoncookie():
             pytest.fail("Should raise an exception ..")
         except (IOError, ValueError):
             open_mock.assert_called_with(json_cookie_path, "w+", encoding='utf-8')
+
+
+@pytest.mark.parametrize("server", ["127.0.0.1:8080", "[::1]:8080", "localhost:8080", "www.example.com"])
+def test_jsoncookie_no_cookie_for_host(server):
+    """A host without cookies in the file gives an empty jar, IP addresses included."""
+    json_cookie = JsonCookie()
+    json_cookie.cookiedict = {
+        ".testphp.vulnweb.com": {
+            "/": {"login": {"value": "test", "expires": None, "secure": False, "port": None, "version": 0}}
+        }
+    }
+    assert len(json_cookie.cookiejar(server)) == 0
+    assert json_cookie.delete(server) is False
