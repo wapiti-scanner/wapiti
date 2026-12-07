@@ -1,3 +1,28 @@
+07/12/2026
+    Wapiti 3.3.6
+    Crawler: requests are sent byte for byte: httpx no longer removes the dot segments of the path (`/cgi-bin/../../etc/passwd`) nor encodes the query string again (#864)
+    Crawler: query strings and urlencoded bodies are kept as they were given or found (`+`, `%20`, latin-1 escapes, invalid escapes) and sent as is (#865, #866, #867)
+    Crawler: duplicate and valueless parameters of POST bodies are kept (`a=1&a=2`, `tag[]`, `flag` without `=`) (#861)
+    Crawler: a body that is not valid UTF-8 (form posted from an ISO-8859-1 page, binary body) is kept as the bytes received by the intercepting proxy (#877)
+    Crawler: forms with an enctype unknown to browsers (`application/json`...) are submitted urlencoded, as a browser would do (#882)
+    Crawler: the headless explorer applies the crawl budgets (--max-files-per-dir, --max-parameters) to the pages it navigates (#855)
+    Attack: only the attacked parameter changes in the request that is sent, the rest of the query string and of the body keeps its original bytes (#869, #871)
+    Attack: a payload can choose how it is encoded in the request: standard, raw or double URL encoding (#870)
+    Attack: the bug report of a crashing module is built in memory, no file is written in the current directory (#884)
+    Modules: csrf recognizes token fields written with brackets (`form[_token]`, `form[csrf_token]`) (#859)
+    Report: the HTTP and curl representations describe the request that was actually sent (no duplicated Content-Type, real multipart boundary) (#868)
+    Core: sessions created by older versions are migrated instead of being rejected (#863)
+    Core: the session stores headers, free text, methods, content types and uploaded files without loss, as printable ASCII or bytes, a step toward other database backends (#860, #872, #873, #875)
+    Core: --flush-session and --flush-attacks delete rows in an order foreign keys allow and also remove the responses left without a request (#874)
+    CLI: --list-modules lists the passive modules (#883)
+    CLI: invalid values of --endpoint, --cms, --wapp-url, --wapp-dir and --mitm-port give an error message instead of a traceback (#856, #857)
+    getcookie: accepts the authentication options of wapiti: --form-user, --form-password, --form-url, --form-script, --side-file, --timeout, --verify-ssl (#881)
+    getcookie: the chosen form is sent like a browser would (GET forms, multipart forms with files), errors give a message instead of a traceback and cookie values are no longer printed (#879, #880)
+    Fixes: a site whose hostname has non-ASCII characters is crawled: links resolved on its punycode form are now in the scope (#878)
+    Fixes: cookies loaded with -c firefox or -c chrome are sent to localhost, intranet and IPv6 targets, also in headless mode (#886)
+    Fixes: HTTP headers with non-ASCII values can be reloaded from the session (#860)
+    doc: describe the current --form-script API and the self-hosted endpoints (#885)
+
 23/11/2026
     Wapiti 3.3.5
     Crawler: the headless crawler fills the empty fields tied to a button before clicking on it, with the same values as the standard crawler. A form is submitted once for the whole crawl even if it is on every page, a button without fields once per path, and forms with an action are left to the standard submission (#623)
