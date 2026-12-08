@@ -59,6 +59,7 @@ Browsing features
 + Support HTTP, HTTPS and SOCKS5 proxies.
 + HTTP authentication on the target (Basic, Digest, NTLM)
 + Authentication by filling login forms.
++ Logging in by hand in a browser window for SSO, captcha or two-factor authentication (see `--browser-login` option).
 + Ability to restrain the scope of the scan (domain, folder, page, url).
 + Automatic removal of one or more parameters in URLs.
 + Multiple safeguards against scan endless-loops (for example, limit of values for a parameter).
