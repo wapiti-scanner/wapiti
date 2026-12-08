@@ -72,6 +72,11 @@ so the scan does not end the session.
   * `-sf`, `--side-file` <FILENAME>  
     Use a .side file generated using Selenium IDE to log in.
 
+  * `--browser-login` [<URL>]  
+    Open a Firefox window on the given URL (default is the URL given with `-u`) and let you log in by hand, whatever 
+    the login involves (SSO, captcha, two-factor authentication...). Close the window, or press Enter in the terminal, 
+    once you are logged in: the cookies of the browser are then saved. A graphical display is required.
+
   * `--headless` <MODE>
     Use a Firefox headless crawler for browsing (slower). Valid choices are no, hidden, visible (default is no).
 

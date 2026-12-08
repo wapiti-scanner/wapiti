@@ -1,6 +1,6 @@
 .\" generated with Ronn-NG/v0.10.1
 .\" http://github.com/apjanke/ronn-ng/tree/0.10.1
-.TH "WAPITI" "1" "November 2026" ""
+.TH "WAPITI" "1" "December 2026" ""
 .SH "NAME"
 \fBwapiti\fR \- A web application vulnerability scanner in Python
 .SH "SYNOPSIS"
@@ -67,6 +67,8 @@ PROXY AND AUTHENTICATION OPTIONS:
 \fB\-\-form\-script\fR \fIFILENAME\fR
 .IP "\(bu" 4
 \fB\-sf\fR, \fB\-\-side\-file\fR \fIFILENAME\fR
+.IP "\(bu" 4
+\fB\-\-browser\-login\fR [\fIURL\fR]
 .IP "\(bu" 4
 \fB\-c\fR, \fB\-\-cookie\fR \fICOOKIE_FILE_OR_BROWSER_NAME\fR
 .IP "\(bu" 4
@@ -321,6 +323,12 @@ Use a custom Python authentication plugin
 \fB\-sf\fR, \fB\-\-side\-file\fR \fIFILENAME\fR
 .br
 Use a \.side file generated using Selenium IDE to perform an authenticated scan\.
+.IP "\(bu" 4
+\fB\-\-browser\-login\fR [\fIURL\fR]
+.br
+Open a Firefox window on the given URL (default is the URL given with \fB\-u\fR) and let you log in by hand, whatever the login involves (SSO, captcha, two\-factor authentication\|\.\|\.\|\.)\. Close the window, or press Enter in the terminal, once you are logged in: the scan then starts with the cookies of the browser\.
+.br
+A graphical display is required\. On a server, log in with wapiti\-getcookie(1) on your workstation and copy the cookie file\. A session kept in the local storage of the browser instead of a cookie is not picked up: pass the token with \fB\-\-jwt\fR or \fB\-H\fR\.
 .IP "\(bu" 4
 \fB\-c\fR, \fB\-\-cookie\fR \fICOOKIE_FILE_OR_BROWSER_NAME\fR
 .br

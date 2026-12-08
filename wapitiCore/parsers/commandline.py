@@ -548,6 +548,17 @@ def add_authentication_arguments(parser: argparse.ArgumentParser):
         metavar="SIDE_FILE"
     )
 
+    parser.add_argument(
+        "--browser-login",
+        dest="browser_login",
+        nargs="?",
+        const="",
+        default=argparse.SUPPRESS,
+        help="Open a browser window to log in by hand (SSO, captcha, 2FA...), then use the cookies of the browser. "
+             "The window opens on URL, or on the target URL when none is given",
+        metavar="URL"
+    )
+
 
 def http_credential_from_args(args: argparse.Namespace) -> Optional[HttpCredential]:
     """The HTTP credentials given by -a or --auth-user/--auth-password, None if there are none."""

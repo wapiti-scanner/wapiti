@@ -44,7 +44,7 @@ from wapitiCore.parsers.commandline import (parse_args, http_credential_from_arg
                                             raw_credential_from_args)
 from wapitiCore.main.log import logging, log_blue
 from wapitiCore.net.auth import (async_try_form_login, load_form_script, check_http_auth, login_with_raw_data,
-                                 authenticate_with_side_file)
+                                 authenticate_with_side_file, authenticate_in_browser)
 from wapitiCore.net import Request
 from wapitiCore.report import GENERATORS
 from wapitiCore.parsers.swagger import Swagger
@@ -378,6 +378,14 @@ async def wapiti_main():
             wap.crawler_configuration.cookies = await authenticate_with_side_file(
                 wap.crawler_configuration, args.side_file, args.headless
             )
+
+        if "browser_login" in args:
+            login_url = args.browser_login or url
+            if not is_valid_url(login_url):
+                raise InvalidOptionValue("--browser-login", login_url)
+            if await authenticate_in_browser(wap.crawler_configuration, login_url, url) is None:
+                logging.error("The login in the browser failed, stopping")
+                sys.exit(1)
 
         if "cookie" in args:
             if os.path.isfile(args.cookie):

@@ -194,6 +194,48 @@ async def test_use_web_creds(mock_async_try_form_login, _):
         await wapiti_main()
         mock_async_try_form_login.assert_called_once()
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "option, login_url",
+    [
+        (["--browser-login"], "http://testphp.vulnweb.com/"),
+        (["--browser-login", "https://sso.vulnweb.com/login"], "https://sso.vulnweb.com/login"),
+    ],
+)
+@mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
+async def test_browser_login(_, tmp_path, option, login_url):
+    """The browser opens on the target URL when --browser-login is given without a URL."""
+    testargs = [
+        "wapiti", "--url", "http://testphp.vulnweb.com/", "-m", "", "--scope", "url",
+        "--store-session", str(tmp_path), *option,
+    ]
+
+    with mock.patch.object(sys, "argv", testargs), \
+            mock.patch("wapitiCore.main.wapiti.authenticate_in_browser") as mock_login:
+        await wapiti_main()
+
+    assert mock_login.call_args.args[1:] == (login_url, "http://testphp.vulnweb.com/")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("login_result, exit_code", [(None, 1), ("unused", 2)])
+async def test_browser_login_errors(tmp_path, login_result, exit_code):
+    """A failed login stops the scan, so does an invalid URL (before any browser is opened)."""
+    login_url = "https://sso.vulnweb.com/" if login_result is None else "sso.vulnweb.com"
+    testargs = [
+        "wapiti", "--url", "http://testphp.vulnweb.com/", "-m", "", "--scope", "url",
+        "--store-session", str(tmp_path), "--browser-login", login_url,
+    ]
+
+    with mock.patch.object(sys, "argv", testargs), \
+            mock.patch("wapitiCore.main.wapiti.authenticate_in_browser", return_value=login_result) as mock_login:
+        with pytest.raises(SystemExit) as exc_info:
+            await wapiti_main()
+
+    assert exc_info.value.code == exit_code
+    assert mock_login.called is (login_result is None)
+
+
 # Test swagger option with a valid url
 @respx.mock
 @pytest.mark.asyncio

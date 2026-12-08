@@ -1,3 +1,6 @@
+Unreleased
+    Auth: --browser-login opens a Firefox window to log in by hand (SSO, captcha, 2FA...), then uses the cookies of the browser (wapiti and wapiti-getcookie)
+
 07/12/2026
     Wapiti 3.3.6
     Crawler: requests are sent byte for byte: httpx no longer removes the dot segments of the path (`/cgi-bin/../../etc/passwd`) nor encodes the query string again (#864)

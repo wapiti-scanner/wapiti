@@ -85,6 +85,10 @@ Use a custom Python authentication plugin\.
 .br
 Use a \.side file generated using Selenium IDE to log in\.
 .IP "\(bu" 4
+\fB\-\-browser\-login\fR [\fIURL\fR]
+.br
+Open a Firefox window on the given URL (default is the URL given with \fB\-u\fR) and let you log in by hand, whatever the login involves (SSO, captcha, two\-factor authentication\|\.\|\.\|\.)\. Close the window, or press Enter in the terminal, once you are logged in: the cookies of the browser are then saved\. A graphical display is required\.
+.IP "\(bu" 4
 \fB\-\-headless\fR \fIMODE\fR Use a Firefox headless crawler for browsing (slower)\. Valid choices are no, hidden, visible (default is no)\.
 .IP "\(bu" 4
 \fB\-t\fR, \fB\-\-timeout\fR \fISECONDS\fR

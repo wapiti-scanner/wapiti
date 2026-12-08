@@ -180,6 +180,8 @@ More detail on each option can be found in the following sections.</p>
 <code>-sf</code>, <code>--side-file</code> <var>FILENAME</var>
 </li>
   <li>
+<code>--browser-login</code> [<var>URL</var>]</li>
+  <li>
 <code>-c</code>, <code>--cookie</code> <var>COOKIE_FILE_OR_BROWSER_NAME</var>
 </li>
   <li>
@@ -456,8 +458,17 @@ Use a custom Python authentication plugin</p>
 Use a .side file generated using Selenium IDE to perform an authenticated scan.</p>
   </li>
   <li>
+    <p><code>--browser-login</code> [<var>URL</var>]<br>
+Open a Firefox window on the given URL (default is the URL given with <code>-u</code>) and let you log in by hand, whatever 
+the login involves (SSO, captcha, two-factor authentication...). Close the window, or press Enter in the terminal, 
+once you are logged in: the scan then starts with the cookies of the browser.<br>
+A graphical display is required. On a server, log in with <a class="man-ref" href="wapiti-getcookie.html">wapiti-getcookie<span class="s">(1)</span></a> on your workstation and copy the 
+cookie file. A session kept in the local storage of the browser instead of a cookie is not picked up: pass the 
+token with <code>--jwt</code> or <code>-H</code>.</p>
+  </li>
+  <li>
     <p><code>-c</code>, <code>--cookie</code> <var>COOKIE_FILE_OR_BROWSER_NAME</var><br>
-Load cookies from a Wapiti JSON cookie file. See <span class="man-ref">wapiti-getcookie<span class="s">(1)</span></span> for more information.<br>
+Load cookies from a Wapiti JSON cookie file. See <a class="man-ref" href="wapiti-getcookie.html">wapiti-getcookie<span class="s">(1)</span></a> for more information.<br>
 You can also import cookies from your browser by passing "chrome" or "firefox" as value (MS Edge is not supported).</p>
   </li>
   <li>
@@ -769,7 +780,7 @@ Please read the LICENSE file for more information.</p>
 
   <ol class='man-decor man-foot man foot'>
     <li class='tl'></li>
-    <li class='tc'>November 2026</li>
+    <li class='tc'>December 2026</li>
     <li class='tr'>wapiti(1)</li>
   </ol>
 

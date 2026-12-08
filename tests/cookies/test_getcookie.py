@@ -7,6 +7,7 @@ import respx
 import httpx
 
 from wapitiCore.main.getcookie import args_to_crawlerconfiguration, build_parser, getcookie_main
+from wapitiCore.net.cookies import headless_cookies_to_cookiejar
 
 
 @pytest.mark.asyncio
@@ -478,3 +479,56 @@ async def test_getcookie_invalid_form_options(extra_args, tmp_path, caplog):
 
     assert exc_info.value.code == 2
     assert "Invalid argument for option" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "option, login_url",
+    [
+        (["--browser-login"], "https://browser.wapiti.test/"),
+        (["--browser-login", "https://sso.wapiti.test/login"], "https://sso.wapiti.test/login"),
+    ],
+)
+async def test_getcookie_browser_login(tmp_path, option, login_url):
+    """The cookies of the browser are saved, the window opens on the target URL when no URL is given."""
+    cookie_file = tmp_path / "cookies.json"
+
+    async def fake_login(configuration, url, target_url):
+        assert (url, target_url) == (login_url, "https://browser.wapiti.test/")
+        configuration.cookies = headless_cookies_to_cookiejar([{
+            "name": "sid", "value": "s3cr3t", "domain": "browser.wapiti.test", "path": "/",
+            "secure": True, "httpOnly": True,
+        }])
+        return configuration.cookies
+
+    with patch("wapitiCore.main.getcookie.authenticate_in_browser", side_effect=fake_login) as login_mock:
+        await getcookie_main(["-u", "https://browser.wapiti.test/", "-c", str(cookie_file), *option])
+
+    login_mock.assert_called_once()
+    data = json.loads(cookie_file.read_text(encoding="utf-8"))
+    assert data[".browser.wapiti.test"]["/"]["sid"]["value"] == "s3cr3t"
+
+
+@pytest.mark.asyncio
+async def test_getcookie_browser_login_failure(tmp_path, caplog):
+    cookie_file = tmp_path / "cookies.json"
+    with patch("wapitiCore.main.getcookie.authenticate_in_browser", return_value=None):
+        with pytest.raises(SystemExit) as exc_info:
+            await getcookie_main(["-u", "https://browser.wapiti.test/", "-c", str(cookie_file), "--browser-login"])
+
+    assert exc_info.value.code == 1
+    assert "login in the browser failed" in caplog.text
+    assert not cookie_file.exists()
+
+
+@pytest.mark.asyncio
+async def test_getcookie_browser_login_invalid_url(tmp_path):
+    with patch("wapitiCore.main.getcookie.authenticate_in_browser") as login_mock:
+        with pytest.raises(SystemExit) as exc_info:
+            await getcookie_main([
+                "-u", "https://browser.wapiti.test/", "-c", str(tmp_path / "cookies.json"),
+                "--browser-login", "sso.wapiti.test",
+            ])
+
+    assert exc_info.value.code == 2
+    login_mock.assert_not_called()

@@ -1,13 +1,15 @@
 import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 from http.cookiejar import CookieJar
 
 import pytest
 import httpx
 import respx
+from playwright.async_api import Error as PlaywrightError
 
 from wapitiCore.net.auth import (
     async_try_form_login,
+    authenticate_in_browser,
     authenticate_with_side_file,
     login_with_raw_data,
     load_form_script,
@@ -443,3 +445,115 @@ def test_is_login_destination_allowed_rules():
     assert is_login_destination_allowed(
         "http://127.0.0.1:9015/auth", page, Scope(Request("http://127.0.0.1:9015/"), "folder")
     )
+
+
+def _browser_cookie(name: str, domain: str) -> dict:
+    return {"name": name, "value": f"{name}-value", "domain": domain, "path": "/", "secure": False, "httpOnly": True}
+
+
+def _mock_visible_browser(mock_async_playwright, cookie_snapshots, pages_snapshots, connected=None):
+    """Mock a Firefox whose context returns the given cookies then pages at each check of the waiting loop."""
+    mock_context = AsyncMock()
+    mock_context.cookies.side_effect = cookie_snapshots
+    type(mock_context).pages = PropertyMock(side_effect=pages_snapshots)
+    mock_browser = AsyncMock()
+    mock_browser.new_context.return_value = mock_context
+    mock_browser.is_connected = MagicMock(side_effect=connected or (lambda: True))
+    mock_playwright = AsyncMock()
+    mock_playwright.firefox.launch.return_value = mock_browser
+    mock_async_playwright.return_value.__aenter__.return_value = mock_playwright
+    return mock_playwright, mock_browser, mock_context
+
+
+@pytest.fixture
+def no_wait():
+    with patch("wapitiCore.net.auth.BROWSER_LOGIN_POLL_INTERVAL", 0), \
+            patch("wapitiCore.net.auth._enter_pressed", return_value=False):
+        yield
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_window_closed(mock_async_playwright, no_wait):
+    """The cookies are read once the operator has closed every window of the browser."""
+    configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    mock_playwright, mock_browser, mock_context = _mock_visible_browser(
+        mock_async_playwright,
+        [[], [_browser_cookie("sid", "wapiti.test"), _browser_cookie("idp", "sso.test")]],
+        [["login page"], []],
+    )
+
+    cookies = await authenticate_in_browser(configuration, "https://sso.test/login", "http://wapiti.test/")
+
+    assert sorted(cookie.name for cookie in cookies) == ["idp", "sid"]
+    assert configuration.cookies is cookies
+    assert mock_playwright.firefox.launch.call_args.kwargs["headless"] is False
+    mock_context.new_page.return_value.goto.assert_called_once()
+    assert mock_context.new_page.return_value.goto.call_args.args == ("https://sso.test/login",)
+    mock_browser.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_firefox_quit(mock_async_playwright, no_wait):
+    """Quitting Firefox instead of closing its window keeps the cookies read just before."""
+    configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    states = [True, False, False]
+    _, mock_browser, _ = _mock_visible_browser(
+        mock_async_playwright,
+        [[_browser_cookie("sid", "wapiti.test")]],
+        [["login page"]],
+        connected=lambda: states.pop(0),
+    )
+
+    cookies = await authenticate_in_browser(configuration, "http://wapiti.test/", "http://wapiti.test/")
+
+    assert [cookie.name for cookie in cookies] == ["sid"]
+    mock_browser.close.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_no_cookie(mock_async_playwright, no_wait, caplog):
+    configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    _mock_visible_browser(mock_async_playwright, [[]], [[]])
+
+    assert await authenticate_in_browser(configuration, "http://wapiti.test/", "http://wapiti.test/") is None
+    assert "holds no cookie" in caplog.text
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_no_cookie_for_target(mock_async_playwright, no_wait, caplog):
+    """Cookies only for the identity provider hint at a session kept in the local storage."""
+    configuration = CrawlerConfiguration(Request("http://app.wapiti.test/"))
+    _mock_visible_browser(mock_async_playwright, [[_browser_cookie("idp", "sso.test")]], [[]])
+
+    cookies = await authenticate_in_browser(configuration, "https://sso.test/", "http://app.wapiti.test/")
+
+    assert [cookie.name for cookie in cookies] == ["idp"]
+    assert "No cookie was set for app.wapiti.test" in caplog.text
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_parent_domain_cookie(mock_async_playwright, no_wait, caplog):
+    configuration = CrawlerConfiguration(Request("http://app.wapiti.test/"))
+    _mock_visible_browser(mock_async_playwright, [[_browser_cookie("sid", ".wapiti.test")]], [[]])
+
+    await authenticate_in_browser(configuration, "http://app.wapiti.test/", "http://app.wapiti.test/")
+
+    assert "No cookie was set" not in caplog.text
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_launch_failure(mock_async_playwright, caplog):
+    configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    mock_playwright = AsyncMock()
+    mock_playwright.firefox.launch.side_effect = PlaywrightError("Looks like you launched a headed browser\nmore")
+    mock_async_playwright.return_value.__aenter__.return_value = mock_playwright
+
+    assert await authenticate_in_browser(configuration, "http://wapiti.test/", "http://wapiti.test/") is None
+    assert "Looks like you launched a headed browser" in caplog.text
+    assert "more" not in caplog.text
