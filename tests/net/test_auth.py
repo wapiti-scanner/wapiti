@@ -1,4 +1,5 @@
 import json
+import sys
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 from http.cookiejar import CookieJar
 
@@ -9,6 +10,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from wapitiCore.net.auth import (
     async_try_form_login,
+    _enter_pressed,
     authenticate_in_browser,
     authenticate_with_side_file,
     login_with_raw_data,
@@ -557,3 +559,65 @@ async def test_browser_login_launch_failure(mock_async_playwright, caplog):
     assert await authenticate_in_browser(configuration, "http://wapiti.test/", "http://wapiti.test/") is None
     assert "Looks like you launched a headed browser" in caplog.text
     assert "more" not in caplog.text
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_page_load_failure(mock_async_playwright, no_wait, caplog):
+    """The window stays open when the login page does not load, the operator may still log in."""
+    configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    _, _, mock_context = _mock_visible_browser(
+        mock_async_playwright, [[_browser_cookie("sid", "wapiti.test")]], [[]]
+    )
+    mock_context.new_page.return_value.goto.side_effect = PlaywrightError("NS_ERROR_CONNECTION_REFUSED")
+
+    cookies = await authenticate_in_browser(configuration, "http://wapiti.test/", "http://wapiti.test/")
+
+    assert [cookie.name for cookie in cookies] == ["sid"]
+    assert "Error while loading http://wapiti.test/" in caplog.text
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_enter_pressed(mock_async_playwright, caplog):
+    """Pressing Enter ends the wait even if the window is still open."""
+    configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    _, mock_browser, _ = _mock_visible_browser(
+        mock_async_playwright, [[_browser_cookie("sid", "wapiti.test")]], [["login page"]]
+    )
+
+    with patch("wapitiCore.net.auth._enter_pressed", return_value=True):
+        cookies = await authenticate_in_browser(configuration, "http://wapiti.test/", "http://wapiti.test/")
+
+    assert [cookie.name for cookie in cookies] == ["sid"]
+    mock_browser.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_browser_login_context_gone(mock_async_playwright, no_wait, caplog):
+    """The cookies cannot be read any more once Firefox is gone: the login fails."""
+    configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    _mock_visible_browser(mock_async_playwright, [PlaywrightError("Target closed")], [["login page"]])
+
+    assert await authenticate_in_browser(configuration, "http://wapiti.test/", "http://wapiti.test/") is None
+    assert "holds no cookie" in caplog.text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="select() on stdin is the Unix code path")
+@pytest.mark.parametrize(
+    "is_tty, readable, expected",
+    [
+        (False, True, False),
+        (True, False, False),
+        (True, True, True),
+    ],
+)
+def test_enter_pressed(is_tty, readable, expected):
+    stdin = MagicMock()
+    stdin.isatty.return_value = is_tty
+    with patch("wapitiCore.net.auth.sys.stdin", stdin), \
+            patch("wapitiCore.net.auth.select.select", return_value=([stdin] if readable else [], [], [])):
+        assert _enter_pressed() is expected
+
+    assert stdin.readline.called is expected
