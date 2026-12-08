@@ -1,5 +1,6 @@
 Unreleased
     Auth: --browser-login opens a Firefox window to log in by hand (SSO, captcha, 2FA...), then uses the cookies of the browser (wapiti and wapiti-getcookie)
+    Fixes: cookies of a headless login (--browser-login, --side-file) and of an intercepted crawl are sent to dotless hosts (localhost, intranet, [::1]) and to IPv6 targets during the attack phase
 
 07/12/2026
     Wapiti 3.3.6
