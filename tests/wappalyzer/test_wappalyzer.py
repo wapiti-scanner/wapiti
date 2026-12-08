@@ -2,8 +2,7 @@ from typing import Dict
 from unittest import mock
 from unittest.mock import MagicMock, mock_open
 
-import respx
-import httpx
+import respx2
 import httpx2
 import pytest
 
@@ -11,7 +10,7 @@ from wapitiCore.wappalyzer.wappalyzer import ApplicationData, ApplicationDataExc
 from wapitiCore.net.response import Response
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_applicationdata():
     categories_file_path = "categories.txt"
@@ -184,8 +183,8 @@ async def test_applicationdata():
 
     target_url = "http://perdu.com/"
 
-    respx.get(target_url).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url).mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><adev-root ng-version=\"20.3.4\" _nghost-ng-c1178817259=\"\" ng-server-context=\"ssg\"><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \

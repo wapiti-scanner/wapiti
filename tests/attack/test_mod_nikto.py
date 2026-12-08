@@ -2,8 +2,8 @@ import os
 from itertools import chain
 from unittest.mock import AsyncMock
 
-import httpx
-import respx
+import httpx2
+import respx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -13,21 +13,21 @@ from wapitiCore.attack.mod_nikto import ModuleNikto
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.route(host="raw.githubusercontent.com").pass_through()
+    respx2.route(host="raw.githubusercontent.com").pass_through()
 
-    respx.get("http://perdu.com/cgi-bin/a1disp3.cgi?../../../../../../../../../../etc/passwd").mock(
-        return_value=httpx.Response(200, text="root:0:0:")
+    respx2.get("http://perdu.com/cgi-bin/a1disp3.cgi?../../../../../../../../../../etc/passwd").mock(
+        return_value=httpx2.Response(200, text="root:0:0:")
     )
 
-    respx.get("http://perdu.com/phphd_downloads/common.php?phphd_real_path=http://wapiti3.ovh/e.php").mock(
-        return_value=httpx.Response(200, text="aa9d05b9ab864e169d723e9668d3dc77")
+    respx2.get("http://perdu.com/phphd_downloads/common.php?phphd_real_path=http://wapiti3.ovh/e.php").mock(
+        return_value=httpx2.Response(200, text="aa9d05b9ab864e169d723e9668d3dc77")
     )
 
-    respx.route(host="perdu.com").mock(
-        return_value=httpx.Response(404, text="Not found")
+    respx2.route(host="perdu.com").mock(
+        return_value=httpx2.Response(404, text="Not found")
     )
 
     persister = AsyncMock()
@@ -63,17 +63,17 @@ async def test_whole_stuff():
         assert "Remote File Inclusion (RFI)" in persister.add_payload.call_args_list[1][1]["info"]
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_false_positives():
-    respx.route(host="raw.githubusercontent.com").pass_through()
+    respx2.route(host="raw.githubusercontent.com").pass_through()
 
     # This one trigger a match based on content
-    respx.get("http://perdu.com/opendir.php?/etc/passwd").mock(
-        return_value=httpx.Response(200, text="root:0:0:")
+    respx2.get("http://perdu.com/opendir.php?/etc/passwd").mock(
+        return_value=httpx2.Response(200, text="root:0:0:")
     )
     # A lot of cases will trigger because HTTP 200 is returned instead of 404 but false positive check should block them
-    respx.route(host="perdu.com").mock(
-        return_value=httpx.Response(200, text="Hello there")
+    respx2.route(host="perdu.com").mock(
+        return_value=httpx2.Response(200, text="Hello there")
     )
 
     persister = AsyncMock()
@@ -117,10 +117,10 @@ async def test_false_positives():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_short_nikto_db_line_does_not_crash():
     # Lines with fewer than 12 fields (missing vuln_desc and/or post_data) should not raise IndexError.
-    respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.route(host="perdu.com").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"

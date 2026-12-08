@@ -1,8 +1,7 @@
 from unittest.mock import AsyncMock
 
-import httpx
 import httpx2
-import respx
+import respx2
 import pytest
 
 from wapitiCore.net import Request, Response
@@ -12,12 +11,12 @@ from wapitiCore.attack.mod_backup import ModuleBackup
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.get("http://perdu.com/config.php.bak").mock(return_value=httpx.Response(200, text="password = 123456"))
-    respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/config.php.bak").mock(return_value=httpx2.Response(200, text="password = 123456"))
+    respx2.get("http://perdu.com/config.php").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -45,10 +44,10 @@ async def test_whole_stuff():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_false_positive():
-    respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(200, text="Default webpage"))
+    respx2.get("http://perdu.com/config.php").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(200, text="Default webpage"))
 
     persister = AsyncMock()
 
@@ -72,11 +71,11 @@ async def test_false_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_request_error_on_original_fetch():
     """When the initial fetch of the page raises RequestError, network_errors is incremented and we return."""
-    respx.get("http://perdu.com/config.php").mock(side_effect=httpx2.RequestError("error"))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/config.php").mock(side_effect=httpx2.RequestError("error"))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/config.php")
@@ -101,12 +100,12 @@ async def test_attack_request_error_on_original_fetch():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_request_error_in_gathered_responses():
     """When one of the backup URL requests raises RequestError, network_errors is incremented and we continue."""
-    respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get("http://perdu.com/config.php.bak").mock(side_effect=httpx2.RequestError("error"))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/config.php").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get("http://perdu.com/config.php.bak").mock(side_effect=httpx2.RequestError("error"))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/config.php")
@@ -131,13 +130,13 @@ async def test_attack_request_error_in_gathered_responses():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_skip_when_response_too_similar():
     """When a backup URL returns content too similar to the original page, we skip it."""
     same_content = "Same content"
-    respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text=same_content))
-    respx.get("http://perdu.com/config.php.bak").mock(return_value=httpx.Response(200, text=same_content))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/config.php").mock(return_value=httpx2.Response(200, text=same_content))
+    respx2.get("http://perdu.com/config.php.bak").mock(return_value=httpx2.Response(200, text=same_content))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/config.php")

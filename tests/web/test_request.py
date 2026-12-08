@@ -4,8 +4,7 @@ from subprocess import Popen
 from time import sleep
 import sys
 
-import respx
-import httpx
+import respx2
 import httpx2
 import pytest
 
@@ -164,13 +163,13 @@ async def test_request_object():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_redirect():
     slyfx = "http://www.slyfx.com/"
     disney = "http://www.disney.com/"
 
-    respx.get(slyfx).mock(return_value=httpx.Response(301, headers={"Location": disney}, text="Back to disneyland"))
-    respx.get(disney).mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.get(slyfx).mock(return_value=httpx2.Response(301, headers={"Location": disney}, text="Back to disneyland"))
+    respx2.get(disney).mock(return_value=httpx2.Response(200, text="Hello there"))
 
     crawler_configuration = CrawlerConfiguration(Request(slyfx))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -298,7 +297,7 @@ def test_request_headers():
     content-type: application/x-www-form-urlencoded; charset=utf-8
 
     a=b+c&d=%26''',
-            httpx.Headers({"Host": "perdu.com", "Content-Type": "application/x-www-form-urlencoded; charset=utf-8"})
+            httpx2.Headers({"Host": "perdu.com", "Content-Type": "application/x-www-form-urlencoded; charset=utf-8"})
         ),
         (
             Request("http://perdu.com/", method="POST", post_params="<a/>", enctype="text/xml"),
@@ -306,7 +305,7 @@ def test_request_headers():
     content-type: text/xml
 
     <a/>''',
-            httpx.Headers({"Content-Type": "text/xml"})
+            httpx2.Headers({"Content-Type": "text/xml"})
         ),
         (
             # The parts are separated by the boundary that was sent
@@ -329,7 +328,7 @@ def test_request_headers():
 
     GIF89a
     --abcd1234--''',
-            httpx.Headers({"Content-Type": "multipart/form-data; boundary=abcd1234"})
+            httpx2.Headers({"Content-Type": "multipart/form-data; boundary=abcd1234"})
         ),
     ]
 )

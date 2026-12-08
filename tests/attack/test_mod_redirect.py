@@ -5,8 +5,8 @@ from time import sleep
 from unittest.mock import AsyncMock
 
 import pytest
-import httpx
-import respx
+import httpx2
+import respx2
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
@@ -63,10 +63,10 @@ async def test_redirect_detection_no_url():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.route(url__regex=r"http://perdu.com/.*").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.route(url__regex=r"http://perdu.com/.*").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []

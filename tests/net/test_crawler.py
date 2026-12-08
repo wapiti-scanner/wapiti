@@ -2,10 +2,9 @@ import ssl
 from itertools import zip_longest
 from unittest.mock import patch
 
-import httpx
 import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -56,7 +55,7 @@ def test_extract_disconnect_urls_multiple_urls():
     assert len(page.extract_disconnect_urls()) == 2
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_multiple_redirecton():
     target_url = "http://perdu.com/"
@@ -69,8 +68,8 @@ async def test_multiple_redirecton():
     ]
 
     for current_url, next_url in zip_longest(redirected_urls, redirected_urls[1:], fillvalue=None):
-        respx.get(current_url).mock(
-            return_value=httpx.Response(
+        respx2.get(current_url).mock(
+            return_value=httpx2.Response(
                 302 if next_url else 200,
                 headers={"Location": next_url} if next_url else None,
                 text="redirect" if next_url else "OK"
@@ -132,13 +131,13 @@ async def test_read_timeout_is_not_disabled():
         assert crawler.timeout.pool == 7
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_async_send():
     request = Request("http://perdu.com/", "GET")
 
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             status_code=200,
             text="<div><a href='http://perdu.com/a/b/signout'></a></div></body></html>",
             headers={"abc": "123"}
@@ -159,13 +158,13 @@ async def test_async_send():
         assert request.sent_headers.get("foo") == "bar"
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_async_put_enctype():
     request = Request("http://perdu.com/", "PUT", post_params='{"id": 31337}', enctype="application/json")
 
-    route = respx.put("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    route = respx2.put("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             status_code=200,
             text="Whatever",
         )
@@ -181,13 +180,13 @@ async def test_async_put_enctype():
         assert caught_request.headers["Content-Type"] == "application/json"
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_async_put_missing_enctype():
     request = Request("http://perdu.com/", "PUT", post_params='a=b')
 
-    route = respx.put("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    route = respx2.put("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             status_code=200,
             text="Whatever",
         )
@@ -206,17 +205,17 @@ async def test_async_put_missing_enctype():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_cookie_priority():
     set_cookie_url = "http://httpbin.org/set-cookie"
     read_cookie_url = "http://httpbin.org/cookies"
 
     # This route will set the "fresh" cookie
-    respx.get(set_cookie_url).mock(
-        return_value=httpx.Response(200, headers={"Set-Cookie": "session=fresh"})
+    respx2.get(set_cookie_url).mock(
+        return_value=httpx2.Response(200, headers={"Set-Cookie": "session=fresh"})
     )
     # This is the route we will check for the sent cookie
-    read_cookie_route = respx.get(read_cookie_url).mock(return_value=httpx.Response(200))
+    read_cookie_route = respx2.get(read_cookie_url).mock(return_value=httpx2.Response(200))
 
     config = CrawlerConfiguration(Request(read_cookie_url))
     # Crawler starts with an empty cookie jar
@@ -235,7 +234,7 @@ async def test_cookie_priority():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_async_get_ssl_error_raises_connect_error():
     target_url = "https://perdu.com/"
     config = CrawlerConfiguration(Request(target_url))
@@ -260,7 +259,7 @@ async def test_async_get_non_ascii_cookie_raises_invalid_url():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_async_request_ssl_error_raises_connect_error():
     target_url = "https://perdu.com/"
     config = CrawlerConfiguration(Request(target_url))
@@ -272,7 +271,7 @@ async def test_async_request_ssl_error_raises_connect_error():
 
 @pytest.mark.asyncio
 async def test_async_get_unexpected_transport_exception_raises_connect_error():
-    # Exceptions not in httpx's hierarchy (e.g. anyio.EndOfStream, trio.ClosedResourceError)
+    # Exceptions not in httpx2's hierarchy (e.g. anyio.EndOfStream, trio.ClosedResourceError)
     # that bubble up from the async backend should be wrapped as ConnectError.
     class FakeEndOfStream(Exception):
         pass
@@ -285,14 +284,14 @@ async def test_async_get_unexpected_transport_exception_raises_connect_error():
                 await crawler.async_get(Request(target_url))
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_redirect_with_invalid_location_is_returned():
     # A payload reflected in the Location header may not be a URL httpx2 can follow (no host).
     # The response must still reach the attack modules, with its Location header (issue #690).
     payload = "data:text/html,<script>alert(1)</script>"
-    respx.get("http://perdu.com/redirect").mock(
-        return_value=httpx.Response(302, headers={"Location": payload})
+    respx2.get("http://perdu.com/redirect").mock(
+        return_value=httpx2.Response(302, headers={"Location": payload})
     )
 
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
@@ -303,13 +302,13 @@ async def test_redirect_with_invalid_location_is_returned():
     assert response.headers["location"] == payload
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_too_many_redirections():
     urls = [f"http://perdu.com/{i}" for i in range(8)]
     for current_url, next_url in zip(urls, urls[1:]):
-        respx.get(current_url).mock(return_value=httpx.Response(302, headers={"Location": next_url}))
-    respx.get(urls[-1]).mock(return_value=httpx.Response(200, text="OK"))
+        respx2.get(current_url).mock(return_value=httpx2.Response(302, headers={"Location": next_url}))
+    respx2.get(urls[-1]).mock(return_value=httpx2.Response(200, text="OK"))
 
     crawler_configuration = CrawlerConfiguration(Request(urls[0]), timeout=1)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -317,15 +316,15 @@ async def test_too_many_redirections():
             await crawler.async_get(Request(urls[0]), follow_redirects=True)
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_offsite_redirect_is_not_followed():
     """The target can't drive the scanner to another host through a redirect."""
-    respx.get("http://perdu.com/api").mock(
-        return_value=httpx.Response(302, headers={"Location": "http://169.254.169.254/latest/meta-data/"})
+    respx2.get("http://perdu.com/api").mock(
+        return_value=httpx2.Response(302, headers={"Location": "http://169.254.169.254/latest/meta-data/"})
     )
-    metadata_route = respx.get("http://169.254.169.254/latest/meta-data/").mock(
-        return_value=httpx.Response(200, text="SECRET")
+    metadata_route = respx2.get("http://169.254.169.254/latest/meta-data/").mock(
+        return_value=httpx2.Response(200, text="SECRET")
     )
 
     crawler_configuration = CrawlerConfiguration(
@@ -339,8 +338,8 @@ async def test_offsite_redirect_is_not_followed():
         assert not metadata_route.called
 
         # Same for a POST, whose body must not be replayed elsewhere either
-        respx.post("http://perdu.com/api").mock(
-            return_value=httpx.Response(307, headers={"Location": "http://169.254.169.254/latest/meta-data/"})
+        respx2.post("http://perdu.com/api").mock(
+            return_value=httpx2.Response(307, headers={"Location": "http://169.254.169.254/latest/meta-data/"})
         )
         response = await crawler.async_send(
             Request("http://perdu.com/api", post_params=[["a", "b"]]), follow_redirects=True
@@ -349,23 +348,23 @@ async def test_offsite_redirect_is_not_followed():
         assert not metadata_route.called
 
         # Another port of the same host over plain HTTP is another service: not followed either
-        respx.get("http://perdu.com/other").mock(
-            return_value=httpx.Response(302, headers={"Location": "http://perdu.com:6379/"})
+        respx2.get("http://perdu.com/other").mock(
+            return_value=httpx2.Response(302, headers={"Location": "http://perdu.com:6379/"})
         )
-        other_port_route = respx.get("http://perdu.com:6379/").mock(return_value=httpx.Response(200, text="PONG"))
+        other_port_route = respx2.get("http://perdu.com:6379/").mock(return_value=httpx2.Response(200, text="PONG"))
         response = await crawler.async_get(Request("http://perdu.com/other"), follow_redirects=True)
         assert response.status == 302
         assert not other_port_route.called
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_same_host_and_in_scope_redirects_are_followed():
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(302, headers={"Location": "https://perdu.com:8443/"}))
-    respx.get("https://perdu.com:8443/").mock(
-        return_value=httpx.Response(302, headers={"Location": "https://www.perdu.com/home"})
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(302, headers={"Location": "https://perdu.com:8443/"}))
+    respx2.get("https://perdu.com:8443/").mock(
+        return_value=httpx2.Response(302, headers={"Location": "https://www.perdu.com/home"})
     )
-    respx.get("https://www.perdu.com/home").mock(return_value=httpx.Response(200, text="OK"))
+    respx2.get("https://www.perdu.com/home").mock(return_value=httpx2.Response(200, text="OK"))
 
     # Scheme and port changes on the same host are always fine, another host of the domain needs the scope
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
@@ -383,13 +382,13 @@ async def test_same_host_and_in_scope_redirects_are_followed():
         assert [page.status for page in response.history] == [302, 302]
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_offsite_redirect_allowed_on_demand():
-    respx.get("http://perdu.com/download").mock(
-        return_value=httpx.Response(302, headers={"Location": "http://cdn.example.com/file"})
+    respx2.get("http://perdu.com/download").mock(
+        return_value=httpx2.Response(302, headers={"Location": "http://cdn.example.com/file"})
     )
-    cdn_route = respx.get("http://cdn.example.com/file").mock(return_value=httpx.Response(200, text="DATA"))
+    cdn_route = respx2.get("http://cdn.example.com/file").mock(return_value=httpx2.Response(200, text="DATA"))
 
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -401,7 +400,7 @@ async def test_offsite_redirect_allowed_on_demand():
         assert cdn_route.called
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_urlencoded_post_keeps_duplicates_order_and_valueless_params():
     request = Request(
@@ -409,7 +408,7 @@ async def test_urlencoded_post_keeps_duplicates_order_and_valueless_params():
         method="POST",
         post_params=[["a", "1"], ["b", "x"], ["a", "2"], ["flag", None], ["s", "a b'/"], ["t", True]],
     )
-    route = respx.post("http://perdu.com/").mock(return_value=httpx.Response(200, text="OK"))
+    route = respx2.post("http://perdu.com/").mock(return_value=httpx2.Response(200, text="OK"))
 
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -417,15 +416,15 @@ async def test_urlencoded_post_keeps_duplicates_order_and_valueless_params():
 
     caught_request = route.calls[0].request
     assert caught_request.headers["Content-Type"] == "application/x-www-form-urlencoded"
-    # Same encoding as httpx (space as '+') but duplicates, order and the bare "flag" are kept
+    # Same encoding as httpx2 (space as '+') but duplicates, order and the bare "flag" are kept
     assert caught_request.content == b"a=1&b=x&a=2&flag&s=a+b%27%2F&t=true"
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_urlencoded_body_without_enctype_gets_form_content_type():
     request = Request("http://perdu.com/", method="DELETE", post_params=[["id", "1"], ["id", "2"]])
-    route = respx.delete("http://perdu.com/").mock(return_value=httpx.Response(200, text="OK"))
+    route = respx2.delete("http://perdu.com/").mock(return_value=httpx2.Response(200, text="OK"))
 
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -436,7 +435,7 @@ async def test_urlencoded_body_without_enctype_gets_form_content_type():
     assert caught_request.content == b"id=1&id=2"
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_multipart_post_keeps_duplicate_fields():
     request = Request(
@@ -445,7 +444,7 @@ async def test_multipart_post_keeps_duplicate_fields():
         post_params=[["tag[]", "red"], ["tag[]", "blue"]],
         file_params=[["upload", ("pix.gif", b"GIF89a", "image/gif")]],
     )
-    route = respx.post("http://perdu.com/").mock(return_value=httpx.Response(200, text="OK"))
+    route = respx2.post("http://perdu.com/").mock(return_value=httpx2.Response(200, text="OK"))
 
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:

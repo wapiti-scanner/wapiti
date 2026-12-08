@@ -5,10 +5,9 @@ from time import sleep
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qsl
 
-import httpx
 import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net import Request, Response
 from wapitiCore.net.crawler import AsyncCrawler
@@ -167,23 +166,23 @@ async def test_csrf_present_ignores_non_token_fields(param_name):
         assert module.csrf_string is None
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_csrf_attack_bracketed_fields():
     mutated_requests = []
 
-    def validated_endpoint(req: httpx.Request) -> httpx.Response:
+    def validated_endpoint(req: httpx2.Request) -> httpx2.Response:
         params = dict(parse_qsl(req.content.decode()))
         for token_key in ("csrf_token", "form[csrf_token]", "form[_token]"):
             if token_key in params:
                 if params[token_key] == "a1b2c3d4e5f6":
-                    return httpx.Response(200, text="OK")
+                    return httpx2.Response(200, text="OK")
                 mutated_requests.append(params)
-                return httpx.Response(403, text="Invalid CSRF token")
-        return httpx.Response(200, text="OK")
+                return httpx2.Response(403, text="Invalid CSRF token")
+        return httpx2.Response(200, text="OK")
 
-    respx.post("http://perdu.com/form").mock(side_effect=validated_endpoint)
-    respx.post("http://perdu.com/unchecked").mock(return_value=httpx.Response(200, text="OK"))
+    respx2.post("http://perdu.com/form").mock(side_effect=validated_endpoint)
+    respx2.post("http://perdu.com/unchecked").mock(return_value=httpx2.Response(200, text="OK"))
 
     persister = AsyncMock()
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)

@@ -4,9 +4,8 @@ import random
 from pathlib import Path
 
 import pytest
-import httpx
 import httpx2
-import respx
+import respx2
 from sqlalchemy import event, select, text
 from sqlalchemy.sql.functions import count as sql_count
 
@@ -19,10 +18,10 @@ from wapitiCore.net.crawler import AsyncCrawler, Response
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_persister_basic():
     url = "http://httpbin.org/?k=v"
-    respx.get(url).mock(return_value=httpx.Response(200, text="Hello world!"))
+    respx2.get(url).mock(return_value=httpx2.Response(200, text="Hello world!"))
 
     crawler_configuration = CrawlerConfiguration(Request("http://httpbin.org/"))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -116,7 +115,7 @@ async def test_persister_basic():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_persister_upload():
     try:
         os.unlink("/tmp/crawl.db")
@@ -145,7 +144,7 @@ async def test_persister_upload():
     assert simple_upload in stored_requests
     assert xml_upload in stored_requests
 
-    respx.post("http://httpbin.org/post?qs1").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.post("http://httpbin.org/post?qs1").mock(return_value=httpx2.Response(200, text="Hello there"))
     crawler_configuration = CrawlerConfiguration(Request("http://httpbin.org/"))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         for req in stored_requests:
@@ -184,12 +183,12 @@ async def test_persister_upload():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_persister_forms():
     fixture = Path(__file__).parent / "data" / "forms.html"
     with fixture.open() as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
         resp = httpx2.get(url, follow_redirects=False)
         page = Html(Response(resp).content, url)
@@ -386,13 +385,13 @@ async def test_non_ascii_headers_round_trip_byte_for_byte(tmp_path):
         (b"Set-Cookie", b"b=2"),
     ]
     request = Request("http://perdu.com/?k=v")
-    request.set_sent_headers(httpx.Headers([(b"X-Sent", b"caf\xe9")]))
+    request.set_sent_headers(httpx2.Headers([(b"X-Sent", b"caf\xe9")]))
     response = Response(httpx2.Response(200, headers=raw_response_headers, text="Hello"), "http://perdu.com/?k=v")
     await persister.save_request(request, response)
 
     async with persister._engine.begin() as conn:
         row = (await conn.execute(select(persister.responses.c.headers))).fetchone()
-    # httpx appends Content-Length and Content-Type for the text body
+    # httpx2 appends Content-Length and Content-Type for the text body
     assert row.headers.raw[:len(raw_response_headers)] == raw_response_headers
     assert row.headers["location"] == "/caf\xe9"
 
@@ -410,14 +409,14 @@ def test_headers_type_reads_legacy_json_list():
         [["content-type", "text/html"], ["location", "/été"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]]
     )
     headers = HeadersType().process_result_value(legacy, None)
-    assert isinstance(headers, httpx.Headers)
+    assert isinstance(headers, httpx2.Headers)
     assert headers["content-type"] == "text/html"
     assert headers.get_list("set-cookie") == ["a=1", "b=2"]
     assert headers.raw[1] == (b"location", "/été".encode("utf-8"))
 
 
 def test_headers_type_stores_ascii_json():
-    stored = HeadersType().process_bind_param(httpx.Headers([(b"Location", b"/caf\xe9\x00")]), None)
+    stored = HeadersType().process_bind_param(httpx2.Headers([(b"Location", b"/caf\xe9\x00")]), None)
     stored.encode("ascii")  # must not raise: portable to any database
     assert HeadersType().process_result_value(stored, None).raw == [(b"Location", b"/caf\xe9\x00")]
 

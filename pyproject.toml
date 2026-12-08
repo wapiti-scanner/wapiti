@@ -64,7 +64,7 @@ test = [
   "pytest>=8.0,<10.0",
   "pytest-cov>=7.0,<8.0",
   "pytest-asyncio>=1.0,<2.0",
-  "respx>=0.23.1,<1.0",
+  "respx2==2.0.0",
 ]
 
 dev = [
@@ -74,7 +74,7 @@ dev = [
   "pytest>=8.0,<10.0",
   "pytest-cov>=7.0,<8.0",
   "pytest-asyncio>=1.0,<2.0",
-  "respx>=0.23.1,<1.0",
+  "respx2==2.0.0",
   "humanize>=4.5,<5.0",
 ]
 

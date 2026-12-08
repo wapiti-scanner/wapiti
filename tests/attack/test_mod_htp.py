@@ -5,10 +5,9 @@ import sqlite3
 import tempfile
 from unittest.mock import patch, PropertyMock, AsyncMock
 
-import httpx
 import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.mod_htp import ModuleHtp, get_matching_versions
 from wapitiCore.net.crawler import AsyncCrawler
@@ -19,7 +18,7 @@ from wapitiCore.net import Request
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_must_attack():
     persister = AsyncMock()
     home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
@@ -39,10 +38,10 @@ async def test_must_attack():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_analyze_file_detection():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="foobar"
         )
@@ -72,10 +71,10 @@ async def test_analyze_file_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_analyze_file_no_detection():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="foobar"
         )
@@ -99,9 +98,9 @@ async def test_analyze_file_no_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_analyze_file_none_content():
-    respx.get("http://perdu.com/").mock(
+    respx2.get("http://perdu.com/").mock(
         return_value=None
     )
 
@@ -122,9 +121,9 @@ async def test_analyze_file_none_content():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_analyze_file_request_error():
-    respx.get("http://perdu.com/").mock(
+    respx2.get("http://perdu.com/").mock(
         side_effect=httpx2.RequestError("error")
     )
 
@@ -148,10 +147,10 @@ async def test_analyze_file_request_error():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_finish_no_technologies():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="foobar"
         )
@@ -179,10 +178,10 @@ async def test_finish_no_technologies():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_finish_one_range():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="foobar"
         )
@@ -225,10 +224,10 @@ async def test_finish_one_range():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_finish_two_ranges():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="foobar"
         )
@@ -272,12 +271,12 @@ async def test_finish_two_ranges():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_root_attack_root_url():
     target_url = "http://perdu.com/"
 
-    respx.get(target_url).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url).mock(
+        return_value=httpx2.Response(
             200,
             text="foobar"
         )
@@ -322,12 +321,12 @@ async def test_root_attack_root_url():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack():
     target_url = "http://perdu.com/"
 
-    respx.get(target_url).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url).mock(
+        return_value=httpx2.Response(
             200,
             text="foobar"
         )
@@ -484,10 +483,10 @@ async def test_verify_htp_database_valid_db_no_download():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_fetch_json_non_200_raises():
-    respx.get("https://example.com/file.json").mock(
-        return_value=httpx.Response(404, text="Not Found")
+    respx2.get("https://example.com/file.json").mock(
+        return_value=httpx2.Response(404, text="Not Found")
     )
     persister, crawler_configuration = _make_module_htp()
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -517,10 +516,10 @@ JQUERY_HASH_FILE = {
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_build_htp_database_creates_usable_db():
-    respx.get(RELEASE_API_URL).mock(return_value=httpx.Response(200, json=RELEASE_JSON))
-    respx.get(JQUERY_ASSET_URL).mock(return_value=httpx.Response(200, json=JQUERY_HASH_FILE))
+    respx2.get(RELEASE_API_URL).mock(return_value=httpx2.Response(200, json=RELEASE_JSON))
+    respx2.get(JQUERY_ASSET_URL).mock(return_value=httpx2.Response(200, json=JQUERY_HASH_FILE))
     persister, crawler_configuration = _make_module_htp()
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
@@ -548,9 +547,9 @@ async def test_build_htp_database_creates_usable_db():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_build_htp_database_no_asset_raises():
-    respx.get(RELEASE_API_URL).mock(return_value=httpx.Response(200, json={"assets": []}))
+    respx2.get(RELEASE_API_URL).mock(return_value=httpx2.Response(200, json={"assets": []}))
     persister, crawler_configuration = _make_module_htp()
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
@@ -560,11 +559,11 @@ async def test_build_htp_database_no_asset_raises():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_build_htp_database_keeps_previous_db_on_failure():
     # The release lists an asset, but downloading it fails: the existing database must be left untouched
-    respx.get(RELEASE_API_URL).mock(return_value=httpx.Response(200, json=RELEASE_JSON))
-    respx.get(JQUERY_ASSET_URL).mock(return_value=httpx.Response(500, text="boom"))
+    respx2.get(RELEASE_API_URL).mock(return_value=httpx2.Response(200, json=RELEASE_JSON))
+    respx2.get(JQUERY_ASSET_URL).mock(return_value=httpx2.Response(500, text="boom"))
     persister, crawler_configuration = _make_module_htp()
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)

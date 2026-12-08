@@ -6,8 +6,8 @@ import logging
 from unittest.mock import AsyncMock
 
 import pytest
-import respx
-import httpx
+import respx2
+import httpx2
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
@@ -90,9 +90,9 @@ async def test_direct_query_string():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_out_of_band_body():
-    respx.route(host="127.0.0.1").pass_through()
+    respx2.route(host="127.0.0.1").pass_through()
 
     persister = AsyncMock()
     request = Request(
@@ -115,8 +115,8 @@ async def test_out_of_band_body():
 
         module = ModuleXxe(crawler, persister, options, crawler_configuration)
 
-        respx.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
-            return_value=httpx.Response(
+        respx2.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
+            return_value=httpx2.Response(
                 200,
                 json={
                     "42": {
@@ -145,9 +145,9 @@ async def test_out_of_band_body():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_out_of_band_param():
-    respx.route(host="127.0.0.1").pass_through()
+    respx2.route(host="127.0.0.1").pass_through()
 
     persister = AsyncMock()
     request = Request("http://127.0.0.1:65084/xxe/outofband/param.php?foo=bar&vuln=yolo")
@@ -164,8 +164,8 @@ async def test_out_of_band_param():
 
         module = ModuleXxe(crawler, persister, options, crawler_configuration)
 
-        respx.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
-            return_value=httpx.Response(
+        respx2.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
+            return_value=httpx2.Response(
                 200,
                 json={
                     "7": {
@@ -194,11 +194,11 @@ async def test_out_of_band_param():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_out_of_band_param_skipped_does_not_crash():
     """A parameter excluded via --skip must not crash finish() with StopIteration
     when the endpoint still reports an OOB hit for it (GH issue #483)."""
-    respx.route(host="127.0.0.1").pass_through()
+    respx2.route(host="127.0.0.1").pass_through()
 
     persister = AsyncMock()
     request = Request("http://127.0.0.1:65084/xxe/outofband/param.php?foo=bar&vuln=yolo")
@@ -216,8 +216,8 @@ async def test_out_of_band_param_skipped_does_not_crash():
 
         module = ModuleXxe(crawler, persister, options, crawler_configuration)
 
-        respx.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
-            return_value=httpx.Response(
+        respx2.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
+            return_value=httpx2.Response(
                 200,
                 json={
                     "7": {
@@ -253,9 +253,9 @@ async def test_out_of_band_param_skipped_does_not_crash():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_out_of_band_query_string():
-    respx.route(host="127.0.0.1").pass_through()
+    respx2.route(host="127.0.0.1").pass_through()
 
     persister = AsyncMock()
     request = Request("http://127.0.0.1:65084/xxe/outofband/qs.php")
@@ -274,8 +274,8 @@ async def test_out_of_band_query_string():
         module.do_post = False
         await module.attack(request)
 
-        respx.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
-            return_value=httpx.Response(
+        respx2.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
+            return_value=httpx2.Response(
                 200,
                 json={
                     "4": {
@@ -304,9 +304,9 @@ async def test_out_of_band_query_string():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_direct_upload():
-    respx.route(host="127.0.0.1").pass_through()
+    respx2.route(host="127.0.0.1").pass_through()
     persister = AsyncMock()
     request = Request(
         "http://127.0.0.1:65084/xxe/outofband/upload.php",
@@ -330,8 +330,8 @@ async def test_direct_upload():
 
         await module.attack(request)
 
-        respx.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
-            return_value=httpx.Response(
+        respx2.get("http://wapiti3.ovh/get_xxe.php?session_id=" + module._session_id).mock(
+            return_value=httpx2.Response(
                 200,
                 json={
                     "8": {

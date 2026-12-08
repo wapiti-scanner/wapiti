@@ -1,9 +1,8 @@
 from unittest.mock import AsyncMock, patch, MagicMock
 
-import httpx
 import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.mod_wp_enum import ModuleWpEnum
 from wapitiCore.net.crawler import AsyncCrawler
@@ -12,10 +11,10 @@ from wapitiCore.net import Request
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_wordpress():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -41,11 +40,11 @@ async def test_no_wordpress():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_plugin():
     # Response to tell that Wordpress is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -55,8 +54,8 @@ async def test_plugin():
     )
 
     # Response for versioned plugin
-    respx.get("http://perdu.com/wp-content/plugins/bbpress/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/bbpress/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -67,8 +66,8 @@ async def test_plugin():
     )
 
     # Response for plugin detected without version (403 forbiden response)
-    respx.get("http://perdu.com/wp-content/plugins/wp-reset/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/wp-reset/readme.txt").mock(
+        return_value=httpx2.Response(
             403,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -79,8 +78,8 @@ async def test_plugin():
     )
 
     # Response for bad format readme.txt of plugin
-    respx.get("http://perdu.com/wp-content/plugins/unyson/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/unyson/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -90,9 +89,9 @@ async def test_plugin():
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -129,10 +128,10 @@ async def test_plugin():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_theme():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -142,8 +141,8 @@ async def test_theme():
     )
 
     # Response for versioned theme
-    respx.get("http://perdu.com/wp-content/themes/twentynineteen/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/twentynineteen/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -154,8 +153,8 @@ async def test_theme():
     )
 
     # Response for theme detected without version (403 forbidden response)
-    respx.get("http://perdu.com/wp-content/themes/seedlet/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/seedlet/readme.txt").mock(
+        return_value=httpx2.Response(
             403,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -166,8 +165,8 @@ async def test_theme():
     )
 
     # Response for bad format readme.txt of theme
-    respx.get("http://perdu.com/wp-content/themes/customify/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/customify/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -177,9 +176,9 @@ async def test_theme():
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -207,10 +206,10 @@ async def test_theme():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_version():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -220,8 +219,8 @@ async def test_wp_version():
     )
 
     # test with no content-type, should be skipped
-    respx.get("http://perdu.com/feed/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/feed/").mock(
+        return_value=httpx2.Response(
             200,
             text='<?xml version="1.0" encoding="UTF-8"?>\
                 <rss version="2.0">\
@@ -233,8 +232,8 @@ async def test_wp_version():
     )
 
     # test with content-type different from XML, should be skipped
-    respx.get("http://perdu.com/comments/feed/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/comments/feed/").mock(
+        return_value=httpx2.Response(
             200,
             text='<?xml version="1.0" encoding="UTF-8"?>\
                 <rss version="2.0">\
@@ -246,8 +245,8 @@ async def test_wp_version():
         )
     )
 
-    respx.get("http://perdu.com/feed/rss/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/feed/rss/").mock(
+        return_value=httpx2.Response(
             200,
             text='<?xml version="1.0" encoding="UTF-8"?>\
                 <rss version="2.0">\
@@ -259,8 +258,8 @@ async def test_wp_version():
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -287,10 +286,10 @@ async def test_wp_version():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_version_no_file():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -299,7 +298,7 @@ async def test_wp_version_no_file():
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -322,21 +321,21 @@ async def test_wp_version_no_file():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detect_version_network_error():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><body>Wordpress</body></html>"
         )
     )
 
     # Mock the calls to RSS feeds to raise a network error
-    respx.get(url__regex=r"http://perdu.com/.*?feed.*?").mock(
+    respx2.get(url__regex=r"http://perdu.com/.*?feed.*?").mock(
         side_effect=httpx2.RequestError("mocked error", request=httpx2.Request("GET", "http://perdu.com/feed/"))
     )
 
-    respx.get(url__regex=r"http://perdu.com/wp-content/.*").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/.*").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com")

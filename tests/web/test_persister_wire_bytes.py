@@ -5,10 +5,9 @@ here as an explicit diff.
 """
 import re
 
-import httpx
 import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net import Request
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -144,7 +143,7 @@ CASES = {
 }
 
 
-def _normalize_boundary(request: httpx.Request) -> bytes:
+def _normalize_boundary(request: httpx2.Request) -> bytes:
     match = re.search(r"boundary=([^\s;]+)", request.headers.get("content-type", ""))
     if not match:
         return request.content
@@ -153,10 +152,10 @@ def _normalize_boundary(request: httpx.Request) -> bytes:
 
 async def _wire(request: Request):
     """Send the request through the crawler and return (method, raw path, body) as received by the server."""
-    # Mock at the httpx level: the default mocker rebuilds the request from what reaches httpcore and parses the
+    # Mock at the httpx2 level: the default mocker rebuilds the request from what reaches httpcore2 and parses the
     # URL again, which would hide the dot segments we send
-    with respx.mock(using="httpx") as router:
-        route = router.route().mock(return_value=httpx.Response(200, text="OK"))
+    with respx2.mock(using="httpx2") as router:
+        route = router.route().mock(return_value=httpx2.Response(200, text="OK"))
         async with AsyncCrawler.with_configuration(CrawlerConfiguration(Request(ROOT), timeout=1)) as crawler:
             await crawler.async_send(request)
         sent = route.calls[0].request

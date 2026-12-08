@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 from http.cookiejar import CookieJar
 
 import pytest
-import httpx
-import respx
+import httpx2
+import respx2
 from playwright.async_api import Error as PlaywrightError
 
 from wapitiCore.net.auth import (
@@ -69,7 +69,7 @@ class TestAuth:
         base_request = Request("http://wapiti.test/")
         return CrawlerConfiguration(base_request)
 
-    @respx.mock
+    @respx2.mock
     async def test_form_login_success_no_headless(self, crawler_configuration):
         """Test successful form-based login without headless mode."""
         login_url = "http://wapiti.test/login"
@@ -79,9 +79,9 @@ class TestAuth:
             password="password"
         )
 
-        respx.get(login_url).mock(return_value=httpx.Response(200, text=LOGIN_PAGE_HTML))
-        respx.post("http://wapiti.test/login").mock(
-            return_value=httpx.Response(200, text=LOGGED_IN_HTML, headers={"Set-Cookie": "sessionid=123"})
+        respx2.get(login_url).mock(return_value=httpx2.Response(200, text=LOGIN_PAGE_HTML))
+        respx2.post("http://wapiti.test/login").mock(
+            return_value=httpx2.Response(200, text=LOGGED_IN_HTML, headers={"Set-Cookie": "sessionid=123"})
         )
 
         is_logged_in, form, disconnect_urls = await async_try_form_login(
@@ -95,7 +95,7 @@ class TestAuth:
         assert any("/logout" in url for url in disconnect_urls)
         assert any(c.name == "sessionid" for c in crawler_configuration.cookies)
 
-    @respx.mock
+    @respx2.mock
     async def test_form_login_failure_no_headless(self, crawler_configuration):
         """Test failed form-based login without headless mode."""
         login_url = "http://wapiti.test/login"
@@ -105,8 +105,8 @@ class TestAuth:
             password="wrongpassword"
         )
 
-        respx.get(login_url).mock(return_value=httpx.Response(200, text=LOGIN_PAGE_HTML))
-        respx.post("http://wapiti.test/login").mock(return_value=httpx.Response(200, text=LOGIN_FAILED_HTML))
+        respx2.get(login_url).mock(return_value=httpx2.Response(200, text=LOGIN_PAGE_HTML))
+        respx2.post("http://wapiti.test/login").mock(return_value=httpx2.Response(200, text=LOGIN_FAILED_HTML))
 
         is_logged_in, form, disconnect_urls = await async_try_form_login(
             crawler_configuration,
@@ -118,7 +118,7 @@ class TestAuth:
         assert form == {'login_field': 'username', 'password_field': 'password'}
         assert not disconnect_urls
 
-    @respx.mock
+    @respx2.mock
     @patch("wapitiCore.net.auth.async_playwright")
     async def test_form_login_success_headless(self, mock_async_playwright, crawler_configuration):
         """Test successful form-based login with headless mode."""
@@ -141,8 +141,8 @@ class TestAuth:
         mock_playwright.firefox.launch.return_value = mock_browser
         mock_async_playwright.return_value.__aenter__.return_value = mock_playwright
 
-        respx.post("http://wapiti.test/login").mock(
-            return_value=httpx.Response(200, text=LOGGED_IN_HTML, headers={"Set-Cookie": "sessionid=123"})
+        respx2.post("http://wapiti.test/login").mock(
+            return_value=httpx2.Response(200, text=LOGGED_IN_HTML, headers={"Set-Cookie": "sessionid=123"})
         )
 
         is_logged_in, form, disconnect_urls = await async_try_form_login(
@@ -156,7 +156,7 @@ class TestAuth:
         assert any("/logout" in url for url in disconnect_urls)
         assert any(c.name == "sessionid" for c in crawler_configuration.cookies)
 
-    @respx.mock
+    @respx2.mock
     async def test_login_with_raw_data(self, crawler_configuration):
         """Test login with raw data."""
         login_url = "http://wapiti.test/api/login"
@@ -166,14 +166,14 @@ class TestAuth:
             enctype="application/json"
         )
 
-        respx.post(login_url).mock(
-            return_value=httpx.Response(200, json={"status": "ok"}, headers={"Set-Cookie": "token=abc"})
+        respx2.post(login_url).mock(
+            return_value=httpx2.Response(200, json={"status": "ok"}, headers={"Set-Cookie": "token=abc"})
         )
 
         await login_with_raw_data(crawler_configuration, raw_creds)
 
         assert any(c.name == "token" for c in crawler_configuration.cookies)
-        sent_request = respx.calls.last.request
+        sent_request = respx2.calls.last.request
         assert sent_request.method == "POST"
         assert sent_request.content == b'{"user": "admin", "pass": "secret"}'
         assert sent_request.headers["content-type"] == "application/json"
@@ -263,15 +263,15 @@ async def run(crawler_configuration, form_credential, headless):
         else:
             pytest.fail("Cookie not found")
 
-    @respx.mock
+    @respx2.mock
     async def test_async_login_raw_credentials_urlencoded(self, crawler_configuration):
         target_url = "http://perdu.com/userinfo.php"
         raw_credential = RawCredential(
             "uname=besthacker&pass=letmein",
             target_url
         )
-        respx.post(target_url, data={"uname": "besthacker", "pass": "letmein"}).mock(
-            return_value=httpx.Response(
+        respx2.post(target_url, data={"uname": "besthacker", "pass": "letmein"}).mock(
+            return_value=httpx2.Response(
                 200,
                 text="<p>Success</p>",
                 headers={"Set-Cookie": "login=besthacker;"}
@@ -281,14 +281,14 @@ async def run(crawler_configuration, form_credential, headless):
         await login_with_raw_data(crawler_configuration, raw_credential)
         assert any(c.name == "login" and c.value == "besthacker" for c in crawler_configuration.cookies)
 
-    @respx.mock
+    @respx2.mock
     async def test_check_http_auth_success(self, crawler_configuration):
-        respx.get(crawler_configuration.base_request.url).mock(return_value=httpx.Response(200))
+        respx2.get(crawler_configuration.base_request.url).mock(return_value=httpx2.Response(200))
         assert await check_http_auth(crawler_configuration) is True
 
-    @respx.mock
+    @respx2.mock
     async def test_check_http_auth_failure(self, crawler_configuration):
-        respx.get(crawler_configuration.base_request.url).mock(return_value=httpx.Response(401))
+        respx2.get(crawler_configuration.base_request.url).mock(return_value=httpx2.Response(401))
         assert await check_http_auth(crawler_configuration) is False
 
 
@@ -304,15 +304,15 @@ def login_page_posting_to(action: str) -> str:
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_form_login_refuses_foreign_host():
     """A login form (injected or not) pointing to another host must not receive the credentials."""
     crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
     form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="password")
-    respx.get("http://wapiti.test/login").mock(
-        return_value=httpx.Response(200, text=login_page_posting_to("http://evil.test/steal"))
+    respx2.get("http://wapiti.test/login").mock(
+        return_value=httpx2.Response(200, text=login_page_posting_to("http://evil.test/steal"))
     )
-    steal_route = respx.post("http://evil.test/steal").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+    steal_route = respx2.post("http://evil.test/steal").mock(return_value=httpx2.Response(200, text=LOGGED_IN_HTML))
 
     result = await async_try_form_login(
         crawler_configuration, form_creds, scope=Scope(Request("http://wapiti.test/"), "folder")
@@ -323,18 +323,18 @@ async def test_form_login_refuses_foreign_host():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_form_login_refuses_base_tag_to_foreign_host():
     """<base href> is another way for the page to move a relative action to a foreign host."""
     crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
     form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="password")
-    respx.get("http://wapiti.test/login").mock(
-        return_value=httpx.Response(
+    respx2.get("http://wapiti.test/login").mock(
+        return_value=httpx2.Response(
             200,
             text='<html><head><base href="http://evil.test/x/"></head><body>' + login_page_posting_to("login")
         )
     )
-    steal_route = respx.post("http://evil.test/x/login").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+    steal_route = respx2.post("http://evil.test/x/login").mock(return_value=httpx2.Response(200, text=LOGGED_IN_HTML))
 
     result = await async_try_form_login(crawler_configuration, form_creds)
 
@@ -343,15 +343,15 @@ async def test_form_login_refuses_base_tag_to_foreign_host():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_form_login_external_page_posting_into_scope():
     """An external login page whose form submits to the scanned target is allowed through the scan scope."""
     crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
     form_creds = FormCredential(url="http://sso.test/login", username="admin", password="password")
-    respx.get("http://sso.test/login").mock(
-        return_value=httpx.Response(200, text=login_page_posting_to("http://wapiti.test/auth"))
+    respx2.get("http://sso.test/login").mock(
+        return_value=httpx2.Response(200, text=login_page_posting_to("http://wapiti.test/auth"))
     )
-    auth_route = respx.post("http://wapiti.test/auth").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+    auth_route = respx2.post("http://wapiti.test/auth").mock(return_value=httpx2.Response(200, text=LOGGED_IN_HTML))
 
     is_logged_in, form, _ = await async_try_form_login(
         crawler_configuration, form_creds, scope=Scope(Request("http://wapiti.test/"), "folder")
@@ -363,16 +363,16 @@ async def test_form_login_external_page_posting_into_scope():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_form_login_same_registrable_domain_is_allowed():
     """www.example.com posting to accounts.example.com is a common legitimate setup."""
     crawler_configuration = CrawlerConfiguration(Request("http://www.example.com/"))
     form_creds = FormCredential(url="http://www.example.com/login", username="admin", password="password")
-    respx.get("http://www.example.com/login").mock(
-        return_value=httpx.Response(200, text=login_page_posting_to("http://accounts.example.com/login"))
+    respx2.get("http://www.example.com/login").mock(
+        return_value=httpx2.Response(200, text=login_page_posting_to("http://accounts.example.com/login"))
     )
-    auth_route = respx.post("http://accounts.example.com/login").mock(
-        return_value=httpx.Response(200, text=LOGGED_IN_HTML)
+    auth_route = respx2.post("http://accounts.example.com/login").mock(
+        return_value=httpx2.Response(200, text=LOGGED_IN_HTML)
     )
 
     is_logged_in, _, _ = await async_try_form_login(crawler_configuration, form_creds)
@@ -382,21 +382,21 @@ async def test_form_login_same_registrable_domain_is_allowed():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_form_login_follows_redirect_to_identity_provider():
     """The login page may redirect to an IdP: the form is then checked against the final page, not --form-url."""
     crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
     form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="password")
-    respx.get("http://wapiti.test/login").mock(
-        return_value=httpx.Response(302, headers={"Location": "http://idp.test/realms/app/login"})
+    respx2.get("http://wapiti.test/login").mock(
+        return_value=httpx2.Response(302, headers={"Location": "http://idp.test/realms/app/login"})
     )
-    respx.get("http://idp.test/realms/app/login").mock(
-        return_value=httpx.Response(200, text=login_page_posting_to("/realms/app/authenticate"))
+    respx2.get("http://idp.test/realms/app/login").mock(
+        return_value=httpx2.Response(200, text=login_page_posting_to("/realms/app/authenticate"))
     )
-    idp_route = respx.post("http://idp.test/realms/app/authenticate").mock(
-        return_value=httpx.Response(200, text=LOGGED_IN_HTML)
+    idp_route = respx2.post("http://idp.test/realms/app/authenticate").mock(
+        return_value=httpx2.Response(200, text=LOGGED_IN_HTML)
     )
-    wrong_route = respx.post("http://wapiti.test/realms/app/authenticate").mock(return_value=httpx.Response(404))
+    wrong_route = respx2.post("http://wapiti.test/realms/app/authenticate").mock(return_value=httpx2.Response(404))
 
     with patch("wapitiCore.net.auth.log_orange") as mock_log_orange:
         is_logged_in, _, _ = await async_try_form_login(crawler_configuration, form_creds)
@@ -410,15 +410,15 @@ async def test_form_login_follows_redirect_to_identity_provider():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_form_login_refuses_other_port_on_same_ip():
     """Without a registrable domain, only the exact host:port of the login page (or the scope) is trusted."""
     crawler_configuration = CrawlerConfiguration(Request("http://127.0.0.1:9011/"))
     form_creds = FormCredential(url="http://127.0.0.1:9011/login", username="admin", password="password")
-    respx.get("http://127.0.0.1:9011/login").mock(
-        return_value=httpx.Response(200, text=login_page_posting_to("http://127.0.0.1:9015/steal"))
+    respx2.get("http://127.0.0.1:9011/login").mock(
+        return_value=httpx2.Response(200, text=login_page_posting_to("http://127.0.0.1:9015/steal"))
     )
-    steal_route = respx.post("http://127.0.0.1:9015/steal").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+    steal_route = respx2.post("http://127.0.0.1:9015/steal").mock(return_value=httpx2.Response(200, text=LOGGED_IN_HTML))
 
     result = await async_try_form_login(
         crawler_configuration, form_creds, scope=Scope(Request("http://127.0.0.1:9011/"), "folder")

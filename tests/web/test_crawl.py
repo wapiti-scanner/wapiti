@@ -3,8 +3,8 @@ from tempfile import TemporaryDirectory
 from shutil import rmtree
 from asyncio import Event
 
-import respx
-import httpx
+import respx2
+import httpx2
 import pytest
 
 from wapitiCore.net import Request
@@ -23,7 +23,7 @@ def page_numbers(requests) -> set:
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_resume_crawling():
     stop_event = Event()
 
@@ -31,27 +31,27 @@ async def test_resume_crawling():
         try:
             page = int(parse_qs(urlparse(str(http_request.url)).query)["page"][0])
         except (IndexError, KeyError, ValueError):
-            return httpx.Response(200, text="Invalid value")
+            return httpx2.Response(200, text="Invalid value")
 
         if page == 10:
             stop_event.set()
 
         if page > 20:
-            return httpx.Response(200, text="")
+            return httpx2.Response(200, text="")
 
         body = "<html><body>"
         body += f"<a href='http://perdu.com/?page={page + 1}'>{page + 1}</a>\n"
         body += f"<a href='http://perdu.com/?page={page + 2}'>{page + 2}</a>\n"
-        return httpx.Response(200, text=body)
+        return httpx2.Response(200, text=body)
 
-    respx.get(url__regex=r"http://perdu\.com/$").mock(
-        return_value=httpx.Response(200, text="<html><body><a href='http://perdu.com/?page=0'>0</a>")
+    respx2.get(url__regex=r"http://perdu\.com/$").mock(
+        return_value=httpx2.Response(200, text="<html><body><a href='http://perdu.com/?page=0'>0</a>")
     )
 
-    respx.get(url__regex=r"http://perdu\.com/\?page=\d+").mock(side_effect=process)
+    respx2.get(url__regex=r"http://perdu\.com/\?page=\d+").mock(side_effect=process)
 
     # Mock HTTP 404 behavior check
-    respx.get(url__regex=r"http://perdu\.com/z.*\.html$").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu\.com/z.*\.html$").mock(return_value=httpx2.Response(404))
 
     temp_obj = TemporaryDirectory()
     wapiti = Wapiti(Request("http://perdu.com/"), session_dir=temp_obj.name)

@@ -1,6 +1,6 @@
 from typing import List
 
-import httpx
+import httpx2
 import pytest
 
 from wapitiCore.attack.modules.passive.mod_csp import (
@@ -161,7 +161,7 @@ def create_mock_objects(
         headers=request_headers,
     )
 
-    response_obj = httpx.Response(
+    response_obj = httpx2.Response(
         status_code=response_status,
         headers=response_headers,
         content=response_content.encode("utf-8"),

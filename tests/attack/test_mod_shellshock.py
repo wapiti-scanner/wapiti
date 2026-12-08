@@ -2,9 +2,8 @@ import re
 from binascii import unhexlify
 from unittest.mock import AsyncMock
 
-import httpx
 import httpx2
-import respx
+import respx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -18,16 +17,16 @@ def shellshock_callback(request: httpx2.Request):
         search = re.search(r"(\\x[0-9a-f]{2})+", request.headers["user-agent"])
         if search:
             hexstring = unhexlify(search.group().replace("\\x", ""))
-            return httpx.Response(200, text=hexstring.decode())
-    return httpx.Response(200, text="yolo")
+            return httpx2.Response(200, text=hexstring.decode())
+    return httpx2.Response(200, text="yolo")
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200))
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200))
 
-    respx.get(url__regex=r"http://perdu.com/.*").mock(side_effect=shellshock_callback)
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(side_effect=shellshock_callback)
 
     persister = AsyncMock()
     all_requests = []

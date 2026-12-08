@@ -108,7 +108,7 @@ class TestModuleCookieFlags(unittest.TestCase):
 
     def test_get_cookies_from_response_multiple_cookies(self):
         """Tests the parsing of multiple cookies in different headers."""
-        # Now using a list of tuples as expected by httpx
+        # Now using a list of tuples as expected by httpx2
         headers = [
             ("Set-Cookie", "id_user=123; HttpOnly"),
             ("Set-Cookie", "theme=dark; Secure"),

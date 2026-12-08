@@ -4,9 +4,8 @@ from pathlib import Path
 from time import monotonic
 from unittest import mock
 
-import respx
+import respx2
 from httpcore2 import URL
-import httpx
 import httpx2
 import pytest
 
@@ -238,7 +237,7 @@ async def test_browser_login_errors(tmp_path, login_result, exit_code):
 
 
 # Test swagger option with a valid url
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 @mock.patch("wapitiCore.main.wapiti.Wapiti.browse", name="mock_browse")
 @mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.attack", name="mock_attack")
@@ -247,8 +246,8 @@ async def test_swagger_valid_url(mock_attack, mock_browse):
 
     swagger_path = Path(__file__).parent.parent / "parsers" / "data" / "swagger.json"
     with swagger_path.open(encoding="utf-8") as file_obj:
-        respx.get(swagger_url).mock(
-            return_value=httpx.Response(
+        respx2.get(swagger_url).mock(
+            return_value=httpx2.Response(
                 200,
                 text=file_obj.read()
             )
@@ -267,12 +266,12 @@ async def test_swagger_valid_url(mock_attack, mock_browse):
         mock_attack.assert_called_once()
 
 # Test swagger option with an invalid url or when option break
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_swagger_invalid_url():
     swagger_url = "http://testphp.vulnweb.com/swagger.json"
-    respx.get(swagger_url).mock(
-        return_value=httpx.Response(
+    respx2.get(swagger_url).mock(
+        return_value=httpx2.Response(
             404,
             text="Not found"
         )

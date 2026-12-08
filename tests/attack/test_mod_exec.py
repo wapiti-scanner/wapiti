@@ -6,8 +6,7 @@ from asyncio import sleep as Sleep
 from unittest.mock import AsyncMock
 
 import pytest
-import respx
-import httpx
+import respx2
 import httpx2
 
 from wapitiCore.attack.attack import Parameter, ParameterSituation
@@ -29,11 +28,11 @@ def run_around_tests():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(httpx.Response(200, text="Hello there"))
-    respx.post(url__regex=r"http://perdu\.com/.*").mock(httpx.Response(200, text="Hello there"))
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(httpx2.Response(200, text="Hello there"))
+    respx2.post(url__regex=r"http://perdu\.com/.*").mock(httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []
@@ -67,24 +66,24 @@ async def test_whole_stuff():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detection():
-    respx.get(url__regex=r"http://perdu\.com/\?vuln=.*env.*").mock(
-        return_value=httpx.Response(200, text="PATH=/bin:/usr/bin\nPWD=/\nHOME=/home/user\nNAME=user\nLOGNAME=user")
+    respx2.get(url__regex=r"http://perdu\.com/\?vuln=.*env.*").mock(
+        return_value=httpx2.Response(200, text="PATH=/bin:/usr/bin\nPWD=/\nHOME=/home/user\nNAME=user\nLOGNAME=user")
     )
-    respx.get(url__regex=r"http://perdu\.com/\?test=.*&vuln=.*").mock(
-        return_value=httpx.Response(200, text="Hello there")
-    )
-
-    respx.get(url__regex=r"http://perdu\.com/\?vuln=.*").mock(
-        return_value=httpx.Response(200, text="Hello there")
+    respx2.get(url__regex=r"http://perdu\.com/\?test=.*&vuln=.*").mock(
+        return_value=httpx2.Response(200, text="Hello there")
     )
 
-    respx.post(url__regex=r"http://perdu\.com/\?env=foo").mock(
-        return_value=httpx.Response(200, text="PATH=/bin:/usr/bin\nPWD=/\nHOME=/home/user\nNAME=user\nLOGNAME=user")
+    respx2.get(url__regex=r"http://perdu\.com/\?vuln=.*").mock(
+        return_value=httpx2.Response(200, text="Hello there")
     )
 
-    respx.post(url__regex=r"http://perdu\.com/.*").mock(httpx.Response(200, text="Hello there"))
+    respx2.post(url__regex=r"http://perdu\.com/\?env=foo").mock(
+        return_value=httpx2.Response(200, text="PATH=/bin:/usr/bin\nPWD=/\nHOME=/home/user\nNAME=user\nLOGNAME=user")
+    )
+
+    respx2.post(url__regex=r"http://perdu\.com/.*").mock(httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []
@@ -116,15 +115,15 @@ async def test_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_blind_detection():
 
     def timeout_callback(http_request):
         if "sleep" in str(http_request.url):
             raise httpx2.ReadTimeout("Read timed out", request=http_request)
-        return httpx.Response(200, text="Hello there")
+        return httpx2.Response(200, text="Hello there")
 
-    respx.get(url__regex=r"http://perdu.com/\?vuln=.*").mock(side_effect=timeout_callback)
+    respx2.get(url__regex=r"http://perdu.com/\?vuln=.*").mock(side_effect=timeout_callback)
 
     persister = AsyncMock()
 
@@ -154,35 +153,35 @@ async def test_blind_detection():
         # We should have all payloads till "sleep" ones
         # then 3 requests for the sleep payload (first then two retries to check random lags)
         # then 1 request to check state of original request
-        assert respx.calls.call_count == payloads_until_sleep + 3 + 1
+        assert respx2.calls.call_count == payloads_until_sleep + 3 + 1
 
 
 async def delayed_response():
     await Sleep(6)
-    return httpx.Response(200, text="PATH=/bin:/usr/bin\nPWD=/\nHOME=/home/user\nNAME=user\nLOGNAME=user")
+    return httpx2.Response(200, text="PATH=/bin:/usr/bin\nPWD=/\nHOME=/home/user\nNAME=user\nLOGNAME=user")
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_false_positive_content_type_based():
     # In this test, the response is a javascript file that contains "uid=" which can provoke
     # a false positive avoid with content-type check
 
-    respx.get("http://perdu.com/").mock(
+    respx2.get("http://perdu.com/").mock(
         return_value=
-        httpx.Response(200, text="Hello there")
+        httpx2.Response(200, text="Hello there")
     )
 
-    respx.get(url__regex=r"http://perdu\.com/test.js\?test=.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu\.com/test.js\?test=.*").mock(
+        return_value=httpx2.Response(
             200,
             content="/*! jQuery v3.7.1 | (c) OpenJS Foundation and other contributors | jquery.org/license */ "
                     "return g(a)},guid:1,support:le, uid=1}),\"function\"==typeof Symbol&&"
                     "(ce.fn[Symbol.iterator]=oe[Symbol.iterator])",
             headers={"content-type": "text/javascript"})
     )
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(
-        return_value=httpx.Response(404, text="Not Found")
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(
+        return_value=httpx2.Response(404, text="Not Found")
     )
 
     persister = AsyncMock()
@@ -212,17 +211,17 @@ async def test_no_false_positive_content_type_based():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detection_alpine_busybox_id():
     # Alpine/busybox: `id` outputs uid=...gid=... without groups= field
-    respx.get(url__regex=r"http://perdu\.com/\?vuln=id").mock(
-        return_value=httpx.Response(200, text="uid=33(www-data) gid=33(www-data)")
+    respx2.get(url__regex=r"http://perdu\.com/\?vuln=id").mock(
+        return_value=httpx2.Response(200, text="uid=33(www-data) gid=33(www-data)")
     )
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(
-        return_value=httpx.Response(200, text="Hello there")
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(
+        return_value=httpx2.Response(200, text="Hello there")
     )
-    respx.post(url__regex=r"http://perdu\.com/.*").mock(
-        return_value=httpx.Response(200, text="Hello there")
+    respx2.post(url__regex=r"http://perdu\.com/.*").mock(
+        return_value=httpx2.Response(200, text="Hello there")
     )
 
     persister = AsyncMock()
@@ -244,26 +243,26 @@ async def test_detection_alpine_busybox_id():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_false_positive_file_extension_based():
     # In this test, the response is a javascript file that contains "uid=" which can provoke
     # a false positive avoid with file extension check
 
-    respx.get("http://perdu.com/").mock(
+    respx2.get("http://perdu.com/").mock(
         return_value=
-        httpx.Response(200, text="Hello there")
+        httpx2.Response(200, text="Hello there")
     )
 
-    respx.get(url__regex=r"http://perdu\.com/test.js\?test=.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu\.com/test.js\?test=.*").mock(
+        return_value=httpx2.Response(
             200,
             content="/*! jQuery v3.7.1 | (c) OpenJS Foundation and other contributors | jquery.org/license */ "
                     "return g(a)},guid:1,support:le, uid=1}),\"function\"==typeof Symbol&&"
                     "(ce.fn[Symbol.iterator]=oe[Symbol.iterator])")
     )
 
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(
-        return_value=httpx.Response(404, text="Not Found")
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(
+        return_value=httpx2.Response(404, text="Not Found")
     )
 
     persister = AsyncMock()

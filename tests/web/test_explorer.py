@@ -8,8 +8,8 @@ from tempfile import NamedTemporaryFile
 from asyncio import Event
 
 import pytest
-import respx
-import httpx
+import respx2
+import httpx2
 
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -104,16 +104,16 @@ async def test_explorer_for_non_existing_files():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_cookies():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(200, text="Hello there!", headers={"Set-Cookie": "foo=bar; Path=/"})
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(200, text="Hello there!", headers={"Set-Cookie": "foo=bar; Path=/"})
     )
 
     def print_headers_callback(request):
-        return httpx.Response(200, json=dict(request.headers))
+        return httpx2.Response(200, json=dict(request.headers))
 
-    respx.get("http://perdu.com/cookies").mock(side_effect=print_headers_callback)
+    respx2.get("http://perdu.com/cookies").mock(side_effect=print_headers_callback)
 
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -124,16 +124,16 @@ async def test_cookies():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_drop_cookies():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(200, text="Hello there!", headers={"Set-Cookie": "foo=bar; Path=/"})
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(200, text="Hello there!", headers={"Set-Cookie": "foo=bar; Path=/"})
     )
 
     def print_headers_callback(request):
-        return httpx.Response(200, json=dict(request.headers))
+        return httpx2.Response(200, json=dict(request.headers))
 
-    respx.get("http://perdu.com/cookies").mock(side_effect=print_headers_callback)
+    respx2.get("http://perdu.com/cookies").mock(side_effect=print_headers_callback)
 
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), drop_cookies=True)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -186,14 +186,14 @@ def test_load_unreadable_state_is_ignored(tmp_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_explorer_extract_links():
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), drop_cookies=True)
     scope = Scope(Request("http://perdu.com/"), "folder")
     explorer = Explorer(crawler_configuration, scope, Event())
 
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="""<html><body>
             <a href="http://perdu.com/index.html"></a>
@@ -221,7 +221,7 @@ async def test_explorer_extract_links():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_explorer_extract_links_caps_repeated_parameters():
     # Regression test for issue #252: a link that keeps appending the same parameter
     # must not produce an ever-growing URL. The crawler caps repeated parameter names.
@@ -232,8 +232,8 @@ async def test_explorer_extract_links_caps_repeated_parameters():
     explorer = Explorer(crawler_configuration, scope, Event())
 
     repeated = "".join(f"&selectedPageVersions={i}" for i in range(58, 0, -1))
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text=f'<html><body><a href="/script?pageId=1{repeated}">link</a></body></html>',
         )
@@ -267,15 +267,15 @@ def test_filter_query_string():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_explorer_extract_links_keeps_the_query_string_as_given():
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), drop_cookies=True)
     scope = Scope(Request("http://perdu.com/"), "folder")
     explorer = Explorer(crawler_configuration, scope, Event())
     explorer.forbidden_parameters = {"sid"}
 
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text=(
                 '<html><body><a href="/script?q=a+b&amp;r=a%20b&amp;sid=42&amp;x=%E9&amp;y=%ZZ">link</a>'
@@ -299,14 +299,14 @@ async def test_explorer_extract_links_keeps_the_query_string_as_given():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_explorer_extract_links_from_js():
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), drop_cookies=True)
     scope = Scope(Request("http://perdu.com/"), "folder")
     explorer = Explorer(crawler_configuration, scope, Event())
 
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="""Hello there!
         <a href="http://perdu.com/index.html"></a>
@@ -315,8 +315,8 @@ async def test_explorer_extract_links_from_js():
         )
     )
 
-    respx.get("http://perdu.com/main-es5.1211ab72babef8.js").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/main-es5.1211ab72babef8.js").mock(
+        return_value=httpx2.Response(
             200,
             text="""
             AytR: function (e, t, n) {

@@ -1,10 +1,9 @@
 import asyncio
 from collections import deque
 
-import httpx
 import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net import Request
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -112,7 +111,7 @@ async def _explore(batches, excluded_urls=None):
     posts = []
     yielded = []
 
-    def handler(request: httpx2.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.method == "POST":
             posts.append(
                 {
@@ -121,9 +120,9 @@ async def _explore(batches, excluded_urls=None):
                     "content_type": request.headers.get("content-type"),
                 }
             )
-        return httpx.Response(200, content=b"ok", headers={"Content-Type": "text/plain"})
+        return httpx2.Response(200, content=b"ok", headers={"Content-Type": "text/plain"})
 
-    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+    with respx2.mock(assert_all_mocked=True, assert_all_called=False) as router:
         router.route(url__startswith=BASE + "/").mock(side_effect=handler)
         explorer = Explorer(
             CrawlerConfiguration(Request(BASE + "/")),

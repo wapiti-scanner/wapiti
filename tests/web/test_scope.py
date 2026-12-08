@@ -1,8 +1,7 @@
 import pytest
 
-import httpx
 import httpx2
-import respx
+import respx2
 
 from wapitiCore.net.crawler import Response
 from wapitiCore.parsers.html_parser import Html
@@ -10,10 +9,10 @@ from wapitiCore.net import Request
 from wapitiCore.net.scope import Scope, wildcard_translate
 
 
-@respx.mock
+@respx2.mock
 def test_domain_scope():
     url = "http://perdu.com/"
-    respx.get(url).mock(return_value=httpx.Response(200, text="Hello world!"))
+    respx2.get(url).mock(return_value=httpx2.Response(200, text="Hello world!"))
 
     resp = httpx2.get(url)
     page = Html(Response(resp).content, url)
@@ -158,11 +157,11 @@ PUNYCODE_URL = "https://www.xn--acadmie-franaise-npb1a.fr/"
 
 
 def test_internationalized_hostname_has_one_form():
-    # httpx gives the URL of a response with A-labels while the pages and the user write the name with accents
+    # httpx2 gives the URL of a response with A-labels while the pages and the user write the name with accents
     request = Request(IDNA_URL + "contact?a=b")
     assert request.hostname == "www.xn--acadmie-franaise-npb1a.fr"
     assert request.url == PUNYCODE_URL + "contact?a=b"
-    assert str(httpx.URL(IDNA_URL)) == PUNYCODE_URL
+    assert str(httpx2.URL(IDNA_URL)) == PUNYCODE_URL
 
     # Both writings are the same request: the second one is not crawled again
     assert request == Request(PUNYCODE_URL + "contact?a=b")

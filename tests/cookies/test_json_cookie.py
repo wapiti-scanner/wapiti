@@ -1,8 +1,8 @@
 from tempfile import NamedTemporaryFile
 import json
 
-import respx
-import httpx
+import respx2
+import httpx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -12,7 +12,7 @@ from wapitiCore.net import Request
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_cookie_dump():
     with NamedTemporaryFile() as json_fd:
         json_cookie = JsonCookie()
@@ -20,8 +20,8 @@ async def test_cookie_dump():
         json_cookie.delete("www.destroydestroyboys.com")
 
         url = "https://www.destroydestroyboys.com/welcome/"
-        respx.get(url).mock(
-            return_value=httpx.Response(
+        respx2.get(url).mock(
+            return_value=httpx2.Response(
                 200,
                 headers=[
                     ("set-cookie", "foo=bar; Path=/"),

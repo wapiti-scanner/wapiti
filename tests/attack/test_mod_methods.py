@@ -1,8 +1,7 @@
 from unittest.mock import AsyncMock
 
-import httpx
 import httpx2
-import respx
+import respx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -12,7 +11,7 @@ from wapitiCore.attack.mod_methods import ModuleMethods
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_trivial():
     # Test the easiest cases
     mocking_links = [
@@ -21,46 +20,46 @@ async def test_trivial():
     ]
 
     # First case: We reply to OPTIONS with a short list of allowed methods
-    respx.options(mocking_links[0]).mock(
-        return_value=httpx.Response(200, text="Default page", headers={"Allow": "GET,POST,HEAD"})
+    respx2.options(mocking_links[0]).mock(
+        return_value=httpx2.Response(200, text="Default page", headers={"Allow": "GET,POST,HEAD"})
     )
 
     # Here they are
-    respx.get(mocking_links[0]).mock(
-        return_value=httpx.Response(200, text="Body from GET option")
+    respx2.get(mocking_links[0]).mock(
+        return_value=httpx2.Response(200, text="Body from GET option")
     )
-    respx.post(mocking_links[0]).mock(
-        return_value=httpx.Response(200, text="Body from GET option")
+    respx2.post(mocking_links[0]).mock(
+        return_value=httpx2.Response(200, text="Body from GET option")
     )
-    respx.head(mocking_links[0]).mock(
-        return_value=httpx.Response(200, text="")
+    respx2.head(mocking_links[0]).mock(
+        return_value=httpx2.Response(200, text="")
     )
 
     # Second case: more HTTP methods possible
-    respx.options(mocking_links[1]).mock(
+    respx2.options(mocking_links[1]).mock(
         # Method OPTIONS that discover the other methods
-        return_value=httpx.Response(200, text="Private section", headers={"Allow": "GET,POST,HEAD,PUT,DELETE"})
+        return_value=httpx2.Response(200, text="Private section", headers={"Allow": "GET,POST,HEAD,PUT,DELETE"})
     )
 
     # Not interesting
-    respx.head(mocking_links[1]).mock(
-        return_value=httpx.Response(200, text="")
+    respx2.head(mocking_links[1]).mock(
+        return_value=httpx2.Response(200, text="")
     )
     # Used as reference for comparison
-    respx.get(mocking_links[1]).mock(
-        return_value=httpx.Response(200, text="Body from GET option")
+    respx2.get(mocking_links[1]).mock(
+        return_value=httpx2.Response(200, text="Body from GET option")
     )
     # Same as reference
-    respx.post(mocking_links[1]).mock(
-        return_value=httpx.Response(200, text="Body from GET option")
+    respx2.post(mocking_links[1]).mock(
+        return_value=httpx2.Response(200, text="Body from GET option")
     )
     # Should be detected
-    respx.put(mocking_links[1]).mock(
-        return_value=httpx.Response(500, text="Body from PUT method")
+    respx2.put(mocking_links[1]).mock(
+        return_value=httpx2.Response(500, text="Body from PUT method")
     )
     # Same as reference
-    respx.delete(mocking_links[1]).mock(
-        return_value=httpx.Response(200, text="Body from GET option")
+    respx2.delete(mocking_links[1]).mock(
+        return_value=httpx2.Response(200, text="Body from GET option")
     )
 
     persister = AsyncMock()
@@ -98,11 +97,11 @@ async def test_trivial():
         assert mocking_links[1] == persister.add_payload.call_args_list[1][1]["request"].url
 
         # OPTIONS,GET,POST,HEAD then OPTIONS,GET,POST,HEAD,PUT,DELETE
-        assert len(respx.calls) == 10
+        assert len(respx2.calls) == 10
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_advanced():
     # Test more advanced and complex cases
     # Below, link to test the module in the following cases:
@@ -111,38 +110,38 @@ async def test_advanced():
     # - Different server code but same body
     mocking_link = "http://perdu.com/dummy/"
 
-    respx.options(mocking_link).mock(
+    respx2.options(mocking_link).mock(
         # Method OPTIONS that discover the other methods
-        return_value=httpx.Response(
+        return_value=httpx2.Response(
             200,
             text="Body from OPTIONS method",
             headers={"Allow": "GET,POST,HEAD,PUT,DELETE,PATCH"}
         )
     )
-    respx.head(mocking_link).mock(
+    respx2.head(mocking_link).mock(
         # Method GET that serve as a reference
-        return_value=httpx.Response(200, text="")
+        return_value=httpx2.Response(200, text="")
     )
-    respx.get(mocking_link).mock(
+    respx2.get(mocking_link).mock(
         # Method GET that serve as a reference
-        return_value=httpx.Response(200, text="Body from GET method")
+        return_value=httpx2.Response(200, text="Body from GET method")
     )
-    respx.post(mocking_link).mock(
+    respx2.post(mocking_link).mock(
         # Method GET that serve as a reference
-        return_value=httpx.Response(200, text="Body from GET method")
+        return_value=httpx2.Response(200, text="Body from GET method")
     )
-    respx.delete(mocking_link).mock(
+    respx2.delete(mocking_link).mock(
         # Method returning the method not allowed server code so it won't be listed
-        return_value=httpx.Response(405, text="Not supposed to reach that")
+        return_value=httpx2.Response(405, text="Not supposed to reach that")
     )
-    respx.put(mocking_link).mock(
+    respx2.put(mocking_link).mock(
         # Method with the same server return code but a different body
-        return_value=httpx.Response(
+        return_value=httpx2.Response(
             200, text="Same return code but different body")
     )
-    respx.patch(mocking_link).mock(
+    respx2.patch(mocking_link).mock(
         # Method with a different server return code but the same body
-        return_value=httpx.Response(500, text="Body from GET method")
+        return_value=httpx2.Response(500, text="Body from GET method")
     )
 
     persister = AsyncMock()
@@ -168,35 +167,36 @@ async def test_advanced():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_nothing_interesting():
     # When OPTIONS brings nothing and every method is either not allowed (403/405)
     # or behaves like GET, no report should be emitted at all.
     mocking_link = "http://perdu.com/boring/"
 
     # OPTIONS returns no Allow header -> falls back to heuristics
-    respx.options(mocking_link).mock(
-        return_value=httpx.Response(405, text="Method Not Allowed")
+    respx2.options(mocking_link).mock(
+        return_value=httpx2.Response(405, text="Method Not Allowed")
     )
     # Reference
-    respx.get(mocking_link).mock(
-        return_value=httpx.Response(200, text="Welcome")
+    respx2.get(mocking_link).mock(
+        return_value=httpx2.Response(200, text="Welcome")
     )
     # Same as GET -> not interesting
-    respx.post(mocking_link).mock(
-        return_value=httpx.Response(200, text="Welcome")
+    respx2.post(mocking_link).mock(
+        return_value=httpx2.Response(200, text="Welcome")
     )
     # HEAD with empty body -> not interesting
-    respx.head(mocking_link).mock(
-        return_value=httpx.Response(200, text="")
+    respx2.head(mocking_link).mock(
+        return_value=httpx2.Response(200, text="")
     )
     # Uncommon methods all refused
     for method in ("PUT", "DELETE", "PATCH", "TRACE"):
-        respx.request(method, mocking_link).mock(
-            return_value=httpx.Response(405, text="Method Not Allowed")
+        respx2.request(method, mocking_link).mock(
+            return_value=httpx2.Response(405, text="Method Not Allowed")
         )
-    respx.request("CONNECT", mocking_link).mock(
-        return_value=httpx.Response(400, text="Invalid request")
+    # respx2 sees any CONNECT as a proxy tunnel and gives it the path "/", whatever path is sent
+    respx2.request("CONNECT", "http://perdu.com/").mock(
+        return_value=httpx2.Response(400, text="Invalid request")
     )
 
     persister = AsyncMock()
@@ -219,33 +219,34 @@ async def test_nothing_interesting():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_blind_with_trace():
     mocking_link = "http://perdu.com/dummy/"
 
     # Content bellow are the same as GET so should be ignored
     for method in ("GET", "POST", "PUT", "OPTIONS", "HEAD", "DELETE"):
-        respx.request(method, mocking_link).mock(
-            return_value=httpx.Response(
+        respx2.request(method, mocking_link).mock(
+            return_value=httpx2.Response(
                 200,
                 text="Welcome",
             )
         )
 
     # Trace is activated and return the request
-    respx.request("TRACE", mocking_link).mock(
+    respx2.request("TRACE", mocking_link).mock(
         # Method with a different server return code but the same body
-        return_value=httpx.Response(200, text="TRACE /")
+        return_value=httpx2.Response(200, text="TRACE /")
     )
 
     # Patch gives something unusual
-    respx.patch(mocking_link).mock(
-        return_value=httpx.Response(200, text="This is something secret"),
+    respx2.patch(mocking_link).mock(
+        return_value=httpx2.Response(200, text="This is something secret"),
     )
 
-    # Common behavior for CONNECT should be ignored
-    respx.request("CONNECT", mocking_link).mock(
-        return_value=httpx.Response(400, text="Invalid request"),
+    # Common behavior for CONNECT should be ignored.
+    # respx2 sees any CONNECT as a proxy tunnel and gives it the path "/", whatever path is sent
+    respx2.request("CONNECT", "http://perdu.com/").mock(
+        return_value=httpx2.Response(400, text="Invalid request"),
     )
 
     persister = AsyncMock()
@@ -270,4 +271,4 @@ async def test_blind_with_trace():
                ) == persister.add_payload.call_args_list[1][1]["info"]
 
         # All HTTP verbs should have been used
-        assert len({call.request.method for call in respx.calls}) == 9
+        assert len({call.request.method for call in respx2.calls}) == 9

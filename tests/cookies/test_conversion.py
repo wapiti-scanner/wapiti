@@ -1,6 +1,6 @@
 from operator import attrgetter
 
-import httpx
+import httpx2
 import pytest
 
 from wapitiCore.net.cookies import headless_cookies_to_cookiejar, mitm_jar_to_cookiejar
@@ -90,14 +90,14 @@ def test_headless_cookies_are_sent(url, host, _):
     jar = headless_cookies_to_cookiejar([
         {"name": "session", "value": "1", "domain": host, "path": "/", "secure": False, "httpOnly": True}
     ])
-    assert httpx.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1"
+    assert httpx2.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1"
 
 
 @pytest.mark.parametrize("url, host, port", SENT_TO_HOSTS)
 def test_mitm_cookies_are_sent(url, host, port):
     """Cookies set during an intercepted crawl are still sent during the attack phase."""
     jar = mitm_jar_to_cookiejar({(host, port, "/"): {"session": "1"}})
-    assert httpx.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1"
+    assert httpx2.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1"
 
 
 @pytest.mark.parametrize(
@@ -111,4 +111,4 @@ def test_mitm_cookies_are_sent(url, host, port):
 )
 def test_mitm_cookies_port(port, url, sent):
     jar = mitm_jar_to_cookiejar({("www.example.test", port, "/"): {"session": "1"}})
-    assert (httpx.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1") is sent
+    assert (httpx2.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1") is sent
