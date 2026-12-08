@@ -20,7 +20,7 @@ import time
 import xml.dom.minidom as minidom
 import xml.etree.ElementTree as ElementTree
 
-import httpx
+import httpx2
 import pytest
 
 from wapitiCore.net import Request
@@ -45,7 +45,7 @@ def _generate(path, body=ORDINARY_BODY, desc="description", sol="solution", auth
         crawled_pages or [], len(crawled_pages or []), level,
     )
     generator.add_vulnerability_type("SQL Injection", desc, sol, {"title": "url"}, None)
-    raw = httpx.Response(
+    raw = httpx2.Response(
         200, headers={"content-type": "text/html; charset=utf-8"}, content=body.encode()
     )
     generator.add_vulnerability(

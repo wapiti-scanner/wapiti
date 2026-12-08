@@ -3,11 +3,11 @@ import os
 import random
 from unittest import mock
 from unittest.mock import patch, AsyncMock
-from httpx import Response as HttpxResponse
+import httpx2
 
 import dns.resolver
 import pytest
-import respx
+import respx2
 from dns.asyncresolver import Resolver
 
 from tests import get_mock_open
@@ -22,7 +22,7 @@ from wapitiCore.net import Request
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_read_headers():
     files = {
         "headers.txt": "Header1\nHeader2\n",
@@ -92,7 +92,7 @@ async def test_get_batch_malicious_headers():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_verify_dns():
     class MockAnswer:
         def __init__(self, response: bool) -> None:
@@ -123,7 +123,7 @@ async def test_verify_dns():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_verify_headers_vuln_found():
 
     async def mock_verify_dns(_header_uuid: str):
@@ -151,7 +151,7 @@ async def test_verify_headers_vuln_found():
             malicious_headers = {"Header": "payload"}
             headers_uuid_record = {"Header": "unique_id"}
 
-            page = Response(HttpxResponse(200, request=modified_request))
+            page = Response(httpx2.Response(200, request=modified_request))
 
             await module._verify_headers_vulnerability(modified_request, malicious_headers, headers_uuid_record, page)
             mock_http_repr.assert_called_once_with(modified_request)
@@ -169,7 +169,7 @@ async def test_verify_headers_vuln_found():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_verify_headers_vuln_not_found():
 
     async def mock_verify_dns(_header_uuid: str):
@@ -198,7 +198,7 @@ async def test_verify_headers_vuln_not_found():
             malicious_headers = {"Header": "payload"}
             headers_uuid_record = {"Header": "unique_id"}
 
-            page = Response(HttpxResponse(200, request=modified_request))
+            page = Response(httpx2.Response(200, request=modified_request))
 
             await module._verify_headers_vulnerability(modified_request, malicious_headers, headers_uuid_record, page)
             mock_http_repr.assert_not_called()
@@ -206,7 +206,7 @@ async def test_verify_headers_vuln_not_found():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_must_attack():
     persister = AsyncMock()
     home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
@@ -232,7 +232,7 @@ async def test_must_attack():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack():
     files = {
         "headers.txt": '\n'.join([str(nbr) for nbr in random.sample(range(0, 100), 100)]),
@@ -305,7 +305,7 @@ def test_init():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_apache_struts():
     persister = AsyncMock()
     home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
@@ -336,7 +336,7 @@ async def test_attack_apache_struts():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_apache_druid():
     persister = AsyncMock()
     home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
@@ -367,7 +367,7 @@ async def test_attack_apache_druid():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_unifi():
     persister = AsyncMock()
     home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"

@@ -3,7 +3,7 @@ from typing import List, Tuple, Union
 from unittest.mock import MagicMock
 
 import pytest
-import httpx
+import httpx2
 
 from wapitiCore.attack.modules.passive.mod_https_redirect import ModuleHttpsRedirect
 from wapitiCore.net import Request
@@ -24,7 +24,7 @@ def create_response(
     url: str = "http://example.com/",
 ):
     """
-    Helper to create a Response object from an httpx.Response object.
+    Helper to create a Response object from an httpx2.Response object.
     """
     if headers is None:
         headers = {}
@@ -38,7 +38,7 @@ def create_response(
 
     return Response(
         url=url,
-        response=httpx.Response(
+        response=httpx2.Response(
             status_code=status_code, headers=httpx_headers, content=b""
         ),
     )
@@ -82,11 +82,11 @@ def create_mock_objects(
 
     if redirection_url:
         response_headers["Location"] = redirection_url
-        response_obj = httpx.Response(
+        response_obj = httpx2.Response(
             status_code=response_status, headers=response_headers, content=b""
         )
     else:
-        response_obj = httpx.Response(
+        response_obj = httpx2.Response(
             status_code=response_status, headers=response_headers, content=b""
         )
 

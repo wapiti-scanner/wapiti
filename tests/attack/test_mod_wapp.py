@@ -5,10 +5,10 @@ import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, patch, mock_open, ANY
 
-import httpx
-from httpx import RequestError
+import httpx2
+from httpx2 import RequestError
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.mod_wapp import ModuleWapp
 from wapitiCore.language.vulnerability import INFO_LEVEL, HIGH_LEVEL, MEDIUM_LEVEL
@@ -20,13 +20,13 @@ from wapitiCore.net import Request
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_false_positive():
     # Test for false positive
-    respx.route(host="raw.githubusercontent.com").pass_through()
+    respx2.route(host="raw.githubusercontent.com").pass_through()
 
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -54,11 +54,11 @@ async def test_false_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_url_detection():
     # Test if application is detected using its url regex
-    respx.get("http://perdu.com/owa/auth/logon.aspx").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/owa/auth/logon.aspx").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -115,11 +115,11 @@ async def test_url_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_html_detection():
     # Test if application is detected using its html regex
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>FishEye 2.8.4</title> \
             </head><body><h1>Perdu sur l'Internet ?</h1> \
@@ -153,11 +153,11 @@ async def test_html_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_dom_detection():
     # Test if application is detected using its dom regex
-    respx.get("http://perdu.com").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title> \
             <link href=\"/wp-content/plugins/astra-widgets/test.css?ver=1.5.4\" rel=\"stylesheet\" >\
@@ -211,11 +211,11 @@ async def test_dom_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_script_detection():
     # Test if application is detected using its script regex
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -249,11 +249,11 @@ async def test_script_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_cookies_detection():
     # Test if application is detected using its cookies regex
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -287,11 +287,11 @@ async def test_cookies_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_cookies_whatever_value_detection():
     # Test if application is detected using its cookies with empty values
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -328,11 +328,11 @@ async def test_cookies_whatever_value_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_headers_detection():
     # Test if application is detected using its headers regex
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
                     <h2>Pas de panique, on va vous aider</h2> \
@@ -366,11 +366,11 @@ async def test_headers_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_meta_detection():
     # Test if application is detected using its meta regex
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title> \
             <meta name=\"generator\" content=\"Planet/1.6.2\">    \
@@ -405,7 +405,7 @@ async def test_meta_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_multi_detection():
     # Directory where GitHub responses are stored
     fixture_folder = Path(__file__).parent.parent / "data" / "wapp"
@@ -415,8 +415,8 @@ async def test_multi_detection():
     wordpress_json_xz_url = nvd_cve_xz_base + "wordpress.json.xz"
     apache_json_xz_url = nvd_cve_xz_base + "apache.json.xz"
 
-    respx.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(
-        return_value=httpx.Response(
+    respx2.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(
+        return_value=httpx2.Response(
             status_code=200,
             json={
                 "assets": [
@@ -433,15 +433,15 @@ async def test_multi_detection():
         )
     )
 
-    respx.get(wordpress_json_xz_url).mock(
-        return_value=httpx.Response(
+    respx2.get(wordpress_json_xz_url).mock(
+        return_value=httpx2.Response(
             status_code=200,
             content=lzma.compress((fixture_folder / "wordpress_cve.json").open("rb").read())
         )
     )
 
-    respx.get(apache_json_xz_url).mock(
-        return_value=httpx.Response(
+    respx2.get(apache_json_xz_url).mock(
+        return_value=httpx2.Response(
             status_code=200,
             content=lzma.compress((fixture_folder / "apache_cve.json").open("rb").read())
         )
@@ -449,10 +449,10 @@ async def test_multi_detection():
 
     # Now let's mock wapiti-scanner/wappalyzerfork. Wappalyzer files are split over the 1st character of software names.
     for letter, filename in [("a", "apache.json"), ("m", "mysql.json"), ("p", "php.json"), ("w", "wordpress.json")]:
-        respx.get(
+        respx2.get(
             f"https://raw.githubusercontent.com/wapiti-scanner/wappalyzerfork/main/src/technologies/{letter}.json"
         ).mock(
-            return_value=httpx.Response(
+            return_value=httpx2.Response(
                 status_code=200,
                 content=(fixture_folder / filename).open("rb").read(),
                 headers={"Content-Type": "application/json"}
@@ -460,23 +460,23 @@ async def test_multi_detection():
         )
 
     # Give an empty dict for all uninteresting files
-    respx.get(url__startswith="https://raw.githubusercontent.com/wapiti-scanner/wappalyzerfork/main/src/techno").mock(
-        return_value=httpx.Response(
+    respx2.get(url__startswith="https://raw.githubusercontent.com/wapiti-scanner/wappalyzerfork/main/src/techno").mock(
+        return_value=httpx2.Response(
             status_code=200,
             json={},
         )
     )
 
-    respx.get("https://raw.githubusercontent.com/wapiti-scanner/wappalyzerfork/main/src/categories.json").mock(
-        return_value=httpx.Response(
+    respx2.get("https://raw.githubusercontent.com/wapiti-scanner/wappalyzerfork/main/src/categories.json").mock(
+        return_value=httpx2.Response(
             status_code=200,
             content=(fixture_folder / "categories.json").open("rb").read(),
             headers={"Content-Type": "application/json"}
         )
     )
 
-    respx.get("https://raw.githubusercontent.com/wapiti-scanner/wappalyzerfork/main/src/groups.json").mock(
-        return_value=httpx.Response(
+    respx2.get("https://raw.githubusercontent.com/wapiti-scanner/wappalyzerfork/main/src/groups.json").mock(
+        return_value=httpx2.Response(
             status_code=200,
             content=(fixture_folder / "groups.json").open("rb").read(),
             headers={"Content-Type": "application/json"}
@@ -484,8 +484,8 @@ async def test_multi_detection():
     )
 
     # Finally we mock the request for Wapiti to scan
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title> \
             <meta name=\"generator\" content=\"WordPress 5.6.1\">    \
@@ -584,11 +584,11 @@ async def test_multi_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_implies_detection():
     # Test for implied applications
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -627,11 +627,11 @@ async def test_implies_detection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_vulnerabilities():
     # Test for vulnerabilities detected
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -673,11 +673,11 @@ async def test_vulnerabilities():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_merge_with_and_without_redirection():
     # Test for vulnerabilities detected
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             301,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -686,8 +686,8 @@ async def test_merge_with_and_without_redirection():
             headers={"X-OWA-Version": "15.0.1497.26", "Location": "http://perdu.com/auth/login"}
         )
     )
-    respx.get("http://perdu.com/auth/login").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/auth/login").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <link rel='shortcut icon' href='/owa/auth/15.0.1497/themes/resources/favicon.ico' type='image/x-icon'> \
@@ -753,12 +753,12 @@ async def test_merge_with_and_without_redirection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_raise_on_invalid_json():
     """Tests that a ValueError is raised when calling _dump_url_content_to_file with invalid or empty Json."""
 
-    respx.get("http://perdu.com/src/categories.json").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/src/categories.json").mock(
+        return_value=httpx2.Response(
             200,
             content="Test"
         )
@@ -778,15 +778,15 @@ async def test_raise_on_invalid_json():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_raise_on_not_valid_db_url():
     """Tests that a ValueError is raised when the URL doesn't contain a Wapp DB."""
     cat_url = "http://perdu.com/src/categories.json"
     group_url = "http://perdu.com/src/groups.json"
     tech_url = "http://perdu.com/src/technologies/"
 
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx2.Response(
             404,
             content="Not Found"
         )
@@ -807,7 +807,7 @@ async def test_raise_on_not_valid_db_url():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_raise_on_value_error():
     """Tests that a ValueError is raised when calling the _load_wapp_database function when the json is not valid."""
 
@@ -838,15 +838,15 @@ async def test_raise_on_value_error():
     group_url = "http://perdu.com/src/groups.json"
     tech_url = "http://perdu.com/src/technologies/"
 
-    respx.get(url__regex=r"http://perdu.com/src/technologies/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/src/technologies/.*").mock(
+        return_value=httpx2.Response(
             200,
             content=example_json_content
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx2.Response(
             200,
             content="No Json"
         )
@@ -867,7 +867,7 @@ async def test_raise_on_value_error():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_raise_on_request_error():
     """Tests that a RequestError is raised when calling the _load_wapp_database function with wrong URL."""
 
@@ -875,7 +875,7 @@ async def test_raise_on_request_error():
     group_url = "http://perdu.com/src/groups.json"
     tech_url = "http://perdu.com/src/technologies/"
 
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
         side_effect=RequestError("RequestError occurred: [Errno -2] Name or service not known")
     )
 
@@ -894,12 +894,12 @@ async def test_raise_on_request_error():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_raise_on_request_error_for_dump_url():
     """Tests that a RequestError is raised when calling the _dump_url_content_to_file function with wrong URL."""
     url = "http://perdu.com/"
 
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
         side_effect=RequestError("RequestError occurred: [Errno -2] Name or service not known")
     )
 
@@ -918,10 +918,10 @@ async def test_raise_on_request_error_for_dump_url():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wappalyzer_raise_on_request_error_for_update():
     """Tests that a RequestError is raised when calling the update function with wrong URL."""
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
         side_effect=RequestError("RequestError occurred: [Errno -2] Name or service not known")
     )
 
@@ -940,18 +940,18 @@ async def test_wappalyzer_raise_on_request_error_for_update():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wappalyzer_raise_on_value_error_for_update():
     """Tests that a ValueError is raised when calling the update function with URL doesn't contain a wapp DB."""
-    respx.get(url__regex=r"http://perdu.com/src/technologies/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/src/technologies/.*").mock(
+        return_value=httpx2.Response(
             200,
             content=str("{}")
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx2.Response(
             200,
             content="No Json"
         )
@@ -972,7 +972,7 @@ async def test_wappalyzer_raise_on_value_error_for_update():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_private_gitlab():
     """Test for private gitlab url and token."""
 
@@ -1040,8 +1040,8 @@ async def test_private_gitlab():
         }
     )
 
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             301,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -1050,8 +1050,8 @@ async def test_private_gitlab():
             headers={"X-OWA-Version": "15.0.1497.26", "Location": "http://perdu.com/auth/login"}
         )
     )
-    respx.get("http://perdu.com/auth/login").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/auth/login").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <link rel='shortcut icon' href='/owa/auth/15.0.1497/themes/resources/favicon.ico' type='image/x-icon'> \
@@ -1061,20 +1061,20 @@ async def test_private_gitlab():
             headers={}
         )
     )
-    respx.get(url__regex=r"http://perdu.com/src%2Ftechnologies%2F.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/src%2Ftechnologies%2F.*").mock(
+        return_value=httpx2.Response(
             200,
             content=techno_json_content
         )
     )
-    respx.get("http://perdu.com/src%2Fcategories.json").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/src%2Fcategories.json").mock(
+        return_value=httpx2.Response(
             200,
             content=cat_json_content
         )
     )
-    respx.get("http://perdu.com/src%2Fgroups.json").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/src%2Fgroups.json").mock(
+        return_value=httpx2.Response(
             200,
             content=group_json_content
         )
@@ -1134,11 +1134,11 @@ async def test_private_gitlab():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wappalyzer_raise_on_not_valid_directory_for_update():
     """Tests that a ValueError is raised when calling update() with a directory that does not exist."""
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx2.Response(
             404,
             content="Not Found"
         )
@@ -1175,11 +1175,11 @@ def read_json_file(file_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wappalyzer_raise_on_not_valid_json_for_update(tmp_path):
     """Tests that a ValueError is raised when calling update() with an invalid json file."""
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx2.Response(
             404,
             content="Not Found"
         )
@@ -1209,11 +1209,11 @@ async def test_wappalyzer_raise_on_not_valid_json_for_update(tmp_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wappalyzer_raise_on_not_valid_json_file_for_update(tmp_path):
     """Tests that a ValueError is raised when calling update() with an invalid json file."""
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx2.Response(
             404,
             content="Not Found"
         )
@@ -1243,11 +1243,11 @@ async def test_wappalyzer_raise_on_not_valid_json_file_for_update(tmp_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wappalyzer_raise_on_file_does_not_exist_for_update():
     """Tests that a ValueError is raised when calling update() with a missing json file."""
-    respx.get(url__regex=r"http://perdu.com/.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx2.Response(
             404,
             content="Not Found"
         )

@@ -2,8 +2,8 @@
 from hashlib import md5
 from unittest import mock
 
-import httpx
-import respx
+import httpx2
+import respx2
 from bs4 import BeautifulSoup
 from wapitiCore.net.response import Response
 from wapitiCore.parsers.html_parser import Html
@@ -38,7 +38,7 @@ def test_make_absolute():
             f"Absolute url from base_url='{base_url}' and relative_url='{relative_url}' is not '{expected}'"
 
 
-@respx.mock
+@respx2.mock
 def test_page():
     target_url = "http://perdu.com/"
     page_headers = [
@@ -125,15 +125,15 @@ def test_page():
     </html>
     """
 
-    respx.get(target_url).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
             headers=page_headers,
         )
     )
 
-    resp = httpx.get(target_url, follow_redirects=False)
+    resp = httpx2.get(target_url, follow_redirects=False)
     response = Response(resp)
 
     assert response.url == target_url
@@ -198,7 +198,7 @@ def test_page():
     assert login_form.encoded_data == "uname=&pass="
 
 
-@respx.mock
+@respx2.mock
 def test_size_page():
     target_url_1 = "http://perdu.com/"
     target_url_2 = "http://perdu2.com/"
@@ -220,47 +220,47 @@ def test_size_page():
     </html>
     """
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
             headers=page_headers_1,
         )
     )
 
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Response(resp)
 
     assert page.size == 229
 
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_2).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
             headers=page_headers_2,
         )
     )
 
-    resp = httpx.get(target_url_2, follow_redirects=False)
+    resp = httpx2.get(target_url_2, follow_redirects=False)
     page = Response(resp)
 
     assert page.size == 240
 
-    respx.get(target_url_3).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_3).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
             headers=(),
         )
     )
 
-    resp = httpx.get(target_url_3, follow_redirects=False)
+    resp = httpx2.get(target_url_3, follow_redirects=False)
     page = Response(resp)
 
     assert page.size == 122
 
 
-@respx.mock
+@respx2.mock
 def test_raw_size_page():
     target_url_1 = "http://perdu.com/"
     target_url_2 = "http://perdu2.com/"
@@ -281,47 +281,47 @@ def test_raw_size_page():
     </html>
     """
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
             headers=page_headers_1,
         )
     )
 
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_2).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
             headers=page_headers_2,
         )
     )
 
-    respx.get(target_url_3).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_3).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
             headers=(),
         )
     )
 
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Response(resp)
 
     assert page.raw_size == 229
 
-    resp = httpx.get(target_url_2, follow_redirects=False)
+    resp = httpx2.get(target_url_2, follow_redirects=False)
     page = Response(resp)
 
     assert page.raw_size == 240
 
-    resp = httpx.get(target_url_3, follow_redirects=False)
+    resp = httpx2.get(target_url_3, follow_redirects=False)
     page = Response(resp)
 
     assert page.size == 122
 
 
-@respx.mock
+@respx2.mock
 def test_content_page():
     target_url_1 = "http://perdu.com/"
     target_url_2 = "http://perdu2.com/"
@@ -329,57 +329,57 @@ def test_content_page():
     page_content_1 = "foobar"
     page_content_2 = ""
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_1,
         )
     )
 
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_2).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_2,
         )
     )
 
-    respx.get(target_url_3).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_3).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_1,
         )
     )
 
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Response(resp)
 
     assert page.content == "foobar"
 
-    resp = httpx.get(target_url_2, follow_redirects=False)
+    resp = httpx2.get(target_url_2, follow_redirects=False)
     page = Response(resp)
 
     assert page.content == ""
 
 
-@respx.mock
+@respx2.mock
 def test_bytes_page():
     target_url_1 = "http://perdu.com/"
     page_content_1 = ""
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_1,
         )
     )
 
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Response(resp)
 
     assert page.bytes == b""
 
 
-@respx.mock
+@respx2.mock
 def test_json_page():
     target_url_1 = "http://perdu.com/"
     target_url_2 = "http://perdu2.com/"
@@ -389,46 +389,46 @@ def test_json_page():
     page_content_2 = "{'a': 1}"
     page_content_3 = None
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_1,
         )
     )
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_2).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_2,
         )
     )
 
-    respx.get(target_url_3).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_3).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_3,
         )
     )
 
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Response(resp)
 
     assert page.json is None
 
-    mock.patch('httpx.Response.json', return_value=ValueError(None))
+    mock.patch('httpx2.Response.json', return_value=ValueError(None))
 
-    resp = httpx.get(target_url_2, follow_redirects=False)
+    resp = httpx2.get(target_url_2, follow_redirects=False)
     page = Response(resp)
 
     assert page.json == {'a': 1}
 
-    resp = httpx.get(target_url_3, follow_redirects=False)
+    resp = httpx2.get(target_url_3, follow_redirects=False)
     page = Response(resp)
-    mock.patch('httpx.Response.json', return_value=ValueError(None))
+    mock.patch('httpx2.Response.json', return_value=ValueError(None))
     mock.patch('ast.literal_eval', return_value=ValueError(None))
     assert page.json is None
 
 
-@respx.mock
+@respx2.mock
 def test_scripts_page():
     target_url_1 = "http://perdu.com/"
     target_url_2 = "http://perdu2.com/"
@@ -442,66 +442,66 @@ def test_scripts_page():
     page_content_4 = "<script src='user:pass@NetLoc:80/awesome-script.js'></script>"
     page_content_5 = "<script src='http://netloc/awesome-script.js'></script>"
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_1,
         )
     )
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_2).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_2,
         )
     )
-    respx.get(target_url_3).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_3).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_3,
         )
     )
-    respx.get(target_url_4).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_4).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_4,
         )
     )
-    respx.get(target_url_5).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_5).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_5,
         )
     )
     # internal url
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Html(Response(resp).content, target_url_1)
     assert len(page.scripts) == 1
     assert page.scripts[0] == "http://perdu.com/javascript.js"
 
     # wrongly formatted url
-    resp = httpx.get(target_url_2, follow_redirects=False)
+    resp = httpx2.get(target_url_2, follow_redirects=False)
     page = Html(Response(resp).content, target_url_2)
     assert len(page.scripts) == 0
 
     # with scheme & netloc
-    resp = httpx.get(target_url_3, follow_redirects=False)
+    resp = httpx2.get(target_url_3, follow_redirects=False)
     page = Html(Response(resp).content, target_url_3)
     assert len(page.scripts) == 1
     assert page.scripts[0] == "https://user:pass@netloc:80/awesome-script.js"
 
     # without scheme but with netloc
-    resp = httpx.get(target_url_4, follow_redirects=False)
+    resp = httpx2.get(target_url_4, follow_redirects=False)
     page = Html(Response(resp).content, target_url_4)
     assert len(page.scripts) == 0
 
     # without extension
-    resp = httpx.get(target_url_5, follow_redirects=False)
+    resp = httpx2.get(target_url_5, follow_redirects=False)
     page = Html(Response(resp).content, target_url_5)
     assert len(page.scripts) == 1
     assert page.scripts[0] == "http://netloc/awesome-script.js"
 
 
-@respx.mock
+@respx2.mock
 def test_soup_page():
     target_url_1 = "http://perdu.com/"
 
@@ -530,28 +530,28 @@ def test_soup_page():
     </html>
     """
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_1,
         )
     )
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_2).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_2,
         )
     )
 
     # basic html
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Html(Response(resp).content, target_url_1)
 
     assert page.soup is not None
     assert page.soup.find("title").get_text() == "Foobar"
 
     # base tag
-    resp = httpx.get(target_url_2, follow_redirects=False)
+    resp = httpx2.get(target_url_2, follow_redirects=False)
     page = Html(Response(resp).content, target_url_2)
 
     assert page.soup is not None
@@ -559,7 +559,7 @@ def test_soup_page():
     assert page.soup.find("title").get_text() == "Foobar"
 
 
-@respx.mock
+@respx2.mock
 def test_iter_frame_page():
     target_url_1 = "http://perdu.com/"
 
@@ -579,21 +579,21 @@ def test_iter_frame_page():
     </html>
     """
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_1,
         )
     )
 
     # basic html
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Html(Response(resp).content, target_url_1)
 
     assert next(page.iter_frames()) == "http://example.com/"
 
 
-@respx.mock
+@respx2.mock
 def test_redirection_url_page():
     target_url_1 = "http://perdu.com/"
     target_url_2 = "http://perdu2.com/"
@@ -610,23 +610,23 @@ def test_redirection_url_page():
     </html>
     """
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
         )
     )
 
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_2).mock(
+        return_value=httpx2.Response(
             302,
             text=page_content,
             headers=[("Location", "index.html")],
         )
     )
 
-    respx.get(target_url_3).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_3).mock(
+        return_value=httpx2.Response(
             302,
             text=page_content,
             headers=[("Location", "http://perdu3.com/")],
@@ -634,28 +634,28 @@ def test_redirection_url_page():
     )
 
     # No redirect
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     response = Response(resp)
 
     assert response.redirection_url == ""
     assert response.is_directory_redirection is False
 
     # Redirection
-    resp = httpx.get(target_url_2, follow_redirects=False)
+    resp = httpx2.get(target_url_2, follow_redirects=False)
     response = Response(resp)
 
     assert response.redirection_url == "http://perdu2.com/index.html"
     assert response.is_directory_redirection is False
 
     # Same url
-    resp = httpx.get(target_url_3, follow_redirects=False)
+    resp = httpx2.get(target_url_3, follow_redirects=False)
     response = Response(resp)
 
     assert response.redirection_url == "http://perdu3.com/"
     assert response.is_directory_redirection is True
 
 
-@respx.mock
+@respx2.mock
 def test_is_directory_redirection_page():
     target_url_1 = "http://perdu.com/"
     target_url_2 = "http://perdu2.com/"
@@ -671,15 +671,15 @@ def test_is_directory_redirection_page():
     </html>
     """
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content,
         )
     )
 
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_2).mock(
+        return_value=httpx2.Response(
             302,
             text=page_content,
             headers=[("Location", "index.html")],
@@ -687,19 +687,19 @@ def test_is_directory_redirection_page():
     )
 
     # No redirect
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Response(resp)
 
     assert page.redirection_url == ""
 
     # Redirection
-    resp = httpx.get(target_url_2, follow_redirects=False)
+    resp = httpx2.get(target_url_2, follow_redirects=False)
     page = Response(resp)
 
     assert page.redirection_url == "http://perdu2.com/index.html"
 
 
-@respx.mock
+@respx2.mock
 def test_title_page():
     target_url_1 = "http://perdu.com/"
 
@@ -714,22 +714,22 @@ def test_title_page():
     </html>
     """
 
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url_1).mock(
+        return_value=httpx2.Response(
             200,
             text=page_content_1,
         )
     )
 
     # basic html
-    resp = httpx.get(target_url_1, follow_redirects=False)
+    resp = httpx2.get(target_url_1, follow_redirects=False)
     page = Html(Response(resp).content, target_url_1)
 
     assert page.soup is not None
     assert page.title == "Foobar"
 
 
-@respx.mock
+@respx2.mock
 def test_html_redirection():
     target_url_1 = "http://perdu.com/"
     target_url_2 = "http://perdu2.com/"
@@ -777,14 +777,14 @@ def test_html_redirection():
     page_contents = [page_content_1, page_content_2, page_content_3]
 
     for (target_url, page_content) in zip(target_urls, page_contents):
-        respx.get(target_url).mock(
-            return_value=httpx.Response(
+        respx2.get(target_url).mock(
+            return_value=httpx2.Response(
                 200,
                 text=page_content,
             )
         )
 
-        resp = httpx.get(target_url, follow_redirects=False)
+        resp = httpx2.get(target_url, follow_redirects=False)
         page = Html(Response(resp).content, target_url)
 
         assert len(page.html_redirections) == 1

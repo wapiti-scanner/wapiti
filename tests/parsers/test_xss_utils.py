@@ -1,7 +1,7 @@
 import sys
 
-import respx
-import httpx
+import respx2
+import httpx2
 import pytest
 
 from wapitiCore.parsers.html_parser import Html
@@ -524,18 +524,18 @@ def test_get_context_bug_2():
     ]
 
 
-@respx.mock
+@respx2.mock
 def test_csp_detection():
     url = "http://perdu.com/"
-    respx.get(url).mock(return_value=httpx.Response(200, headers={"Content-Type": "text/html"}))
+    respx2.get(url).mock(return_value=httpx2.Response(200, headers={"Content-Type": "text/html"}))
 
-    response = Response(httpx.get(url))
+    response = Response(httpx2.get(url))
     assert not has_csp_header(response)
     assert not has_csp_meta(Html(response.content, url))
 
     url = "http://perdu.com/http_csp"
-    respx.get(url).mock(
-        return_value=httpx.Response(
+    respx2.get(url).mock(
+        return_value=httpx2.Response(
             200,
             headers={
                 "Content-Type": "text/html",
@@ -544,14 +544,14 @@ def test_csp_detection():
         )
     )
 
-    response = Response(httpx.get(url))
+    response = Response(httpx2.get(url))
     assert has_csp_header(response)
     assert not has_csp_meta(Html(response.content, url))
 
     url = "http://perdu.com/meta_csp"
 
-    respx.get(url).mock(
-        return_value=httpx.Response(
+    respx2.get(url).mock(
+        return_value=httpx2.Response(
             200,
             headers={
                 "Content-Type": "text/html"
@@ -565,24 +565,24 @@ def test_csp_detection():
         )
     )
 
-    response = Response(httpx.get(url))
+    response = Response(httpx2.get(url))
     assert not has_csp_header(response)
     assert has_csp_meta(Html(response.content, url))
 
 
-@respx.mock
+@respx2.mock
 def test_valid_content_type():
     url = "http://perdu.com/"
-    respx.get(url).mock(return_value=httpx.Response(200, headers={"Content-Type": "text/html"}))
+    respx2.get(url).mock(return_value=httpx2.Response(200, headers={"Content-Type": "text/html"}))
 
-    resp = httpx.get(url)
+    resp = httpx2.get(url)
     page = Response(resp)
     assert valid_xss_content_type(page)
 
     url = "http://perdu.com/picture.png"
-    respx.get(url).mock(return_value=httpx.Response(200, headers={"Content-Type": "image/png"}))
+    respx2.get(url).mock(return_value=httpx2.Response(200, headers={"Content-Type": "image/png"}))
 
-    resp = httpx.get(url)
+    resp = httpx2.get(url)
     page = Response(resp)
     assert not valid_xss_content_type(page)
 

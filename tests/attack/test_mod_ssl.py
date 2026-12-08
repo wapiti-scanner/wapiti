@@ -8,9 +8,9 @@ import ssl
 from unittest.mock import AsyncMock
 from datetime import datetime, timedelta, UTC
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 from cryptography import x509
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes
@@ -188,12 +188,12 @@ def generate_cert(include_organization_name: bool = True, include_ocsp_must_stap
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_certificate_transparency():
     cert = generate_cert()
-    respx.get(f'https://crt.sh/?q={cert.serial_number}').mock(
+    respx2.get(f'https://crt.sh/?q={cert.serial_number}').mock(
         # Method GET that serve as a reference
-        return_value=httpx.Response(200, text="Success")
+        return_value=httpx2.Response(200, text="Success")
     )
 
     persister = AsyncMock()

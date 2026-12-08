@@ -4,9 +4,9 @@ from pathlib import Path
 from time import monotonic
 from unittest import mock
 
-import respx
-from httpcore import URL
-import httpx
+import respx2
+from httpcore2 import URL
+import httpx2
 import pytest
 
 from wapitiCore.attack.modules.core import all_modules
@@ -50,7 +50,7 @@ async def test_max_attack_time(_):
             request = Request("http://perdu.com/test/config/")
             request.path_id = 0
             response = Response(
-                httpx.Response(
+                httpx2.Response(
                     status_code=200,
                     headers={"content-type": "text/html"},
                 ),
@@ -62,7 +62,7 @@ async def test_max_attack_time(_):
             request = Request("http://perdu.com/test/config/", "POST")
             request.path_id = 0
             response = Response(
-                httpx.Response(
+                httpx2.Response(
                     status_code=200,
                     headers={"content-type": "text/html"},
                 ),
@@ -237,7 +237,7 @@ async def test_browser_login_errors(tmp_path, login_result, exit_code):
 
 
 # Test swagger option with a valid url
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 @mock.patch("wapitiCore.main.wapiti.Wapiti.browse", name="mock_browse")
 @mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.attack", name="mock_attack")
@@ -246,8 +246,8 @@ async def test_swagger_valid_url(mock_attack, mock_browse):
 
     swagger_path = Path(__file__).parent.parent / "parsers" / "data" / "swagger.json"
     with swagger_path.open(encoding="utf-8") as file_obj:
-        respx.get(swagger_url).mock(
-            return_value=httpx.Response(
+        respx2.get(swagger_url).mock(
+            return_value=httpx2.Response(
                 200,
                 text=file_obj.read()
             )
@@ -266,12 +266,12 @@ async def test_swagger_valid_url(mock_attack, mock_browse):
         mock_attack.assert_called_once()
 
 # Test swagger option with an invalid url or when option break
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_swagger_invalid_url():
     swagger_url = "http://testphp.vulnweb.com/swagger.json"
-    respx.get(swagger_url).mock(
-        return_value=httpx.Response(
+    respx2.get(swagger_url).mock(
+        return_value=httpx2.Response(
             404,
             text="Not found"
         )

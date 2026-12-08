@@ -24,7 +24,7 @@ from collections import namedtuple
 from collections.abc import Mapping
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
-import httpx
+import httpx2
 from sqlalchemy import (Boolean, Column, ForeignKey, Index, Integer, MetaData,
                         String, Table, Text, LargeBinary, TypeDecorator, and_,
                         event, literal_column, select, text)
@@ -206,7 +206,7 @@ class HeadersType(TypeDecorator):  # pylint: disable=too-many-ancestors
     Those rows are still readable: their values are encoded back as UTF-8, which is exact for ASCII and UTF-8
     headers and the best guess otherwise.
 
-    Duplicate header names (Set-Cookie...) are kept and rows come back as httpx.Headers objects,
+    Duplicate header names (Set-Cookie...) are kept and rows come back as httpx2.Headers objects,
     which keeps the case-insensitive lookups the callers rely on.
     """
     impl = Text
@@ -214,7 +214,7 @@ class HeadersType(TypeDecorator):  # pylint: disable=too-many-ancestors
 
     @property
     def python_type(self):
-        return httpx.Headers
+        return httpx2.Headers
 
     def process_literal_param(self, value, dialect):
         return self.process_bind_param(value, dialect)
@@ -223,7 +223,7 @@ class HeadersType(TypeDecorator):  # pylint: disable=too-many-ancestors
         if value is None:
             return None
 
-        if isinstance(value, httpx.Headers):
+        if isinstance(value, httpx2.Headers):
             pairs = value.raw
         elif isinstance(value, Mapping):
             pairs = [(_header_bytes(name), _header_bytes(header_value)) for name, header_value in value.items()]
@@ -240,12 +240,12 @@ class HeadersType(TypeDecorator):  # pylint: disable=too-many-ancestors
 
         data = json.loads(value)
         if isinstance(data, dict):
-            return httpx.Headers(
+            return httpx2.Headers(
                 [(name.encode("latin-1"), header_value.encode("latin-1")) for name, header_value in data["raw"]]
             )
 
         # Legacy format (Wapiti 3.3.3 to 3.3.5): already decoded strings
-        return httpx.Headers([(_header_bytes(name), _header_bytes(header_value)) for name, header_value in data])
+        return httpx2.Headers([(_header_bytes(name), _header_bytes(header_value)) for name, header_value in data])
 
 # pylint: disable=too-many-lines
 class SqlPersister:
@@ -669,17 +669,17 @@ class SqlPersister:
 
     @staticmethod
     def _build_response(
-            url: str, status_code: int, headers: Optional[httpx.Headers], body: Optional[bytes]
+            url: str, status_code: int, headers: Optional[httpx2.Headers], body: Optional[bytes]
     ) -> Response:
         """Rebuild a Response from the columns of the responses table."""
         # Copy the raw bytes: never mutate the headers object returned by SQLAlchemy,
         # and going through str would fail on non-ASCII values.
-        response_headers = httpx.Headers(headers.raw if headers else [])
+        response_headers = httpx2.Headers(headers.raw if headers else [])
         if "content-encoding" in response_headers:
-            # httpx would try to decompress the already decoded body, leading to an exception
+            # httpx2 would try to decompress the already decoded body, leading to an exception
             del response_headers["content-encoding"]
         return Response(
-            httpx.Response(
+            httpx2.Response(
                 status_code,
                 headers=response_headers,
                 content=body or b""

@@ -29,8 +29,8 @@ from pathlib import Path
 from sqlite3 import OperationalError
 from typing import Dict
 
-import httpx
-from httpx import RequestError
+import httpx2
+from httpx2 import RequestError
 
 from wapitiCore.attack.active_scanner import module_to_class_name
 from wapitiCore.attack.modules.core import all_modules, common_modules, passive_modules, resolve_module_settings
@@ -107,7 +107,7 @@ def validate_cms_choices(cms_value):
 
 def ping(url: str):
     try:
-        httpx.get(url, timeout=5)
+        httpx2.get(url, timeout=5)
     except RequestError:
         return False
     return True

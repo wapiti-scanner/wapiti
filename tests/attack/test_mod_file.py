@@ -5,9 +5,9 @@ from time import sleep
 from asyncio import sleep as Sleep
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
@@ -61,7 +61,7 @@ async def test_open_redirect():
         module.do_post = False
         await module.attack(request)
 
-        assert pytest.raises(httpx.InvalidURL)
+        assert pytest.raises(httpx2.InvalidURL)
 
 
 @pytest.mark.asyncio
@@ -86,10 +86,10 @@ async def test_loknop_lfi_to_rce():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_image_with_parameter():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
                 <h2>Pas de panique, on va vous aider</h2> \
@@ -97,24 +97,24 @@ async def test_image_with_parameter():
         )
     )
     # Response to tell that the image take a parameter
-    respx.get("http://perdu.com/image_with_par.jpg?f=test").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/image_with_par.jpg?f=test").mock(
+        return_value=httpx2.Response(
             200,
             content="test"
         )
     )
 
-    respx.get(
+    respx2.get(
         url__startswith="http://perdu.com/image_with_par.jpg?f=php%3A%2F%2Ffilter%2Fconvert.iconv.UTF8.CSISO2022KR"
     ).mock(
-        return_value=httpx.Response(200, content=" ¸")
+        return_value=httpx2.Response(200, content=" ¸")
     )
 
-    respx.get(url__regex=r"http://perdu.com/image_with_par.jpg?f=.*?").mock(
-        httpx.Response(200, content="toto")
+    respx2.get(url__regex=r"http://perdu.com/image_with_par.jpg?f=.*?").mock(
+        httpx2.Response(200, content="toto")
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/image_with_par.jpg?f=test")
@@ -131,7 +131,7 @@ async def test_image_with_parameter():
 
 
 async def delayed_response():
-    mock_response = httpx.Response(200, content="Warning: AnotherFunction() Description of the warning \
+    mock_response = httpx2.Response(200, content="Warning: AnotherFunction() Description of the warning \
                root:x:0:0:root:/root:/bin/bash")
     await Sleep(6)
     return mock_response

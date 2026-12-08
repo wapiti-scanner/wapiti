@@ -1,9 +1,9 @@
 import asyncio
 from collections import deque
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net import Request
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -111,7 +111,7 @@ async def _explore(batches, excluded_urls=None):
     posts = []
     yielded = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.method == "POST":
             posts.append(
                 {
@@ -120,9 +120,9 @@ async def _explore(batches, excluded_urls=None):
                     "content_type": request.headers.get("content-type"),
                 }
             )
-        return httpx.Response(200, content=b"ok", headers={"Content-Type": "text/plain"})
+        return httpx2.Response(200, content=b"ok", headers={"Content-Type": "text/plain"})
 
-    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+    with respx2.mock(assert_all_mocked=True, assert_all_called=False) as router:
         router.route(url__startswith=BASE + "/").mock(side_effect=handler)
         explorer = Explorer(
             CrawlerConfiguration(Request(BASE + "/")),
@@ -206,11 +206,11 @@ async def test_sql_persister_resume_admits_only_distinct_body(tmp_path, pending_
     completed = raw('{"a":1}')
     pending = raw(pending_body)
     response = Response(
-        httpx.Response(
+        httpx2.Response(
             200,
             content=b"stored",
             headers={"Content-Type": "text/plain"},
-            request=httpx.Request("POST", completed.url),
+            request=httpx2.Request("POST", completed.url),
         ),
         url=completed.url,
     )

@@ -3,8 +3,8 @@ from hashlib import md5
 from unittest.mock import AsyncMock
 
 import pytest
-import respx
-import httpx
+import respx2
+import httpx2
 
 from wapitiCore.attack.attack import random_string
 from wapitiCore.language.vulnerability import CRITICAL_LEVEL, HIGH_LEVEL
@@ -47,11 +47,11 @@ def test_group_mutations_per_context():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(httpx.Response(200, text="Hello there"))
-    respx.post(url__regex=r"http://perdu\.com/.*").mock(httpx.Response(200, text="Hello there"))
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(httpx2.Response(200, text="Hello there"))
+    respx2.post(url__regex=r"http://perdu\.com/.*").mock(httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []
@@ -86,16 +86,16 @@ async def test_whole_stuff():
 
 def random_response(_):
     random_text = random_string()
-    return httpx.Response(200, text=random_text)
+    return httpx2.Response(200, text=random_text)
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_random_responses():
     # Test for false positives prevention
     # Here pages are returning random content
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=random_response)
-    respx.post(url__regex=r"http://perdu\.com/.*").mock(side_effect=random_response)
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=random_response)
+    respx2.post(url__regex=r"http://perdu\.com/.*").mock(side_effect=random_response)
 
     persister = AsyncMock()
     all_requests = []
@@ -130,20 +130,20 @@ def web_ldap_mock(request):
     for user in users:
         if fnmatch(user, username):
             if password is None:
-                return httpx.Response(200, text=f"Welcome {username}")
-            return httpx.Response(200, text="Bad password")
+                return httpx2.Response(200, text=f"Welcome {username}")
+            return httpx2.Response(200, text="Bad password")
 
     if password is not None and ")\0" in password:
-        return httpx.Response(500, text="Internal Server Error")
+        return httpx2.Response(500, text="Internal Server Error")
 
-    return httpx.Response(200, text="No such user")
+    return httpx2.Response(200, text="No such user")
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_vulnerabilities():
-    respx.get(url__regex=r"http://perdu\.com/vuln\?.*").mock(side_effect=web_ldap_mock)
-    respx.get(url__regex=r"http://perdu\.com/").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.get(url__regex=r"http://perdu\.com/vuln\?.*").mock(side_effect=web_ldap_mock)
+    respx2.get(url__regex=r"http://perdu\.com/").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []
@@ -190,10 +190,10 @@ async def test_vulnerabilities():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_is_page_dynamic():
-    respx.get("http://perdu.com/").mock(side_effect=httpx.RequestError("error"))
-    respx.get("http://perdu.com/hello").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.get("http://perdu.com/").mock(side_effect=httpx2.RequestError("error"))
+    respx2.get("http://perdu.com/hello").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
 

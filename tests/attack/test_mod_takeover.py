@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock, patch
 
-import httpx
-import respx
+import httpx2
+import respx2
 import pytest
 import dns
 import dns.message
@@ -52,9 +52,9 @@ def make_ns_answer(qname, ns_name):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_ns_takeover():
-    respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.route(host="perdu.com").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     async def resolve(qname, rdtype, **kwargs):  # pylint: disable=unused-argument
         if rdtype == "CNAME":
@@ -94,10 +94,10 @@ async def test_ns_takeover():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_unregistered_cname():
     # Test attacking all kind of parameter without crashing
-    respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.route(host="perdu.com").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     async def resolve(qname, rdtype, **kwargs):  # pylint: disable=unused-argument
         if qname.startswith("supercalifragilisticexpialidocious."):
@@ -133,14 +133,14 @@ async def test_unregistered_cname():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_github_io_false_positive():
-    respx.get("https://victim.com/").mock(
-        return_value=httpx.Response(200, text="There isn't a GitHub Pages site here")
+    respx2.get("https://victim.com/").mock(
+        return_value=httpx2.Response(200, text="There isn't a GitHub Pages site here")
     )
 
-    respx.head("https://github.com/falsepositive").mock(
-        return_value=httpx.Response(200, text="I'm registered")
+    respx2.head("https://github.com/falsepositive").mock(
+        return_value=httpx2.Response(200, text="I'm registered")
     )
 
     takeover = TakeoverChecker()
@@ -148,14 +148,14 @@ async def test_github_io_false_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_github_io_true_positive():
-    respx.get("https://victim.com/").mock(
-        return_value=httpx.Response(200, text="There isn't a GitHub Pages site here")
+    respx2.get("https://victim.com/").mock(
+        return_value=httpx2.Response(200, text="There isn't a GitHub Pages site here")
     )
 
-    respx.head("https://github.com/truepositive").mock(
-        return_value=httpx.Response(404, text="No such user")
+    respx2.head("https://github.com/truepositive").mock(
+        return_value=httpx2.Response(404, text="No such user")
     )
 
     takeover = TakeoverChecker()
@@ -163,18 +163,18 @@ async def test_github_io_true_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_myshopify_false_positive():
-    respx.get("https://victim.com/").mock(
-        return_value=httpx.Response(200, text="Sorry, this shop is currently unavailable")
+    respx2.get("https://victim.com/").mock(
+        return_value=httpx2.Response(200, text="Sorry, this shop is currently unavailable")
     )
 
     myshopify_api_url = (
         "https://app.shopify.com/services/signup/check_availability.json?"
         "shop_name=falsepositive&email=test@example.com"
     )
-    respx.get(myshopify_api_url).mock(
-        return_value=httpx.Response(200, json={"status": "unavailable"})
+    respx2.get(myshopify_api_url).mock(
+        return_value=httpx2.Response(200, json={"status": "unavailable"})
     )
 
     takeover = TakeoverChecker()
@@ -182,18 +182,18 @@ async def test_myshopify_false_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_myshopify_true_positive():
-    respx.get("https://victim.com/").mock(
-        return_value=httpx.Response(200, text="Sorry, this shop is currently unavailable")
+    respx2.get("https://victim.com/").mock(
+        return_value=httpx2.Response(200, text="Sorry, this shop is currently unavailable")
     )
 
     myshopify_api_url = (
         "https://app.shopify.com/services/signup/check_availability.json?"
         "shop_name=falsepositive&email=test@example.com"
     )
-    respx.get(myshopify_api_url).mock(
-        return_value=httpx.Response(200, json={"status": "available"})
+    respx2.get(myshopify_api_url).mock(
+        return_value=httpx2.Response(200, json={"status": "available"})
     )
 
     takeover = TakeoverChecker()

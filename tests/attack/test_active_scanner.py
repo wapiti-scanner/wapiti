@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import Tuple
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.active_scanner import (
     ActiveScanner,
@@ -101,7 +101,7 @@ def test_handle_user_interruption_invalid_then_valid():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_send_bug_report_success():
     persister = MagicMock()
     crawler_configuration = CrawlerConfiguration(Request("http://example.com/"))
@@ -111,8 +111,8 @@ async def test_send_bug_report_success():
     fake_exception = RuntimeError("Boom")
 
     # Mock the upload endpoint
-    respx.post("https://wapiti3.ovh/upload.php").mock(
-        return_value=httpx.Response(200, content=b"UPLOAD_OK")
+    respx2.post("https://wapiti3.ovh/upload.php").mock(
+        return_value=httpx2.Response(200, content=b"UPLOAD_OK")
     )
 
     await scanner.send_bug_report(
@@ -120,13 +120,13 @@ async def test_send_bug_report_success():
     )
 
     # Make sure the request was successfull
-    assert respx.calls.call_count == 1
-    call = respx.calls.last
+    assert respx2.calls.call_count == 1
+    call = respx2.calls.last
     assert call.request.url == "https://wapiti3.ovh/upload.php"
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_send_bug_report_request_error():
     persister = MagicMock()
     crawler_configuration = CrawlerConfiguration(Request("http://example.com/"))
@@ -136,8 +136,8 @@ async def test_send_bug_report_request_error():
     fake_exception = RuntimeError("Boom")
 
     # Fake network error
-    respx.post("https://wapiti3.ovh/upload.php").mock(
-        side_effect=httpx.RequestError("fail")
+    respx2.post("https://wapiti3.ovh/upload.php").mock(
+        side_effect=httpx2.RequestError("fail")
     )
 
     await scanner.send_bug_report(
@@ -145,11 +145,11 @@ async def test_send_bug_report_request_error():
     )
 
     # Make sure an attempt to send report was made
-    assert respx.calls.call_count == 1
+    assert respx2.calls.call_count == 1
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_send_bug_report_content(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     crawler_configuration = CrawlerConfiguration(Request("http://example.com/"))
@@ -160,13 +160,13 @@ async def test_send_bug_report_content(tmp_path, monkeypatch):
     except RuntimeError as exception:
         fake_exception = exception
 
-    respx.post("https://wapiti3.ovh/upload.php").mock(return_value=httpx.Response(200, content=b"UPLOAD_OK"))
+    respx2.post("https://wapiti3.ovh/upload.php").mock(return_value=httpx2.Response(200, content=b"UPLOAD_OK"))
 
     await scanner.send_bug_report(
         fake_exception, fake_exception.__traceback__, "mod_test", Request("http://example.com/?a=1")
     )
 
-    body = respx.calls.last.request.content
+    body = respx2.calls.last.request.content
     assert b'name="crash_report"' in body
     assert b"RuntimeError: Boom" in body
     assert b"Occurred in mod_test on GET http://example.com/?a=1" in body
@@ -176,7 +176,7 @@ async def test_send_bug_report_content(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_send_bug_report_writes_no_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     crawler_configuration = CrawlerConfiguration(Request("http://example.com/"))
@@ -187,15 +187,15 @@ async def test_send_bug_report_writes_no_file(tmp_path, monkeypatch):
     def upload(_request):
         # A report written to the current directory stayed there if Wapiti stopped during the upload
         files_during_upload.extend(tmp_path.iterdir())
-        return httpx.Response(200, content=b"UPLOAD_OK")
+        return httpx2.Response(200, content=b"UPLOAD_OK")
 
-    respx.post("https://wapiti3.ovh/upload.php").mock(side_effect=upload)
+    respx2.post("https://wapiti3.ovh/upload.php").mock(side_effect=upload)
 
     await scanner.send_bug_report(
         fake_exception, fake_exception.__traceback__, "mod_test", Request("http://example.com/")
     )
 
-    assert respx.calls.call_count == 1
+    assert respx2.calls.call_count == 1
     assert not files_during_upload
 
 
@@ -666,12 +666,12 @@ async def test_passive_tee_crawler_never_breaks_the_attack(mock_log_exc):
 @pytest.mark.asyncio
 async def test_passive_tee_crawler_propagates_request_errors_without_scanning():
     crawler = AsyncMock(spec=AsyncCrawler)
-    crawler.async_send.side_effect = httpx.ReadTimeout("timeout")
+    crawler.async_send.side_effect = httpx2.ReadTimeout("timeout")
     passive_scanner = MagicMock()
     passive_scanner.scan_attack_response = AsyncMock()
 
     tee = PassiveTeeCrawler(crawler, passive_scanner)
-    with pytest.raises(httpx.ReadTimeout):
+    with pytest.raises(httpx2.ReadTimeout):
         await tee.async_send(Request("http://example.com/"))
 
     passive_scanner.scan_attack_response.assert_not_awaited()
@@ -757,13 +757,13 @@ class ModuleFakeInjection(Attack):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 @pytest.mark.parametrize("passive_scan_responses", [True, False], ids=["opted in", "opted out"])
 async def test_stacktrace_triggered_by_a_payload_is_reported_on_the_evil_request(
     tmp_path, passive_scan_responses
 ):
-    respx.get("http://perdu.com/", params={"id": "'"}).mock(
-        return_value=httpx.Response(500, text=YSOD_BODY, headers={"content-type": "text/html"})
+    respx2.get("http://perdu.com/", params={"id": "'"}).mock(
+        return_value=httpx2.Response(500, text=YSOD_BODY, headers={"content-type": "text/html"})
     )
     persister = SqlPersister(str(tmp_path / "scan.db"))
     await persister.create()

@@ -4,8 +4,8 @@ import random
 from pathlib import Path
 
 import pytest
-import httpx
-import respx
+import httpx2
+import respx2
 from sqlalchemy import event, select, text
 from sqlalchemy.sql.functions import count as sql_count
 
@@ -18,10 +18,10 @@ from wapitiCore.net.crawler import AsyncCrawler, Response
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_persister_basic():
     url = "http://httpbin.org/?k=v"
-    respx.get(url).mock(return_value=httpx.Response(200, text="Hello world!"))
+    respx2.get(url).mock(return_value=httpx2.Response(200, text="Hello world!"))
 
     crawler_configuration = CrawlerConfiguration(Request("http://httpbin.org/"))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -115,7 +115,7 @@ async def test_persister_basic():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_persister_upload():
     try:
         os.unlink("/tmp/crawl.db")
@@ -144,7 +144,7 @@ async def test_persister_upload():
     assert simple_upload in stored_requests
     assert xml_upload in stored_requests
 
-    respx.post("http://httpbin.org/post?qs1").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.post("http://httpbin.org/post?qs1").mock(return_value=httpx2.Response(200, text="Hello there"))
     crawler_configuration = CrawlerConfiguration(Request("http://httpbin.org/"))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         for req in stored_requests:
@@ -183,14 +183,14 @@ async def test_persister_upload():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_persister_forms():
     fixture = Path(__file__).parent / "data" / "forms.html"
     with fixture.open() as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
-        resp = httpx.get(url, follow_redirects=False)
+        resp = httpx2.get(url, follow_redirects=False)
         page = Html(Response(resp).content, url)
 
         requests = []
@@ -346,9 +346,9 @@ async def test_headers_round_trip_keeps_duplicates_and_case_insensitivity(tmp_pa
     await persister.set_root_url("http://perdu.com/")
 
     request = Request("http://perdu.com/?k=v")
-    request.set_sent_headers(httpx.Headers([("X-Custom", "sent")]))
+    request.set_sent_headers(httpx2.Headers([("X-Custom", "sent")]))
     response = Response(
-        httpx.Response(
+        httpx2.Response(
             200,
             headers=[("Set-Cookie", "a=1"), ("Set-Cookie", "b=2"), ("Content-Type", "text/html")],
             text="Hello"
@@ -366,7 +366,7 @@ async def test_headers_round_trip_keeps_duplicates_and_case_insensitivity(tmp_pa
     # The column itself keeps duplicate headers
     async with persister._engine.begin() as conn:
         row = (await conn.execute(select(persister.responses.c.headers))).fetchone()
-    assert isinstance(row.headers, httpx.Headers)
+    assert isinstance(row.headers, httpx2.Headers)
     assert row.headers.get_list("set-cookie") == ["a=1", "b=2"]
     await persister.close()
 
@@ -385,13 +385,13 @@ async def test_non_ascii_headers_round_trip_byte_for_byte(tmp_path):
         (b"Set-Cookie", b"b=2"),
     ]
     request = Request("http://perdu.com/?k=v")
-    request.set_sent_headers(httpx.Headers([(b"X-Sent", b"caf\xe9")]))
-    response = Response(httpx.Response(200, headers=raw_response_headers, text="Hello"), "http://perdu.com/?k=v")
+    request.set_sent_headers(httpx2.Headers([(b"X-Sent", b"caf\xe9")]))
+    response = Response(httpx2.Response(200, headers=raw_response_headers, text="Hello"), "http://perdu.com/?k=v")
     await persister.save_request(request, response)
 
     async with persister._engine.begin() as conn:
         row = (await conn.execute(select(persister.responses.c.headers))).fetchone()
-    # httpx appends Content-Length and Content-Type for the text body
+    # httpx2 appends Content-Length and Content-Type for the text body
     assert row.headers.raw[:len(raw_response_headers)] == raw_response_headers
     assert row.headers["location"] == "/caf\xe9"
 
@@ -409,14 +409,14 @@ def test_headers_type_reads_legacy_json_list():
         [["content-type", "text/html"], ["location", "/été"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]]
     )
     headers = HeadersType().process_result_value(legacy, None)
-    assert isinstance(headers, httpx.Headers)
+    assert isinstance(headers, httpx2.Headers)
     assert headers["content-type"] == "text/html"
     assert headers.get_list("set-cookie") == ["a=1", "b=2"]
     assert headers.raw[1] == (b"location", "/été".encode("utf-8"))
 
 
 def test_headers_type_stores_ascii_json():
-    stored = HeadersType().process_bind_param(httpx.Headers([(b"Location", b"/caf\xe9\x00")]), None)
+    stored = HeadersType().process_bind_param(httpx2.Headers([(b"Location", b"/caf\xe9\x00")]), None)
     stored.encode("ascii")  # must not raise: portable to any database
     assert HeadersType().process_result_value(stored, None).raw == [(b"Location", b"/caf\xe9\x00")]
 
@@ -452,7 +452,7 @@ async def _session_with_two_requests(db_file) -> SqlPersister:
     await persister.set_root_url("http://perdu.com/")
     for url in ("http://perdu.com/keep?a=1", "http://perdu.com/drop?b=2"):
         request = Request(url)
-        await persister.save_request(request, Response(httpx.Response(200, text="OK"), url))
+        await persister.save_request(request, Response(httpx2.Response(200, text="OK"), url))
     await persister.close()
     return persister
 
@@ -552,7 +552,7 @@ async def test_format_2_session_gets_the_query_column_and_keeps_its_requests(tmp
     await persister.set_root_url("http://perdu.com/")
     url = "http://perdu.com/a?q=a%20b&flag"
     request = Request("http://perdu.com/a", get_params=[["q", "a b"], ["flag", None]])
-    await persister.save_request(request, Response(httpx.Response(200, text="OK"), url))
+    await persister.save_request(request, Response(httpx2.Response(200, text="OK"), url))
     # Turn the session into what format 2 wrote: no query column, the parameters are only in the params table
     async with persister._engine.begin() as conn:  # pylint: disable=protected-access
         await conn.execute(text(f"ALTER TABLE {persister.paths.name} DROP COLUMN query"))
@@ -589,7 +589,7 @@ async def test_format_3_session_gets_the_body_column_and_keeps_its_requests(tmp_
     form = Request("http://perdu.com/form", method="POST", post_params=[["q", "a b"], ["flag", None]])
     api = Request("http://perdu.com/api", method="POST", post_params='{"a": 1}', enctype="application/json")
     for request in (form, api):
-        await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+        await persister.save_request(request, Response(httpx2.Response(200, text="OK"), request.url))
     # Turn the session into what format 3 wrote: no body column, a raw body is a single marked row of params
     async with persister._engine.begin() as conn:  # pylint: disable=protected-access
         await conn.execute(text(f"ALTER TABLE {persister.paths.name} DROP COLUMN body"))
@@ -634,7 +634,7 @@ async def test_file_content_is_stored_as_bytes(tmp_path):
         method="POST",
         file_params=[["doc", ("a.txt", "caf\u00e9", "text/plain")], ["pix", ("a.bin", b"\x00\xff")]],
     )
-    await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+    await persister.save_request(request, Response(httpx2.Response(200, text="OK"), request.url))
 
     async with persister._engine.begin() as conn:  # pylint: disable=protected-access
         result = await conn.execute(text(f"SELECT typeof(value2) FROM {persister.params.name} ORDER BY position"))
@@ -659,7 +659,7 @@ async def test_format_4_session_gets_its_file_contents_as_bytes(tmp_path):
         method="POST",
         file_params=[["doc", ("a.txt", b"placeholder", "text/plain")], ["pix", ("a.bin", b"\x00\xff")]],
     )
-    await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+    await persister.save_request(request, Response(httpx2.Response(200, text="OK"), request.url))
     # Turn the session into what format 4 wrote for a content given as text: text in the column
     async with persister._engine.begin() as conn:  # pylint: disable=protected-access
         await conn.execute(
@@ -736,7 +736,7 @@ async def test_free_text_survives_the_session_database(tmp_path):
             referer=nasty,
         )
         # (a response always has a URL)
-        response = Response(httpx.Response(200, text="OK"), nasty or "-")
+        response = Response(httpx2.Response(200, text="OK"), nasty or "-")
         await persister.save_request(request, response)
         await persister.add_payload("vulnerability", "mod_test", "Test", 1, request, nasty, nasty, [], response)
 
@@ -764,7 +764,7 @@ async def test_free_text_survives_the_session_database(tmp_path):
     # A value compared with an encoded column is encoded the same way
     await persister.set_root_url(NASTY_STRINGS[4])
     assert await persister.get_root_url() == NASTY_STRINGS[4]
-    await persister.save_request(Request("http://perdu.com/100% caf\u00e9"), Response(httpx.Response(200), "u"))
+    await persister.save_request(Request("http://perdu.com/100% caf\u00e9"), Response(httpx2.Response(200), "u"))
     found = [request.path async for request, _ in persister.get_links(path="http://perdu.com/100% caf\u00e9")]
     assert found == ["http://perdu.com/100% caf\u00e9"]
     await persister.close()
@@ -779,7 +779,7 @@ async def test_format_5_session_gets_its_free_text_encoded(tmp_path):
     plain = Request("http://perdu.com/plain", get_params=[["a", "b"]], referer="http://perdu.com/")
     nasty = Request("http://perdu.com/nasty", method="POST", post_params=[["n", "v"]], enctype="text/plain")
     for request in (plain, nasty):
-        await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+        await persister.save_request(request, Response(httpx2.Response(200, text="OK"), request.url))
     await persister.add_payload("vulnerability", "mod_test", "Test", 1, nasty, "n", "info", [], None)
     # Turn the session into what format 5 wrote: the values as they are, percent signs and NUL included
     async with persister._engine.begin() as conn:  # pylint: disable=protected-access
@@ -843,11 +843,11 @@ async def test_flush_respects_foreign_keys_and_leaves_no_orphan(tmp_path):
     await persister.create()
     await persister.set_root_url("http://perdu.com/")
     crawled = Request("http://perdu.com/form?a=b", method="POST", post_params=[["c", "d"]])
-    await persister.save_request(crawled, Response(httpx.Response(200, text="OK"), crawled.url))
+    await persister.save_request(crawled, Response(httpx2.Response(200, text="OK"), crawled.url))
     crawled = [request async for request, _ in persister.get_forms()][0]
     evil = Request("http://perdu.com/form?a=evil", method="POST", post_params=[["c", "d"]])
     await persister.add_payload(
-        "vulnerability", "mod_test", "Test", 1, evil, "a", "info", [], Response(httpx.Response(500), evil.url)
+        "vulnerability", "mod_test", "Test", 1, evil, "a", "info", [], Response(httpx2.Response(500), evil.url)
     )
     await persister.set_attacked([crawled.path_id], "mod_test")
     assert await count(persister.responses) == 2
@@ -861,7 +861,7 @@ async def test_flush_respects_foreign_keys_and_leaves_no_orphan(tmp_path):
     assert await count(persister.attack_logs) == 0
 
     await persister.add_payload(
-        "vulnerability", "mod_test", "Test", 1, evil, "a", "info", [], Response(httpx.Response(500), evil.url)
+        "vulnerability", "mod_test", "Test", 1, evil, "a", "info", [], Response(httpx2.Response(500), evil.url)
     )
     await persister.flush_session()
     for table in (persister.paths, persister.params, persister.payloads, persister.attack_logs, persister.responses):
@@ -886,9 +886,9 @@ async def test_method_and_content_types_have_no_limit(tmp_path):
         enctype=enctype,
         encoding="x-user-definedé",
     )
-    await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+    await persister.save_request(request, Response(httpx2.Response(200, text="OK"), request.url))
     odd = Request("http://perdu.com/odd", method=method)
-    await persister.save_request(odd, Response(httpx.Response(200, text="OK"), odd.url))
+    await persister.save_request(odd, Response(httpx2.Response(200, text="OK"), odd.url))
 
     reloaded = [request async for request, _ in persister.get_forms()][0]
     assert reloaded.enctype == enctype
@@ -914,7 +914,7 @@ async def test_format_6_session_gets_its_short_values_encoded(tmp_path):
     get_request = Request("http://perdu.com/a?b=c")
     upload = Request("http://perdu.com/up", method="POST", file_params=[["f", ("a.bin", b"\x00", "image/png")]])
     for request in (get_request, upload):
-        await persister.save_request(request, Response(httpx.Response(200, text="OK"), request.url))
+        await persister.save_request(request, Response(httpx2.Response(200, text="OK"), request.url))
     # Turn the session into what format 6 wrote: the values as they are
     async with persister._engine.begin() as conn:  # pylint: disable=protected-access
         await conn.execute(

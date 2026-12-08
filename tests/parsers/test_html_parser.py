@@ -1,8 +1,8 @@
 import warnings
 from unittest.mock import patch
 
-import respx
-import httpx
+import respx2
+import httpx2
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from wapitiCore.net.crawler import Response
@@ -26,38 +26,38 @@ def test_parsing_xml_does_not_emit_xml_as_html_warning():
     assert not any(issubclass(w.category, XMLParsedAsHTMLWarning) for w in caught)
 
 
-@respx.mock
+@respx2.mock
 def test_absolute_root():
     with open("tests/data/absolute_root_links.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
-        resp = httpx.get(url)
+        resp = httpx2.get(url)
         page = Html(Response(resp).content, url)
 
         assert page.links == [url]
 
 
-@respx.mock
+@respx2.mock
 def test_relative_root():
     with open("tests/data/relative_root_links.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
-        resp = httpx.get(url)
+        resp = httpx2.get(url)
         page = Html(Response(resp).content, url)
 
         # We will get invalid hostnames with dots. Browsers do that too.
         assert set(page.links) == {url, "http://./", "http://../"}
 
 
-@respx.mock
+@respx2.mock
 def test_relative_links():
     with open("tests/data/relative_links.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
-        resp = httpx.get(url)
+        resp = httpx2.get(url)
         page = Html(Response(resp).content, url)
 
         assert set(page.links) == {
@@ -77,15 +77,15 @@ def test_relative_links():
         }
 
 
-@respx.mock
+@respx2.mock
 def test_other_links():
     with open("tests/data/other_links.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(
-            return_value=httpx.Response(301, text=data_body.read(), headers={"Location": "https://perdu.com/login"})
+        respx2.get(url).mock(
+            return_value=httpx2.Response(301, text=data_body.read(), headers={"Location": "https://perdu.com/login"})
         )
 
-        resp = httpx.get(url, follow_redirects=False)
+        resp = httpx2.get(url, follow_redirects=False)
         response = Response(resp)
         page = Html(response.content, url)
 
@@ -106,13 +106,13 @@ def test_other_links():
         assert page.html_redirections == ["http://perdu.com/adblock.html"]
 
 
-@respx.mock
+@respx2.mock
 def test_extra_links():
     with open("tests/data/extra_links.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
-        resp = httpx.get(url, follow_redirects=False)
+        resp = httpx2.get(url, follow_redirects=False)
         page = Html(Response(resp).content, url)
 
         assert set(page.extra_urls) == {
@@ -140,13 +140,13 @@ def test_extra_links():
         }
 
 
-@respx.mock
+@respx2.mock
 def test_meta():
     with open("tests/data/meta.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
-        resp = httpx.get(url, follow_redirects=False)
+        resp = httpx2.get(url, follow_redirects=False)
         response = Response(resp)
         assert response.md5 == "2778718d04cfa16ffd264bd76b0cf18b"
 
@@ -159,13 +159,13 @@ def test_meta():
         assert page.favicon_url == "http://perdu.com/custom.ico"
 
 
-@respx.mock
+@respx2.mock
 def test_base_relative_links():
     with open("tests/data/base_relative_links.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
-        resp = httpx.get(url)
+        resp = httpx2.get(url)
         page = Html(Response(resp).content, url)
 
         assert set(page.links) == {
@@ -189,13 +189,13 @@ def test_base_relative_links():
         }
 
 
-@respx.mock
+@respx2.mock
 def test_base_extra_links():
     with open("tests/data/base_extra_links.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(return_value=httpx.Response(200, text=data_body.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=data_body.read()))
 
-        resp = httpx.get(url, follow_redirects=False)
+        resp = httpx2.get(url, follow_redirects=False)
         page = Html(Response(resp).content, url)
 
         assert set(page.extra_urls) == {
@@ -222,15 +222,15 @@ def test_base_extra_links():
         }
 
 
-@respx.mock
+@respx2.mock
 def test_base_other_links():
     with open("tests/data/base_other_links.html", encoding="utf-8") as data_body:
         url = "http://perdu.com/"
-        respx.get(url).mock(
-            return_value=httpx.Response(301, text=data_body.read(), headers={"Location": "https://perdu.com/login"})
+        respx2.get(url).mock(
+            return_value=httpx2.Response(301, text=data_body.read(), headers={"Location": "https://perdu.com/login"})
         )
 
-        resp = httpx.get(url, follow_redirects=False)
+        resp = httpx2.get(url, follow_redirects=False)
         response = Response(resp)
         assert response.redirection_url == "https://perdu.com/login"
 

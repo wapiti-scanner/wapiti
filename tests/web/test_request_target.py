@@ -1,4 +1,4 @@
-"""The request line and the body Wapiti writes on a real socket: respx stops before the HTTP library serializes
+"""The request line and the body Wapiti writes on a real socket: respx2 stops before the HTTP library serializes
 the request."""
 import asyncio
 import re
@@ -184,7 +184,7 @@ async def test_followed_redirect_is_sent_to_its_own_target():
             response = await crawler.async_send(Request(f"{root}/redirect?a=b"), follow_redirects=True)
 
         assert response.status == 200
-        # The redirect location is resolved by httpx, like before: only our own requests are sent verbatim
+        # The redirect location is resolved by httpx2, like before: only our own requests are sent verbatim
         assert server.request_lines == [
             b"GET /redirect?a=b HTTP/1.1",
             b"GET /page?x=a+b HTTP/1.1",

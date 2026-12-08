@@ -1,10 +1,10 @@
 import asyncio
 import os
 from unittest.mock import AsyncMock
-from httpx import Response as HttpxResponse
+from httpx2 import Response as HttpxResponse
 
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.mod_spring4shell import ModuleSpring4Shell
 from wapitiCore.net.crawler import AsyncCrawler
@@ -16,7 +16,7 @@ from wapitiCore.net import Request
 payload = "class.module.classLoader[wapiti]=wapiti"
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detect_spring4shell():
 
     persister = AsyncMock()
@@ -28,8 +28,8 @@ async def test_detect_spring4shell():
     request.path_id = 1
     options = {"timeout": 10, "level": 2}
 
-    respx.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
-    respx.post("http://perdu.com/").mock(return_value=HttpxResponse(500, request=request))
+    respx2.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(return_value=HttpxResponse(500, request=request))
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -46,7 +46,7 @@ async def test_detect_spring4shell():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detect_spring4shell_get():
 
     persister = AsyncMock()
@@ -58,11 +58,11 @@ async def test_detect_spring4shell_get():
     request.path_id = 1
     options = {"timeout": 10, "level": 2}
 
-    respx.get("http://perdu.com/?class.module.classLoader[wapiti]=wapiti").mock(
+    respx2.get("http://perdu.com/?class.module.classLoader[wapiti]=wapiti").mock(
         return_value=HttpxResponse(500, request=request)
     )
-    respx.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
-    respx.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -73,7 +73,7 @@ async def test_detect_spring4shell_get():
         assert await module._check_spring4shell("POST", request, payload) is False
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_spring4shell():
 
     persister = AsyncMock()
@@ -85,8 +85,8 @@ async def test_no_spring4shell():
     request.path_id = 1
     options = {"timeout": 10, "level": 2}
 
-    respx.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
-    respx.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:

@@ -5,8 +5,8 @@ from time import sleep
 from unittest.mock import AsyncMock
 
 import pytest
-import respx
-import httpx
+import respx2
+import httpx2
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
@@ -70,10 +70,10 @@ async def test_timesql_false_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_false_positive_request_count():
-    respx.get(url__regex=r"http://perdu.com/blind_sql.php\?vuln1=sleep").mock(side_effect=httpx.ReadTimeout)
-    respx.get(url__regex=r"http://perdu.com/blind_sql.php\?vuln1=hello").mock(side_effect=httpx.ReadTimeout)
+    respx2.get(url__regex=r"http://perdu.com/blind_sql.php\?vuln1=sleep").mock(side_effect=httpx2.ReadTimeout("Mock Error"))
+    respx2.get(url__regex=r"http://perdu.com/blind_sql.php\?vuln1=hello").mock(side_effect=httpx2.ReadTimeout("Mock Error"))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/blind_sql.php?vuln1=hello%20there")
@@ -89,15 +89,15 @@ async def test_false_positive_request_count():
         # Due to the retry decorator we should have 6 requests here
         # First three to make sure the payload generate timeouts each time
         # then three more requests with timeouts to make sure the original request is a false positive
-        assert respx.calls.call_count == 6
+        assert respx2.calls.call_count == 6
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_true_positive_request_count():
-    respx.get(url__regex=r"http://perdu.com/blind_sql\.php\?vuln1=sleep").mock(side_effect=httpx.ReadTimeout)
-    respx.get(url__regex=r"http://perdu.com/blind_sql\.php\?vuln1=hello").mock(
-        return_value=httpx.Response(200, text="Hello there!")
+    respx2.get(url__regex=r"http://perdu.com/blind_sql\.php\?vuln1=sleep").mock(side_effect=httpx2.ReadTimeout("Mock Error"))
+    respx2.get(url__regex=r"http://perdu.com/blind_sql\.php\?vuln1=hello").mock(
+        return_value=httpx2.Response(200, text="Hello there!")
     )
 
     persister = AsyncMock()
@@ -114,4 +114,4 @@ async def test_true_positive_request_count():
         # Four requests should be made there:
         # Three ones due to time-based SQL injection (one for injection, two to be sure)
         # Then one request to verify that the original request doesn't raise a timeout
-        assert respx.calls.call_count == 4
+        assert respx2.calls.call_count == 4

@@ -10,7 +10,7 @@ from traceback import print_tb
 from typing import List, Dict, Optional, Set, AsyncIterator, Tuple, Type, TYPE_CHECKING
 from uuid import uuid1
 
-from httpx import RequestError, InvalidURL, __version__ as httpx_version
+from httpx2 import RequestError, InvalidURL, __version__ as httpx2_version
 
 from wapitiCore import WAPITI_VERSION
 from wapitiCore.controller.exceptions import InvalidOptionValue
@@ -460,7 +460,7 @@ class ActiveScanner:
         print_tb(traceback_, file=report)
         print(f"{exception.__class__.__name__}: {exception}", file=report)
         print(f"Occurred in {module_name} on {original_request}", file=report)
-        print(f"Wapiti {WAPITI_VERSION}. httpx {httpx_version}. OS {sys.platform}", file=report)
+        print(f"Wapiti {WAPITI_VERSION}. httpx2 {httpx2_version}. OS {sys.platform}", file=report)
 
         upload_request = Request(
             "https://wapiti3.ovh/upload.php",

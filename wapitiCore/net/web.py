@@ -23,7 +23,7 @@ from urllib.parse import urlparse as _urlparse, urlunparse, unquote, quote, quot
 from typing import Optional, List, Tuple, Union, TYPE_CHECKING
 import re
 
-import httpx
+import httpx2
 import idna
 
 from wapitiCore.main.log import logging
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 Parameters = Optional[Union[List[List[str]], str]]
 
 # Characters left as is in the path and in the query of a request target. Anything else (space, control and
-# non-ASCII characters, a few delimiters) is percent-encoded. These are the sets httpx applies to a URL.
+# non-ASCII characters, a few delimiters) is percent-encoded. These are the sets httpx2 applies to a URL.
 _TARGET_PATH_SAFE = "".join(
     chr(i) for i in range(0x20, 0x7F) if i not in (0x20, 0x22, 0x23, 0x3C, 0x3E, 0x3F, 0x60, 0x7B, 0x7D)
 )
@@ -117,7 +117,7 @@ def parse_qsl(query_string: str, encoding: str = 'utf-8', errors: str = 'replace
 
 
 def _form_value_to_str(value) -> str:
-    # Same conversion httpx applies to form values
+    # Same conversion httpx2 applies to form values
     if value is True:
         return "true"
     if value is False:
@@ -128,7 +128,7 @@ def _form_value_to_str(value) -> str:
 def encode_urlencoded_body(params) -> str:
     """Encode a list of [name, value] pairs as an application/x-www-form-urlencoded body.
 
-    Same encoding as httpx (urlencode, a space becoming '+'), but unlike passing a dict to httpx the duplicate
+    Same encoding as httpx2 (urlencode, a space becoming '+'), but unlike passing a dict to httpx2 the duplicate
     names (a=1&a=2) and the order of the parameters are kept, and a parameter without a value (None) is sent
     as a bare name like it was received, instead of name=.
     """
@@ -296,7 +296,7 @@ class Request:
             get_params: Parameters = None,
             post_params: Parameters = None,
             file_params: list = None,
-            headers: Union[httpx.Headers, dict, list] = None,
+            headers: Union[httpx2.Headers, dict, list] = None,
             encoding: str = "UTF-8",
             enctype: str = "",
             referer: str = "",
@@ -443,8 +443,8 @@ class Request:
             self._port = port
         elif url_parts.scheme == "https":
             self._port = 443
-        self._headers = httpx.Headers(headers or {})
-        self.sent_headers: Optional[httpx.Headers] = None
+        self._headers = httpx2.Headers(headers or {})
+        self.sent_headers: Optional[httpx2.Headers] = None
         self._response_content = None
         self._size = 0
         self._path_id = None
@@ -546,7 +546,7 @@ class Request:
         return buff
 
     @property
-    def headers(self) -> httpx.Headers:
+    def headers(self) -> httpx2.Headers:
         return self._headers
 
     def add_header(self, key: str, value: str):
@@ -557,7 +557,7 @@ class Request:
         """Updates headers from a dictionary or a list of tuples."""
         self._headers.update(new_headers)
 
-    def set_sent_headers(self, headers: httpx.Headers):
+    def set_sent_headers(self, headers: httpx2.Headers):
         """Set the sent HTTP headers while requesting the resource"""
         self.sent_headers = headers
 

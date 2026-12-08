@@ -3,20 +3,20 @@ import json
 from unittest.mock import patch
 
 import pytest
-import respx
-import httpx
+import respx2
+import httpx2
 
 from wapitiCore.main.getcookie import args_to_crawlerconfiguration, build_parser, getcookie_main
 from wapitiCore.net.cookies import headless_cookies_to_cookiejar
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_no_form():
     with NamedTemporaryFile("w") as json_fd:
         url = "https://www.amylandthesniffers.com/welcome/"
-        respx.get(url).mock(
-            return_value=httpx.Response(
+        respx2.get(url).mock(
+            return_value=httpx2.Response(
                 200,
                 headers=[
                     ("set-cookie", "foo=bar; Path=/"),
@@ -54,14 +54,14 @@ async def test_getcookie_no_form():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 @patch("wapitiCore.main.getcookie.getpass", return_value="letmein")
 @patch("builtins.input", side_effect=["0", "bob"])  # Mock calls to input()
 async def test_getcookie_fill_one_form(_, __):
     with NamedTemporaryFile("w") as json_fd:
         url = "https://www.vboysstockholm.com/welcome/"
-        respx.get(url).mock(
-            return_value=httpx.Response(
+        respx2.get(url).mock(
+            return_value=httpx2.Response(
                 200,
                 headers=[
                     ("set-cookie", "foo=bar; Path=/"),
@@ -76,11 +76,11 @@ async def test_getcookie_fill_one_form(_, __):
             )
         )
 
-        respx.post(
+        respx2.post(
             "https://www.vboysstockholm.com/login.php",
             data={"username": "bob", "passwd": "letmein"}
         ).mock(
-            return_value=httpx.Response(
+            return_value=httpx2.Response(
                 200,
                 headers=[
                     ("set-cookie", "dead=beef; Path=/")
@@ -116,18 +116,18 @@ async def test_getcookie_fill_one_form(_, __):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_raw_credentials():
     with NamedTemporaryFile("w") as json_fd:
         url = "https://0xdf.gitlab.io/authenticate"
-        respx.get(url).mock(return_value=httpx.Response(200))
+        respx2.get(url).mock(return_value=httpx2.Response(200))
 
-        respx.post(
+        respx2.post(
             url,
             json={"username": "ctf", "passwd": "good4u"},
             headers={"Content-Type": "application/json"},
         ).mock(
-            return_value=httpx.Response(
+            return_value=httpx2.Response(
                 200,
                 headers=[
                     ("set-cookie", "auth=true; Path=/")
@@ -163,24 +163,24 @@ async def test_getcookie_raw_credentials():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_basic_auth():
     with NamedTemporaryFile("w") as json_fd:
-        url = "https://lundberg.github.io/respx/guide/"
-        respx.get(url).mock(return_value=httpx.Response(200))
+        url = "https://lundberg.github.io/respx2/guide/"
+        respx2.get(url).mock(return_value=httpx2.Response(200))
 
         await getcookie_main(["-u", url, "-c", json_fd.name, "--auth-user", "john", "--auth-password", "doe"])
 
-        assert "Authorization" in respx.calls.last.request.headers
-        assert respx.calls.last.request.headers["Authorization"] == "Basic am9objpkb2U="
+        assert "Authorization" in respx2.calls.last.request.headers
+        assert respx2.calls.last.request.headers["Authorization"] == "Basic am9objpkb2U="
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_unreachable_page(tmp_path, caplog):
     """A page that cannot be fetched ends with an error message, not a traceback, and no file is written."""
     url = "https://unreachable.wapiti.test/login"
-    respx.get(url).mock(side_effect=httpx.ConnectError("Connection refused"))
+    respx2.get(url).mock(side_effect=httpx2.ConnectError("Connection refused"))
     cookie_file = tmp_path / "cookies.json"
 
     with pytest.raises(SystemExit) as exc_info:
@@ -192,13 +192,13 @@ async def test_getcookie_unreachable_page(tmp_path, caplog):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 @patch("builtins.input", side_effect=EOFError)
 async def test_getcookie_interactive_without_input(_, tmp_path, caplog):
     """Interactive mode with no terminal to answer (closed stdin) stops cleanly and keeps the file untouched."""
     url = "https://noinput.wapiti.test/"
-    respx.get(url).mock(
-        return_value=httpx.Response(
+    respx2.get(url).mock(
+        return_value=httpx2.Response(
             200,
             headers=[("set-cookie", "foo=bar; Path=/")],
             content="<form method='POST' action='/login'><input name='user'></form>",
@@ -216,11 +216,11 @@ async def test_getcookie_interactive_without_input(_, tmp_path, caplog):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_no_form_warns(tmp_path, caplog, capsys):
     """Without any form the operator is told so, the cookies set by the page are kept and their values not shown."""
     url = "https://noform.wapiti.test/"
-    respx.get(url).mock(return_value=httpx.Response(200, headers=[("set-cookie", "session=s3cr3t; Path=/")]))
+    respx2.get(url).mock(return_value=httpx2.Response(200, headers=[("set-cookie", "session=s3cr3t; Path=/")]))
     cookie_file = tmp_path / "cookies.json"
 
     # No path in the URL: the root path is used, as wapiti does
@@ -264,9 +264,9 @@ async def test_getcookie_invalid_url(tmp_path, caplog):
 async def run_interactive(tmp_path, page: str, answers: list, password: str = ""):
     """Run getcookie on page with the given answers and return the request sent for the chosen form."""
     url = "https://forms.wapiti.test/"
-    respx.get(url).mock(return_value=httpx.Response(200, content=page))
-    sent = respx.route(host="forms.wapiti.test").mock(
-        return_value=httpx.Response(200, headers=[("set-cookie", "session=abc; Path=/")])
+    respx2.get(url).mock(return_value=httpx2.Response(200, content=page))
+    sent = respx2.route(host="forms.wapiti.test").mock(
+        return_value=httpx2.Response(200, headers=[("set-cookie", "session=abc; Path=/")])
     )
     with patch("builtins.input", side_effect=answers), \
             patch("wapitiCore.main.getcookie.getpass", return_value=password) as mocked_getpass:
@@ -276,7 +276,7 @@ async def run_interactive(tmp_path, page: str, answers: list, password: str = ""
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_get_form(tmp_path):
     """The fields of a GET form are asked and sent in the query string."""
     page = "<form action='/auth' method='get'><input name='user'><input type='password' name='pin'></form>"
@@ -288,7 +288,7 @@ async def test_getcookie_get_form(tmp_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_keeps_hidden_fields_and_no_made_up_password(tmp_path):
     """A hidden field keeps the value of the page without asking, an empty password is not given a made-up value."""
     page = (
@@ -305,7 +305,7 @@ async def test_getcookie_keeps_hidden_fields_and_no_made_up_password(tmp_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_multipart_form_with_file(tmp_path):
     """A multipart form is sent as multipart, with the file chosen by the operator."""
     upload = tmp_path / "avatar.png"
@@ -324,7 +324,7 @@ async def test_getcookie_multipart_form_with_file(tmp_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_unknown_enctype(tmp_path):
     """Like a browser, a form with an enctype browsers do not know is sent urlencoded."""
     page = "<form action='/login' method='post' enctype='application/json'><input name='user'></form>"
@@ -335,7 +335,7 @@ async def test_getcookie_unknown_enctype(tmp_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_skips_forms_without_fields(tmp_path):
     """A form without any field sending a value is not offered (it used to end in an IndexError)."""
     page = (
@@ -356,15 +356,15 @@ LOGIN_PAGE = (
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_form_credentials(tmp_path, capsys):
     """--form-user/--form-password log in through the login form of -u, without asking anything."""
     url = "https://login.wapiti.test/"
-    respx.get(url).mock(
-        return_value=httpx.Response(200, headers=[("set-cookie", "pre=1; Path=/")], content=LOGIN_PAGE)
+    respx2.get(url).mock(
+        return_value=httpx2.Response(200, headers=[("set-cookie", "pre=1; Path=/")], content=LOGIN_PAGE)
     )
-    login = respx.post("https://login.wapiti.test/login").mock(
-        return_value=httpx.Response(
+    login = respx2.post("https://login.wapiti.test/login").mock(
+        return_value=httpx2.Response(
             200,
             headers=[("set-cookie", "session=abc; Path=/")],
             content="<a href='/logout.php'>Logout</a>",
@@ -384,12 +384,12 @@ async def test_getcookie_form_credentials(tmp_path, capsys):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_form_credentials_with_form_url(tmp_path, caplog):
     """--form-url gives the login page when it is not -u, an unconfirmed login is reported."""
-    respx.get("https://login.wapiti.test/account/login").mock(return_value=httpx.Response(200, content=LOGIN_PAGE))
-    respx.post("https://login.wapiti.test/login").mock(
-        return_value=httpx.Response(200, headers=[("set-cookie", "session=abc; Path=/")], content="Welcome")
+    respx2.get("https://login.wapiti.test/account/login").mock(return_value=httpx2.Response(200, content=LOGIN_PAGE))
+    respx2.post("https://login.wapiti.test/login").mock(
+        return_value=httpx2.Response(200, headers=[("set-cookie", "session=abc; Path=/")], content="Welcome")
     )
     cookie_file = tmp_path / "cookies.json"
 
@@ -406,7 +406,7 @@ async def test_getcookie_form_credentials_with_form_url(tmp_path, caplog):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_getcookie_form_script(tmp_path):
     """--form-script runs the authentication plugin and saves the cookies it obtained."""
     script = tmp_path / "auth.py"
@@ -420,8 +420,8 @@ async def test_getcookie_form_script(tmp_path):
         "        crawler_configuration.cookies = crawler.cookie_jar\n",
         encoding="utf-8",
     )
-    sso = respx.post("https://script.wapiti.test/sso").mock(
-        return_value=httpx.Response(200, headers=[("set-cookie", "token=xyz; Path=/")])
+    sso = respx2.post("https://script.wapiti.test/sso").mock(
+        return_value=httpx2.Response(200, headers=[("set-cookie", "token=xyz; Path=/")])
     )
     cookie_file = tmp_path / "cookies.json"
 

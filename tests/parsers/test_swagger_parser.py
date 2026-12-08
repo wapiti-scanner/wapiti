@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-import httpx
-import respx
+import httpx2
+import respx2
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.parsers.swagger import Swagger
@@ -11,7 +11,7 @@ from wapitiCore.net import Request
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_swagger_parser_as_url_json():
     url = "http://petstore.swagger.io/v2/swagger.json"
     crawler_configuration = CrawlerConfiguration(Request("https://petstore.swagger.io/"), timeout=1)
@@ -23,7 +23,7 @@ async def test_swagger_parser_as_url_json():
 
     test_path = Path(__file__).parent / "data" / "petstore_20250320.json"
     with test_path.open(encoding="utf-8") as file_obj:
-        respx.get(url).mock(return_value=httpx.Response(200, text=file_obj.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=file_obj.read()))
 
     assert {
                "https://petstore.swagger.io/v2/pet",
@@ -44,7 +44,7 @@ async def test_swagger_parser_as_url_json():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_swagger_parser_as_url_yaml():
     url = "http://petstore.swagger.io/v2/swagger.yaml"
     crawler_configuration = CrawlerConfiguration(Request("https://petstore.swagger.io/"), timeout=1)
@@ -56,7 +56,7 @@ async def test_swagger_parser_as_url_yaml():
 
     test_path = Path(__file__).parent / "data" / "petstore_20250320.yaml"
     with test_path.open(encoding="utf-8") as file_obj:
-        respx.get(url).mock(return_value=httpx.Response(200, text=file_obj.read()))
+        respx2.get(url).mock(return_value=httpx2.Response(200, text=file_obj.read()))
 
     assert {
                "https://petstore.swagger.io/v2/pet",

@@ -4,8 +4,8 @@ from subprocess import Popen
 from time import sleep
 import sys
 
-import respx
-import httpx
+import respx2
+import httpx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -163,13 +163,13 @@ async def test_request_object():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_redirect():
     slyfx = "http://www.slyfx.com/"
     disney = "http://www.disney.com/"
 
-    respx.get(slyfx).mock(return_value=httpx.Response(301, headers={"Location": disney}, text="Back to disneyland"))
-    respx.get(disney).mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.get(slyfx).mock(return_value=httpx2.Response(301, headers={"Location": disney}, text="Back to disneyland"))
+    respx2.get(disney).mock(return_value=httpx2.Response(200, text="Hello there"))
 
     crawler_configuration = CrawlerConfiguration(Request(slyfx))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -190,7 +190,7 @@ async def test_redirect():
 
 def test_request_headers():
     req = Request("http://perdu.com/")
-    assert req.headers == httpx.Headers()
+    assert req.headers == httpx2.Headers()
 
     # Test add_header
     req.add_header("User-Agent", "Wapiti/3.x")
@@ -281,7 +281,7 @@ def test_request_headers():
             Request("http://perdu.com/", headers={"User-Agent": "Wapiti"}),
             '''GET / HTTP/1.1
     user-agent: Custom''',
-            httpx.Headers({"User-Agent": "Custom"})
+            httpx2.Headers({"User-Agent": "Custom"})
         ),
         (
             # The request line is the one that is sent: dot segments kept, unsafe characters encoded
@@ -297,7 +297,7 @@ def test_request_headers():
     content-type: application/x-www-form-urlencoded; charset=utf-8
 
     a=b+c&d=%26''',
-            httpx.Headers({"Host": "perdu.com", "Content-Type": "application/x-www-form-urlencoded; charset=utf-8"})
+            httpx2.Headers({"Host": "perdu.com", "Content-Type": "application/x-www-form-urlencoded; charset=utf-8"})
         ),
         (
             Request("http://perdu.com/", method="POST", post_params="<a/>", enctype="text/xml"),
@@ -305,7 +305,7 @@ def test_request_headers():
     content-type: text/xml
 
     <a/>''',
-            httpx.Headers({"Content-Type": "text/xml"})
+            httpx2.Headers({"Content-Type": "text/xml"})
         ),
         (
             # The parts are separated by the boundary that was sent
@@ -328,7 +328,7 @@ def test_request_headers():
 
     GIF89a
     --abcd1234--''',
-            httpx.Headers({"Content-Type": "multipart/form-data; boundary=abcd1234"})
+            httpx2.Headers({"Content-Type": "multipart/form-data; boundary=abcd1234"})
         ),
     ]
 )
