@@ -70,7 +70,7 @@ PROXY AND AUTHENTICATION OPTIONS:
 .IP "\(bu" 4
 \fB\-\-browser\-login\fR [\fIURL\fR]
 .IP "\(bu" 4
-\fB\-c\fR, \fB\-\-cookie\fR \fICOOKIE_FILE_OR_BROWSER_NAME\fR
+\fB\-c\fR, \fB\-\-cookie\fR \fICOOKIE_FILE\fR
 .IP "\(bu" 4
 \fB\-C\fR, \fB\-\-cookie\-value\fR \fICOOKIE_VALUE\fR
 .IP "\(bu" 4
@@ -330,11 +330,11 @@ Open a Firefox window on the given URL (default is the URL given with \fB\-u\fR)
 .br
 A graphical display is required\. On a server, log in with wapiti\-getcookie(1) on your workstation and copy the cookie file\. A session kept in the local storage of the browser instead of a cookie is not picked up: pass the token with \fB\-\-jwt\fR or \fB\-H\fR\.
 .IP "\(bu" 4
-\fB\-c\fR, \fB\-\-cookie\fR \fICOOKIE_FILE_OR_BROWSER_NAME\fR
+\fB\-c\fR, \fB\-\-cookie\fR \fICOOKIE_FILE\fR
 .br
 Load cookies from a Wapiti JSON cookie file\. See wapiti\-getcookie(1) for more information\.
 .br
-You can also import cookies from your browser by passing "chrome" or "firefox" as value (MS Edge is not supported)\.
+To log in through a browser, use \fB\-\-browser\-login\fR\.
 .IP "\(bu" 4
 \fB\-C\fR, \fB\-\-cookie\-value\fR \fICOOKIE_VALUE\fR
 .br

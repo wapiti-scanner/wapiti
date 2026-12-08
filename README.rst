@@ -65,7 +65,7 @@ Browsing features
 + Multiple safeguards against scan endless-loops (for example, limit of values for a parameter).
 + Possibility to set the first URLs to explore (even if not in scope).
 + Can exclude some URLs of the scan and attacks (eg: logout URL).
-+ Import cookies from your Chrome or Firefox browser or using the `wapiti-getcookie` tool.
++ Import cookies using the `wapiti-getcookie` tool.
 + Can activate / deactivate SSL certificates verification.
 + Try to extract URLs from javascript (very basic JS interpreter).
 + HTML5 aware (understand recent HTML tags).
