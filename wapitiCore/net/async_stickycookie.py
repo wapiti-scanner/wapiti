@@ -9,16 +9,28 @@ from wapitiCore.net.proxy.flow import Flow, is_expired_cookie
 TOrigin = Tuple[str, int, str]
 
 
+def default_path(target: str) -> str:
+    """The path of a cookie set without a valid Path attribute, see RFC 6265 section 5.1.4.
+
+    It is the directory of the request path, as browsers and http.cookiejar do: storing it with "/" instead
+    gave two cookies of the same name once the server set it again during the attack phase.
+    """
+    path = target.split("?", 1)[0].split("#", 1)[0]
+    if not path.startswith("/") or path.count("/") == 1:
+        return "/"
+    return path[:path.rindex("/")]
+
+
 def ckey(attrs: Dict[str, str], f: Flow) -> TOrigin:
     """
         Returns a (domain, port, path) tuple.
     """
     domain = f.request.host
-    path = "/"
+    path = attrs.get("path", "")
+    if not path.startswith("/"):
+        path = default_path(f.request.target)
     if "domain" in attrs:
         domain = attrs["domain"]
-    if "path" in attrs:
-        path = attrs["path"]
     return domain, f.request.port, path
 
 
