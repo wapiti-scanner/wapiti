@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from wapitiCore.net import Request
-from wapitiCore.net.async_stickycookie import AsyncStickyCookie
+from wapitiCore.net.async_stickycookie import AsyncStickyCookie, default_path
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.cookies import mitm_jar_to_cookiejar
 from wapitiCore.net.intercepting_explorer import (
@@ -315,9 +315,9 @@ class TestInterceptingExplorer:
             ]),
         )
         await addon.response(flow)
+        # Without a Path attribute, the path is the directory of the request (RFC 6265)
         assert dict(addon.jar) == {
-            ("example.com", 443, "/app"): {"session": "abc"},
-            ("example.com", 443, "/"): {"lang": "fr"},
+            ("example.com", 443, "/app"): {"session": "abc", "lang": "fr"},
         }
 
         # Cookies are sent back according to their path
@@ -326,22 +326,29 @@ class TestInterceptingExplorer:
         assert sorted(flow.request.headers["cookie"].split("; ")) == ["lang=fr", "session=abc"]
 
         flow = Flow(make_request("GET", "https://example.com/"))
+        flow.response = make_response(200, b"", {"Set-Cookie": "lang=en"})
         await addon.request(flow)
-        assert flow.request.headers["cookie"] == "lang=fr"
+        assert "cookie" not in flow.request.headers
+        await addon.response(flow)
+        assert addon.jar[("example.com", 443, "/")] == {"lang": "en"}
 
         flow = Flow(make_request("GET", "https://elsewhere.org/"))
         await addon.request(flow)
         assert "cookie" not in flow.request.headers
 
         # A cookie is removed when the server expires it
-        flow = Flow(make_request("GET", "https://example.com/logout"))
+        flow = Flow(make_request("GET", "https://example.com/app/logout"))
         flow.response = make_response(200, b"", {"Set-Cookie": "lang=; Expires=Thu, 01 Jan 1970 00:00:00 GMT"})
         await addon.response(flow)
-        assert dict(addon.jar) == {("example.com", 443, "/app"): {"session": "abc"}}
+        assert dict(addon.jar) == {
+            ("example.com", 443, "/app"): {"session": "abc"},
+            ("example.com", 443, "/"): {"lang": "en"},
+        }
 
         cookies = list(mitm_jar_to_cookiejar(addon.jar))
-        assert [(cookie.name, cookie.value, cookie.domain, cookie.path) for cookie in cookies] == [
-            ("session", "abc", ".example.com", "/app")
+        assert sorted((cookie.name, cookie.value, cookie.domain, cookie.path) for cookie in cookies) == [
+            ("lang", "en", ".example.com", "/"),
+            ("session", "abc", ".example.com", "/app"),
         ]
 
     @pytest.mark.asyncio
@@ -848,3 +855,18 @@ def test_mitm_to_wapiti_request_keeps_the_bytes_of_the_body():
     request = mitm_to_wapiti_request(proxy_request(b"\x89PNG\xff", "application/octet-stream"))
     assert request.body_bytes == b"\x89PNG\xff"
     assert request.enctype == "application/octet-stream"
+
+
+@pytest.mark.parametrize(
+    "target, path",
+    [
+        ("/", "/"),
+        ("/index.php", "/"),
+        ("/other_mock/index.wiki.jsp.html", "/other_mock"),
+        ("/a/b/?x=/y/z", "/a/b"),
+        ("/a/b#frag/ment", "/a"),
+        ("*", "/"),
+    ],
+)
+def test_default_cookie_path(target, path):
+    assert default_path(target) == path
