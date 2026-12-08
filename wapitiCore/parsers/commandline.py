@@ -127,8 +127,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-c", "--cookie",
         help=(
-            "Set a JSON cookie file to use. "
-            "You can also pass 'firefox' or 'chrome' to load cookies from your browser."
+            "Set a JSON cookie file to use (see wapiti-getcookie). "
+            "To log in through a browser, use --browser-login."
         ),
         default=argparse.SUPPRESS,
         metavar="COOKIE_FILE"

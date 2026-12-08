@@ -25,7 +25,6 @@ from dataclasses import replace
 from hashlib import sha256
 from time import gmtime, strftime
 from typing import List, Deque
-import browser_cookie3
 from playwright.async_api import async_playwright, Error as PlaywrightError
 
 from wapitiCore import WAPITI_VERSION
@@ -464,23 +463,6 @@ class Wapiti:
             json_cookie.load(cookie)
             cookiejar = json_cookie.cookiejar(self.server)
             self.crawler_configuration.cookies = cookiejar
-
-    def load_browser_cookies(self, browser_name: str):
-        """Load session cookies from a browser"""
-        browser_name = browser_name.lower()
-        if browser_name == "firefox":
-            cookiejar = browser_cookie3.firefox()
-        elif browser_name == "chrome":
-            cookiejar = browser_cookie3.chrome()
-            # There is a bug with version 0.11.4 of browser_cookie3 and we have to overwrite expiration date
-            # Upgrading to latest version gave more errors so let's keep an eye on future releases
-            for cookie in cookiejar:
-                cookie.expires = None
-        else:
-            raise InvalidOptionValue('--cookie', browser_name)
-
-        # Browsers store dotless hosts (localhost, [::1]) as is, http.cookiejar would never send their cookies
-        self.crawler_configuration.cookies = jsoncookie.with_cookie_domains(cookiejar)
 
     def set_drop_cookies(self):
         self.crawler_configuration.drop_cookies = True

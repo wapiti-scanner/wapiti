@@ -51,7 +51,7 @@ PROXY AND AUTHENTICATION OPTIONS:
   * `--form-script` <FILENAME>
   * `-sf`, `--side-file` <FILENAME>
   * `--browser-login` [<URL>]
-  * `-c`, `--cookie` <COOKIE_FILE_OR_BROWSER_NAME>
+  * `-c`, `--cookie` <COOKIE_FILE>
   * `-C`, `--cookie-value` <COOKIE_VALUE>
   * `--jwt` <JWT>
   * `--drop-set-cookie`
@@ -225,9 +225,9 @@ OTHER OPTIONS:
     cookie file. A session kept in the local storage of the browser instead of a cookie is not picked up: pass the 
     token with `--jwt` or `-H`.
 
-  * `-c`, `--cookie` <COOKIE_FILE_OR_BROWSER_NAME>  
+  * `-c`, `--cookie` <COOKIE_FILE>  
     Load cookies from a Wapiti JSON cookie file. See wapiti-getcookie(1) for more information.  
-    You can also import cookies from your browser by passing "chrome" or "firefox" as value (MS Edge is not supported).
+    To log in through a browser, use `--browser-login`.
 
   * `-C`, `--cookie-value` <COOKIE_VALUE>  
     Set cookies from a valid user cookies.  

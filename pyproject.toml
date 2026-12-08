@@ -35,7 +35,6 @@ dependencies = [
     "aiosqlite>=0.22.1,<0.23",
     "playwright>=1.50,<2.0",
     "beautifulsoup4>=4.12,<5.0",
-    "browser-cookie3>=0.19,<0.21",
     "cryptography>=42.0",
     "dnspython>=2.6,<3.0",
     "h11>=0.16,<1.0",

@@ -17,7 +17,6 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
-import copy
 import json
 import re
 from http.cookiejar import Cookie, CookieJar
@@ -37,21 +36,6 @@ def cookie_domain(host: str) -> str:
     if "." not in host.lstrip("."):
         return host + ".local"
     return host
-
-
-def with_cookie_domains(cookie_jar: CookieJar) -> CookieJar:
-    """Return a copy of cookie_jar where host-only cookies get the domain http.cookiejar expects for their host.
-
-    Browsers store the host of a cookie as is (localhost, [::1]), see cookie_domain().
-    Domain cookies (with a leading dot) keep their domain so they are still sent to subdomains.
-    """
-    fixed_jar = CookieJar()
-    for cookie in cookie_jar:
-        cookie = copy.copy(cookie)
-        if not cookie.domain.startswith("."):
-            cookie.domain = cookie_domain(cookie.domain)
-        fixed_jar.set_cookie(cookie)
-    return fixed_jar
 
 
 class JsonCookie:

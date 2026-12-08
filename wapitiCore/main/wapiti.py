@@ -391,7 +391,10 @@ async def wapiti_main():
             if os.path.isfile(args.cookie):
                 wap.set_cookie_file(args.cookie)
             elif args.cookie.lower() in ("chrome", "firefox"):
-                wap.load_browser_cookies(args.cookie)
+                raise InvalidOptionValue(
+                    "-c",
+                    f"{args.cookie}: cookies are no longer read from your browser, log in with --browser-login instead"
+                )
             else:
                 raise InvalidOptionValue("-c", args.cookie)
 
