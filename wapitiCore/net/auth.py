@@ -18,6 +18,7 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import sys
 import json
+import select
 from http.cookiejar import CookieJar
 from typing import Tuple, List, Dict, Optional
 import asyncio
@@ -33,14 +34,19 @@ from playwright.async_api import async_playwright, Error as PlaywrightError
 
 from wapitiCore.net import Request, Response
 from wapitiCore.parsers.html_parser import Html
-from wapitiCore.main.log import logging, log_green, log_orange
+from wapitiCore.main.log import logging, log_blue, log_green, log_orange
 from wapitiCore.net.classes import CrawlerConfiguration, FormCredential, RawCredential
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.cookies import headless_cookies_to_cookiejar
 from wapitiCore.net.scope import Scope
 from wapitiCore.net.web import urlparse
 
+if sys.platform == "win32":
+    import msvcrt
+
 DEFAULT_PORTS = {"http": 80, "https": 443}
+# How often the browser opened by --browser-login is checked, in seconds
+BROWSER_LOGIN_POLL_INTERVAL = 0.5
 
 
 def _host_and_port(url: str) -> Tuple[Optional[str], Optional[int]]:
@@ -399,3 +405,117 @@ async def authenticate_with_side_file(
 
         logging.error("[!] %s with URL %s", type(exception).__name__, url)
         return None
+
+
+def _enter_pressed() -> bool:
+    """Tell, without blocking, whether the operator pressed Enter in the terminal since the last call."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return False
+
+    if sys.platform == "win32":
+        while msvcrt.kbhit():
+            if msvcrt.getwch() in ("\r", "\n"):
+                return True
+        return False
+
+    # The terminal is in canonical mode: stdin only becomes readable once a whole line was typed
+    readable, _, _ = select.select([sys.stdin], [], [], 0)
+    if readable:
+        sys.stdin.readline()
+        return True
+    return False
+
+
+def _has_cookie_for(cookie_jar: CookieJar, url: str) -> bool:
+    hostname = (urlparse(url).hostname or "").lower()
+    for cookie in cookie_jar:
+        domain = cookie.domain.lstrip(".").lower()
+        if hostname == domain or hostname.endswith("." + domain):
+            return True
+    return False
+
+
+async def _wait_for_browser_login(browser, context) -> List[Dict]:
+    """Wait until the operator closes every window of the browser or presses Enter, return the cookies then."""
+    cookies = []
+    while browser.is_connected():
+        try:
+            # Read at each turn so the cookies are kept even if the operator quits Firefox instead of closing it
+            cookies = await context.cookies()
+        except PlaywrightError:
+            break
+
+        if not context.pages or _enter_pressed():
+            break
+
+        await asyncio.sleep(BROWSER_LOGIN_POLL_INTERVAL)
+    return cookies
+
+
+async def authenticate_in_browser(
+        crawler_configuration: CrawlerConfiguration,
+        login_url: str,
+        target_url: str,
+) -> Optional[CookieJar]:
+    """
+    Open a visible browser window on login_url and let the operator log in by hand (SSO, captcha, 2FA...).
+    The cookies the browser holds when the operator is done are returned and set in crawler_configuration.
+    """
+    proxy_settings = None
+    if crawler_configuration.proxy:
+        proxy_settings = {"server": crawler_configuration.proxy}
+
+    try:
+        async with async_playwright() as p:
+            browser = await p.firefox.launch(
+                headless=False,
+                proxy=proxy_settings,
+                firefox_user_prefs={
+                    "network.proxy.allow_hijacking_localhost": True,
+                    "devtools.jsonview.enabled": False,
+                }
+            )
+            try:
+                context = await browser.new_context(ignore_https_errors=True)
+                page = await context.new_page()
+                try:
+                    await page.goto(
+                        login_url,
+                        timeout=crawler_configuration.timeout * 1000,
+                        wait_until="domcontentloaded"
+                    )
+                except (PlaywrightError, asyncio.TimeoutError) as exception:
+                    # The window stays open, the operator may reload the page or browse to the login page
+                    log_orange("[!] {} while loading {}", type(exception).__name__, login_url)
+
+                log_blue(
+                    "Log in using the browser window, then close the window or press Enter here "
+                    "to continue with the cookies of the browser."
+                )
+                headless_cookies = await _wait_for_browser_login(browser, context)
+            finally:
+                if browser.is_connected():
+                    await browser.close()
+
+    except PlaywrightError as exception:
+        logging.error("[!] Unable to open the browser: %s", str(exception).strip().splitlines()[0])
+        logging.error(
+            "[!] --browser-login needs a graphical display and the Firefox browser of Playwright "
+            "(install it with wapiti-install-headless-browser)"
+        )
+        return None
+
+    if not headless_cookies:
+        logging.error("[!] The browser holds no cookie, the login did not work or the browser was quit too early")
+        return None
+
+    cookie_jar = headless_cookies_to_cookiejar(headless_cookies)
+    if not _has_cookie_for(cookie_jar, target_url):
+        log_orange(
+            "[!] No cookie was set for {}. If the application keeps its session in the local storage of the "
+            "browser, pass the token with --jwt or -H instead",
+            urlparse(target_url).hostname,
+        )
+
+    crawler_configuration.cookies = cookie_jar
+    return cookie_jar

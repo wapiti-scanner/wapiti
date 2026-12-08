@@ -33,8 +33,8 @@ from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration, FormCredential
 from wapitiCore.parsers.html_parser import Html, HtmlForm, HtmlFormField, get_input_field_value
 from wapitiCore.net import Request
-from wapitiCore.net.auth import (async_fetch_login_page, async_try_form_login, authenticate_with_side_file,
-                                 load_form_script, login_with_raw_data)
+from wapitiCore.net.auth import (async_fetch_login_page, async_try_form_login, authenticate_in_browser,
+                                 authenticate_with_side_file, load_form_script, login_with_raw_data)
 from wapitiCore.net.web import urlparse
 from wapitiCore.main.log import logging, configure as configure_logging
 from wapitiCore.parsers.commandline import (add_authentication_arguments, form_credential_from_args,
@@ -350,6 +350,16 @@ async def getcookie_main(arguments):
             logging.error("The login with the side file failed, no cookie was saved")
             sys.exit(1)
 
+    if "browser_login" in args:
+        login_url = args.browser_login or args.url
+        parts_login = urlparse(login_url)
+        if parts_login.scheme not in ("http", "https") or not parts_login.netloc:
+            logging.error("Invalid URL given to --browser-login, please give a complete URL with protocol scheme.")
+            sys.exit(2)
+        if await authenticate_in_browser(crawler_configuration, login_url, args.url) is None:
+            logging.error("The login in the browser failed, no cookie was saved")
+            sys.exit(1)
+
     if "form_script" in args:
         await load_form_script(args.form_script, crawler_configuration, form_credential, args.headless)
     elif raw_credential:
@@ -358,7 +368,7 @@ async def getcookie_main(arguments):
         await login_with_raw_data(crawler_configuration, raw_credential)
     elif form_credential:
         await login_with_form_credential(crawler_configuration, form_credential, args.headless)
-    elif "side_file" not in args:
+    elif "side_file" not in args and "browser_login" not in args:
         # No login option given, let the operator fill a form of the page
         page_source, page_url = await fetch_page(crawler_configuration, args.url, args.headless)
         try:

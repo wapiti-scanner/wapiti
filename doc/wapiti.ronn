@@ -50,6 +50,7 @@ PROXY AND AUTHENTICATION OPTIONS:
   * `--form-enctype` <ENCTYPE>
   * `--form-script` <FILENAME>
   * `-sf`, `--side-file` <FILENAME>
+  * `--browser-login` [<URL>]
   * `-c`, `--cookie` <COOKIE_FILE_OR_BROWSER_NAME>
   * `-C`, `--cookie-value` <COOKIE_VALUE>
   * `--jwt` <JWT>
@@ -215,6 +216,14 @@ OTHER OPTIONS:
 
   * `-sf`, `--side-file` <FILENAME>  
     Use a .side file generated using Selenium IDE to perform an authenticated scan.
+
+  * `--browser-login` [<URL>]  
+    Open a Firefox window on the given URL (default is the URL given with `-u`) and let you log in by hand, whatever 
+    the login involves (SSO, captcha, two-factor authentication...). Close the window, or press Enter in the terminal, 
+    once you are logged in: the scan then starts with the cookies of the browser.  
+    A graphical display is required. On a server, log in with wapiti-getcookie(1) on your workstation and copy the 
+    cookie file. A session kept in the local storage of the browser instead of a cookie is not picked up: pass the 
+    token with `--jwt` or `-H`.
 
   * `-c`, `--cookie` <COOKIE_FILE_OR_BROWSER_NAME>  
     Load cookies from a Wapiti JSON cookie file. See wapiti-getcookie(1) for more information.  
