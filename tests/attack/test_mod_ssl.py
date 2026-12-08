@@ -1,7 +1,8 @@
 from multiprocessing import Process
 import os
+import socket
 import sys
-from time import sleep
+from time import monotonic, sleep
 import http.server
 import ssl
 from unittest.mock import AsyncMock
@@ -51,7 +52,17 @@ def run_around_tests():
     process = Process(target=https_server, args=(pem_directory,))
     process.start()
 
-    sleep(.5)
+    # Starting the process takes longer since Python 3.14 (forkserver is the default on Linux): wait for the port
+    deadline = monotonic() + 10
+    while True:
+        try:
+            with socket.create_connection(("127.0.0.1", 4443), timeout=1):
+                break
+        except OSError:
+            if monotonic() > deadline:
+                process.kill()
+                raise
+            sleep(.1)
     yield
     process.kill()
 
