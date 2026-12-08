@@ -16,8 +16,36 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
-from typing import List, Dict
+from typing import List, Dict, Optional
 from http.cookiejar import CookieJar, Cookie
+
+from wapitiCore.net.jsoncookie import cookie_domain
+
+
+def jar_domain(host: str) -> str:
+    """The domain to give in a CookieJar to a cookie a browser or the proxy stored for host.
+
+    http.cookiejar never sends a cookie of a dotless host (localhost, intranet, [::1]) unless its domain is
+    host.local, see jsoncookie.cookie_domain. Other hosts get a leading dot as before.
+    """
+    host = host.lstrip(".")
+    if ":" in host and not host.startswith("["):
+        # The proxy gives IPv6 addresses without brackets
+        host = f"[{host}]"
+    if "." not in host:
+        return cookie_domain(host)
+    return "." + host
+
+
+def _jar_port(host: str, port: int) -> Optional[str]:
+    """The port restricting a cookie of the proxy jar, None when the cookie must be sent whatever the port.
+
+    Port 0 is how the proxy jar stores cookies given without a port. http.cookiejar cannot read the port of an
+    IPv6 address ([::1]:8080): restricting the port there would keep the cookie from ever being sent.
+    """
+    if not port or ":" in host:
+        return None
+    return str(port)
 
 
 def headless_cookies_to_cookiejar(headless_cookies: List[Dict]) -> CookieJar:
@@ -41,7 +69,7 @@ def headless_cookies_to_cookiejar(headless_cookies: List[Dict]) -> CookieJar:
             value=cookie_dict["value"],
             port=cookie_dict.get("port"),
             port_specified=False,
-            domain=hostname if hostname.startswith(".") else "." + hostname,
+            domain=jar_domain(hostname),
             domain_specified=True,
             domain_initial_dot=False,
             path=cookie_dict["path"],
@@ -72,9 +100,9 @@ def mitm_jar_to_cookiejar(cookies: dict) -> CookieJar:
                 version=0,
                 name=key,
                 value=value,
-                port=str(port),
+                port=_jar_port(hostname, port),
                 port_specified=False,
-                domain=hostname if hostname.startswith(".") else "." + hostname,
+                domain=jar_domain(hostname),
                 domain_specified=True,
                 domain_initial_dot=False,
                 path=path,

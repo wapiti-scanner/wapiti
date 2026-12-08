@@ -1,5 +1,8 @@
 from operator import attrgetter
 
+import httpx
+import pytest
+
 from wapitiCore.net.cookies import headless_cookies_to_cookiejar, mitm_jar_to_cookiejar
 
 
@@ -67,3 +70,45 @@ def test_mitm_jar_to_cookiejar():
     assert cookies[3].name == "tc_cj_v2_cmp"
     assert cookies[3].value == "deadbeef"
     assert cookies[3].domain == ".ovh.commander1.com"
+
+
+SENT_TO_HOSTS = [
+    # url, host stored by the browser or the proxy, port stored by the proxy
+    ("http://localhost:8080/", "localhost", 8080),
+    ("http://intranet/", "intranet", 80),
+    ("http://[::1]:8080/", "[::1]", 8080),
+    ("http://[::1]:8080/", "::1", 8080),
+    ("http://127.0.0.1/", "127.0.0.1", 80),
+    ("http://www.example.test/", "www.example.test", 80),
+    ("http://app.example.test/", ".example.test", 80),
+]
+
+
+@pytest.mark.parametrize("url, host, _", SENT_TO_HOSTS)
+def test_headless_cookies_are_sent(url, host, _):
+    """Cookies of a headless login (--browser-login, --side-file...) are sent to dotless hosts too."""
+    jar = headless_cookies_to_cookiejar([
+        {"name": "session", "value": "1", "domain": host, "path": "/", "secure": False, "httpOnly": True}
+    ])
+    assert httpx.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1"
+
+
+@pytest.mark.parametrize("url, host, port", SENT_TO_HOSTS)
+def test_mitm_cookies_are_sent(url, host, port):
+    """Cookies set during an intercepted crawl are still sent during the attack phase."""
+    jar = mitm_jar_to_cookiejar({(host, port, "/"): {"session": "1"}})
+    assert httpx.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1"
+
+
+@pytest.mark.parametrize(
+    "port, url, sent",
+    [
+        # The proxy jar stores the cookies given without a port with port 0
+        (0, "http://www.example.test:8080/", True),
+        (8080, "http://www.example.test:8080/", True),
+        (8080, "http://www.example.test:9090/", False),
+    ],
+)
+def test_mitm_cookies_port(port, url, sent):
+    jar = mitm_jar_to_cookiejar({("www.example.test", port, "/"): {"session": "1"}})
+    assert (httpx.Client(cookies=jar).build_request("GET", url).headers.get("cookie") == "session=1") is sent
