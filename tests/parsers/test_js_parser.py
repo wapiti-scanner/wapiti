@@ -64,3 +64,21 @@ def test_html_comments():
     )
 
     assert page.js_redirections == ["http://perdu.com/secret"]
+
+
+def test_location_calls_templates_and_window_open_arguments():
+    assert extract_js_redirections("window.location.replace('/a');") == ["/a"]
+    assert extract_js_redirections('location.assign( "/b" )') == ["/b"]
+    assert extract_js_redirections("top.location.href=`/c`;") == ["/c"]
+    assert extract_js_redirections("window.open('/d', '_blank', 'width=1');") == ["/d"]
+
+
+def test_location_calls_false_positives():
+    for script in (
+        "location.replace(target);",
+        "location.assign('/a' + suffix);",
+        "location = `/a${suffix}`;",
+        "window.open(url, 'name');",
+        "window.open('/a' + suffix, 'name');",
+    ):
+        assert not extract_js_redirections(script)
