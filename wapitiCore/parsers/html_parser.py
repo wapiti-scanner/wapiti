@@ -54,6 +54,13 @@ CONNECT_ERROR_REGEX = r'(invalid|'\
                       r'erreur)'
 
 
+# Time, then url=, then the URL, optionally quoted. Anything after a closing quote is not part of it.
+META_REFRESH_URL = re.compile(
+    r"""url\s*=\s*(?:"(?P<dq>[^"]*)"?|'(?P<sq>[^']*)'?|(?P<bare>.*))""",
+    flags=re.I,
+)
+
+
 def not_empty(original_function):
     def wrapped(*args, **kwargs):
         generator = original_function(*args, **kwargs)
@@ -458,10 +465,12 @@ class Html:
     @property
     def title(self) -> str:
         """Returns the content of the title HTML tag"""
-        if self.soup.head is not None:
-            title = self.soup.head.title
-            if title is not None:
-                return title.text
+        # Pages without a head element (fragments, hand-written pages) still have a title
+        title = self.soup.head.title if self.soup.head is not None else None
+        if title is None:
+            title = self.soup.title
+        if title is not None:
+            return title.text
         return ""
 
     @property
@@ -618,16 +627,9 @@ class Html:
         urls = set()
         for meta_tag in self.soup.find_all("meta", attrs={"content": True, "http-equiv": True}):
             if meta_tag and meta_tag["http-equiv"].lower() == "refresh":
-                content_str = meta_tag["content"]
-                content_str_length = len(meta_tag["content"])
-                url_eq_idx = content_str.lower().find("url=")
-
-                if url_eq_idx >= 0:
-                    if content_str[url_eq_idx + 4] in ("\"", "'"):
-                        url_eq_idx += 1
-                        if content_str.endswith(("\"", "'")):
-                            content_str_length -= 1
-                    url = content_str[url_eq_idx + 4:content_str_length]
+                match = META_REFRESH_URL.search(meta_tag["content"])
+                if match:
+                    url = next((part for part in match.group("dq", "sq", "bare") if part), "").strip()
                     if url:
                         urls.add(self._make_absolute(url))
         return [url for url in urls if url]

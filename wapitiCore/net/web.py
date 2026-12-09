@@ -207,7 +207,9 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     @param allow_fragments: Must be set to True if URLs with anchors must be kept
     @rtype: str
     """
-    if not url.strip():
+    # Browsers ignore the spaces around an href or src value
+    url = url.strip()
+    if not url:
         return ""
 
     current_url_parts = urlparse(base)
