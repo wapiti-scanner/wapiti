@@ -5,7 +5,7 @@ import sys
 from time import monotonic, sleep
 import http.server
 import ssl
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from datetime import datetime, timedelta, UTC
 
 import httpx
@@ -23,7 +23,7 @@ from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.attack.mod_ssl import (
     ModuleSsl, extract_altnames,
     match_address, check_ocsp_must_staple, check_ev_certificate, process_vulnerabilities, process_bad_protocols,
-    simple_precisedelta
+    simple_precisedelta, process_error, process_cert_info
 )
 
 
@@ -255,6 +255,98 @@ async def test_process_bad_protocols():
     assert [
        (4, 'The following protocols are deprecated and/or insecure and should be deactivated: SSLv2, TLSv1.0')
     ] == results
+
+
+def _broken_ssl_xml() -> str:
+    base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
+    with open(os.path.join(base_dir, "..", "tests/data/ssl/broken_ssl.xml"), encoding="utf-8") as xml_file:
+        return xml_file.read()
+
+
+SSLSCAN_ERROR_XML = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<document title="SSLScan Results" version="2.1.3"><error>Could not resolve hostname broken.ssl.</error></document>'
+)
+
+
+@pytest.mark.asyncio
+async def test_sslscan_error(tmp_path):
+    xml_file = tmp_path / "error.xml"
+    xml_file.write_text(SSLSCAN_ERROR_XML)
+    # The error element has no children: it used to be ignored
+    assert process_error(str(xml_file)) == "Could not resolve hostname broken.ssl."
+    assert [info async for info in process_cert_info(str(xml_file))] == []
+
+    xml_file.write_text(_broken_ssl_xml())
+    assert process_error(str(xml_file)) == ""
+
+    # An error about a single test doesn't discard the rest of the report
+    xml_file.write_text(_broken_ssl_xml().replace(
+        "<certificates>", "<error><![CDATA[Could not set cipher.]]></error>\n <certificates>"
+    ))
+    assert process_error(str(xml_file)) == ""
+    assert (INFO_LEVEL, "Issuer: Thawte TLS RSA CA G1") in [info async for info in process_cert_info(str(xml_file))]
+
+
+@pytest.mark.asyncio
+async def test_process_cert_info_without_subject(tmp_path):
+    xml_file = tmp_path / "no_subject.xml"
+    xml_file.write_text(
+        _broken_ssl_xml()
+        .replace("<subject><![CDATA[broken.ssl]]></subject>", "")
+        .replace("<altnames><![CDATA[DNS:whatever.ssl]]></altnames>", "<altnames/>")
+    )
+    results = [info async for info in process_cert_info(str(xml_file))]
+    assert (INFO_LEVEL, "Issuer: Thawte TLS RSA CA G1") in results
+    # Without subject nor alternative name, nothing matches the target
+    assert (CRITICAL_LEVEL, "Requested hostname doesn't match those in the certificate") in results
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "network_error",
+    [ConnectionRefusedError(), ConnectionResetError(), socket.timeout(), ssl.SSLError("handshake failure")],
+)
+async def test_process_sslscan_survives_network_errors_and_removes_its_file(network_error):
+    xml_files = []
+
+    def fake_sslscan(command, **_kwargs):
+        xml_file = next(arg for arg in command if arg.startswith("--xml=")).split("=", 1)[1]
+        xml_files.append(xml_file)
+        with open(xml_file, "w", encoding="utf-8") as output:
+            output.write(_broken_ssl_xml())
+
+    crawler_configuration = CrawlerConfiguration(Request("https://broken.ssl/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleSsl(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
+        with patch("wapitiCore.attack.mod_ssl.subprocess.run", side_effect=fake_sslscan), \
+                patch("wapitiCore.attack.mod_ssl.get_certificate", side_effect=network_error):
+            results = [info async for info in module.process_sslscan("broken.ssl", 443)]
+
+    # The certificate check is skipped, the rest of the sslscan report is still used
+    assert (4, "Server is vulnerable to Heartbleed attack via TLSv1.0") in results
+    assert len(xml_files) == 1
+    assert not os.path.exists(xml_files[0])
+
+
+@pytest.mark.asyncio
+async def test_process_sslscan_removes_its_file_on_error():
+    xml_files = []
+
+    def fake_sslscan(command, **_kwargs):
+        xml_file = next(arg for arg in command if arg.startswith("--xml=")).split("=", 1)[1]
+        xml_files.append(xml_file)
+        with open(xml_file, "w", encoding="utf-8") as output:
+            output.write(SSLSCAN_ERROR_XML)
+
+    crawler_configuration = CrawlerConfiguration(Request("https://broken.ssl/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleSsl(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
+        with patch("wapitiCore.attack.mod_ssl.subprocess.run", side_effect=fake_sslscan):
+            assert [info async for info in module.process_sslscan("broken.ssl", 443)] == []
+
+    assert len(xml_files) == 1
+    assert not os.path.exists(xml_files[0])
 
 
 @pytest.mark.parametrize("delta, expected", [
