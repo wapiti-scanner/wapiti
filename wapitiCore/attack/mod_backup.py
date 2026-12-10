@@ -128,7 +128,10 @@ class ModuleBackup(Attack):
 
                 raw_payload = raw_payload.replace("[FILE_NAME]", request.file_name)
                 raw_payload = raw_payload.replace("[FILE_NOEXT]", splitext(request.file_name)[0])
-                url = page.replace(request.file_name, raw_payload)
+                # Only the file name changes: it may also appear in the host, the port or a directory.
+                # The rest of the path is kept as sent (no dirname(), it would merge duplicate slashes).
+                directory, last_segment = page.rsplit("/", 1)
+                url = f"{directory}/{raw_payload}{last_segment.removeprefix(request.file_name)}"
             else:
                 if "[FILE_" in raw_payload:
                     continue

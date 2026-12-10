@@ -45,6 +45,34 @@ async def test_whole_stuff():
 
 @pytest.mark.asyncio
 @respx.mock
+async def test_only_the_file_name_is_replaced():
+    # The file name also appears in the host, the port and a directory
+    respx.get("http://512.perdu.com:512/512/512.bak").mock(return_value=httpx.Response(200, text="password = 123456"))
+    respx.get("http://512.perdu.com:512/512/512").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx.get(url__startswith="http://512.perdu.com:512/512/").mock(return_value=httpx.Response(404))
+
+    persister = AsyncMock()
+
+    request = Request("http://512.perdu.com:512/512/512")
+    request.path_id = 1
+    response = Response(
+        httpx.Response(status_code=200, headers={"content-type": "text/html"}),
+        url="http://512.perdu.com:512/512/512"
+    )
+
+    crawler_configuration = CrawlerConfiguration(Request("http://512.perdu.com:512/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleBackup(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        module.do_get = True
+        await module.attack(request, response)
+
+    # Every request stayed in the directory of the file (respx refuses any other URL)
+    assert all(call.request.url.path.startswith("/512/") for call in respx.calls)
+    assert persister.add_payload.call_args_list[0][1]["request"].url == "http://512.perdu.com:512/512/512.bak"
+
+
+@pytest.mark.asyncio
+@respx.mock
 async def test_false_positive():
     respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text="Hello there"))
     respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(200, text="Default webpage"))
@@ -157,3 +185,33 @@ async def test_attack_skip_when_response_too_similar():
         await module.attack(request, response)
 
     persister.add_payload.assert_not_called()
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("url, expected", [
+    ("http://perdu.com/a//b.php", "http://perdu.com/a//b.php.bak"),
+    ("http://perdu.com//b.php", "http://perdu.com//b.php.bak"),
+    ("http://perdu.com/a/b.php;x=1", "http://perdu.com/a/b.php.bak;x=1"),
+    ("http://perdu.com/a/b%20c.php", "http://perdu.com/a/b%20c.php.bak"),
+])
+async def test_rest_of_the_path_is_kept(url, expected):
+    def backup_found(request):
+        # Compare the raw target: respx URL patterns don't keep a double slash at the start of the path
+        found = str(request.url).startswith("http://perdu.com/") and request.url.raw_path.decode() == expected[16:]
+        return httpx.Response(200, text="<?php $password = \"s3cr3t\";") if found else httpx.Response(404, text="nope")
+
+    respx.route().mock(side_effect=backup_found)
+
+    persister = AsyncMock()
+    request = Request(url)
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleBackup(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        module.do_get = True
+        await module.attack(request, Response(httpx.Response(200, text="page"), url=url))
+
+    assert persister.add_payload.call_count == 1
+    assert persister.add_payload.call_args_list[0][1]["request"].url == expected
