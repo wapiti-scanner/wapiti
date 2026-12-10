@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import signal
 import sys
 from enum import Enum
@@ -121,6 +122,7 @@ class ActiveScanner:
         self._bug_report = True
         self._max_attack_time = None
         self._user_choice = UserChoice.CONTINUE
+        self._menu_shown = False
         self._modules: Dict[str, Type[Attack]] = self._load_attack_modules()
 
     @staticmethod
@@ -333,6 +335,29 @@ class ActiveScanner:
         """
         Attack handler for Ctrl+C interruption.
         """
+        if self._menu_shown:
+            # Second Ctrl+C while the menu waits for an answer: interrupt that read (handled below)
+            raise KeyboardInterrupt
+
+        self._menu_shown = True
+        try:
+            try:
+                choice = self._ask_user_choice()
+            except (EOFError, RuntimeError, OSError, KeyboardInterrupt):
+                # No answer can be read: standard input is closed (non-interactive run) or lost, standard output
+                # is broken, or a second Ctrl+C interrupted the menu. Stop and write the report.
+                with contextlib.suppress(OSError, KeyboardInterrupt):
+                    print("No answer can be read, generating the report.")
+                choice = UserChoice.REPORT
+
+            self._user_choice = choice
+            if choice != UserChoice.CONTINUE and self._current_attack_task is not None:
+                self._current_attack_task.cancel()
+        finally:
+            self._menu_shown = False
+
+    @staticmethod
+    def _ask_user_choice() -> UserChoice:
         print("Attack process was interrupted. Do you want to:")
         print("\tr) stop everything here and generate the (R)eport")
         print("\tn) move to the (N)ext attack module (if any)")
@@ -341,11 +366,7 @@ class ActiveScanner:
 
         while True:
             try:
-                self._user_choice = UserChoice(input("? ").strip().lower())
-                if self._user_choice != UserChoice.CONTINUE:
-                    if self._current_attack_task is not None:
-                        self._current_attack_task.cancel()
-                return
+                return UserChoice(input("? ").strip().lower())
             except (UnicodeDecodeError, ValueError):
                 print("Invalid choice. Valid choices are r, n, q, and c.")
 
