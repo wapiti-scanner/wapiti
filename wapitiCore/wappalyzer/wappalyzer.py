@@ -387,8 +387,10 @@ class Wappalyzer:
         self._metas = defaultdict(list)
         for attribute, value in self.html.multi_meta:
             self._metas[attribute].append(value)
-        # Cookies can't have multiple values but we must keep a dict->list format
-        self._cookies = {key: [value] for key, value in web_content.cookies.items()}
+        # Same with cookies: several cookies may share a name (other path or domain), cookies.items() would raise
+        self._cookies = defaultdict(list)
+        for cookie in web_content.cookies.jar:
+            self._cookies[cookie.name].append(cookie.value)
 
         # Get cookies from the request headers (sent cookies)
         if web_content._response.request is not None:

@@ -286,3 +286,23 @@ def test_applicationdata_null_categories_raises():
     with mock.patch("builtins.open", _make_mock_open(files)):
         with pytest.raises(ApplicationDataException):
             ApplicationData("categories.txt", "groups.txt", "technologies.txt")
+
+
+def test_cookies_sharing_a_name():
+    application_data = MagicMock()
+    response = Response(
+        httpx.Response(
+            200,
+            headers=[
+                ("set-cookie", "market_id=1; Path=/"),
+                ("set-cookie", "market_id=2; Path=/shop"),
+                ("set-cookie", "lang=fr"),
+            ],
+            text="<html></html>",
+            request=httpx.Request("GET", "http://perdu.com/shop/item"),
+        ),
+    )
+
+    wappalyzer = Wappalyzer(application_data, response, {})
+    assert sorted(wappalyzer._cookies["market_id"]) == ["1", "2"]  # pylint: disable=protected-access
+    assert wappalyzer._cookies["lang"] == ["fr"]  # pylint: disable=protected-access
