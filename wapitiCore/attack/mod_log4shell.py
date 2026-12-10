@@ -338,6 +338,12 @@ class ModuleLog4Shell(Attack):
             logging.error("Error: DNS server %s is unreachable", self._dns_host)
             self.finished = True
             return False
+        except dns.resolver.NoAnswer:
+            # The wapiti DNS endpoint always answers "true" or "false": an answer without TXT record means
+            # something else answers (wrong --dns-endpoint, intercepted DNS), no payload can be verified
+            logging.error("Error: DNS server %s doesn't answer like a wapiti DNS endpoint", self._dns_host)
+            self.finished = True
+            return False
         except dns.resolver.NXDOMAIN:
             return False
 
