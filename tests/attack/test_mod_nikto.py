@@ -12,6 +12,7 @@ from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.attack.mod_nikto import ModuleNikto
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_whole_stuff():
@@ -62,6 +63,7 @@ async def test_whole_stuff():
         )
         assert "Remote File Inclusion (RFI)" in persister.add_payload.call_args_list[1][1]["info"]
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_false_positives():
