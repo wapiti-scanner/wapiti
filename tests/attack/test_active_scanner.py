@@ -88,6 +88,78 @@ def test_handle_user_interruption(user_input, expected_choice, should_cancel):
         scanner._current_attack_task.cancel.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "read_error",
+    [EOFError("EOF when reading a line"), RuntimeError("input(): lost sys.stdin"), OSError("Bad file descriptor")],
+    ids=["closed stdin", "lost stdin", "bad stdin"],
+)
+def test_handle_user_interruption_without_answer_generates_the_report(read_error):
+    scanner = ActiveScanner(MagicMock(), MagicMock())
+    scanner._current_attack_task = MagicMock()
+    scanner._current_attack_task.cancel = MagicMock()
+
+    with patch("builtins.input", side_effect=read_error):
+        scanner.handle_user_interruption(None, None)
+
+    assert scanner._user_choice == UserChoice.REPORT
+    scanner._current_attack_task.cancel.assert_called_once()
+
+
+def test_second_ctrl_c_while_the_menu_waits_generates_the_report():
+    scanner = ActiveScanner(MagicMock(), MagicMock())
+    scanner._current_attack_task = MagicMock()
+    scanner._current_attack_task.cancel = MagicMock()
+
+    def second_ctrl_c(_prompt):
+        # The signal handler runs again while input() waits
+        scanner.handle_user_interruption(None, None)
+        return "c"
+
+    with patch("builtins.input", side_effect=second_ctrl_c):
+        scanner.handle_user_interruption(None, None)
+
+    # The answer typed after the second Ctrl+C is never read
+    assert scanner._user_choice == UserChoice.REPORT
+    scanner._current_attack_task.cancel.assert_called_once()
+    # The next Ctrl+C shows the menu again
+    with patch("builtins.input", return_value="c"):
+        scanner.handle_user_interruption(None, None)
+    assert scanner._user_choice == UserChoice.CONTINUE
+
+
+def test_broken_standard_output_generates_the_report():
+    scanner = ActiveScanner(MagicMock(), MagicMock())
+    scanner._current_attack_task = MagicMock()
+    scanner._current_attack_task.cancel = MagicMock()
+
+    # Neither the menu nor the fallback message can be printed (output piped to a closed reader)
+    with patch("builtins.print", side_effect=BrokenPipeError()), patch("builtins.input") as mock_input:
+        scanner.handle_user_interruption(None, None)
+
+    mock_input.assert_not_called()
+    assert scanner._user_choice == UserChoice.REPORT
+    scanner._current_attack_task.cancel.assert_called_once()
+
+
+def test_second_ctrl_c_while_the_menu_is_printed_generates_the_report():
+    scanner = ActiveScanner(MagicMock(), MagicMock())
+    scanner._current_attack_task = MagicMock()
+    scanner._current_attack_task.cancel = MagicMock()
+    printed = []
+
+    def second_ctrl_c_on_first_line(*args, **_kwargs):
+        printed.append(args)
+        if len(printed) == 1:
+            scanner.handle_user_interruption(None, None)
+
+    with patch("builtins.print", side_effect=second_ctrl_c_on_first_line), patch("builtins.input") as mock_input:
+        scanner.handle_user_interruption(None, None)
+
+    mock_input.assert_not_called()
+    assert scanner._user_choice == UserChoice.REPORT
+    scanner._current_attack_task.cancel.assert_called_once()
+
+
 def test_handle_user_interruption_invalid_then_valid():
     scanner = ActiveScanner(MagicMock(), MagicMock())
     scanner._current_attack_task = MagicMock()
