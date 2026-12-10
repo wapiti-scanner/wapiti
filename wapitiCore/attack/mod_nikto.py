@@ -184,6 +184,11 @@ class ModuleNikto(Attack):
                     tasks.remove(task)
 
     async def process_line(self, line):
+        if len(line) < 10 or not line[3] or not line[5]:
+            # Truncated or hand-edited database line: testing it with missing or cut conditions
+            # would give false positives (an empty match condition is found in every response)
+            return
+
         # Extract data from line
         osv_id, path, method = line[1], line[3], line[4]
         vuln_desc = line[10] if len(line) > 10 else ""

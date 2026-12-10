@@ -10,6 +10,7 @@ Unreleased
     Fixes: the backup module only replaces the file name of the URL, not its other occurrences in the host, the port or a directory
     Fixes: the wapp module no longer crashes on a response setting several cookies with the same name
     Fixes: the ssl module reports sslscan errors, survives refused or reset connections and certificates without subject, and removes its temporary file (also on Windows)
+    Fixes: the nikto module skips truncated database lines instead of crashing
 
 07/12/2026
     Wapiti 3.3.6
