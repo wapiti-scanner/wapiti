@@ -121,6 +121,13 @@ async def test_verify_dns():
         with mock.patch.object(Resolver, "resolve", side_effect=dns.resolver.NXDOMAIN()):
             assert await module._verify_dns("foobar") is False
 
+        assert not module.finished
+
+        # The server answers without any TXT record: it isn't a wapiti DNS endpoint, the module stops
+        with mock.patch.object(Resolver, "resolve", side_effect=dns.resolver.NoAnswer()):
+            assert await module._verify_dns("foobar") is False
+        assert module.finished
+
 
 @pytest.mark.asyncio
 @respx.mock

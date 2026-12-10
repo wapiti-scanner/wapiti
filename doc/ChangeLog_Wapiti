@@ -6,6 +6,7 @@ Unreleased
     Fixes: the intercepting proxy gives cookies set without a Path the directory of the request (RFC 6265) instead of /, so they are no longer sent twice
     Fixes: parameters excluded with -r are also removed from the URLs of forms (fields of GET forms, query string of the action)
     Fixes: the htp module stops with one error message when its database can't be downloaded, instead of crashing on every request
+    Fixes: the log4shell module stops with an error message instead of crashing when the DNS endpoint answers without a TXT record
 
 07/12/2026
     Wapiti 3.3.6
