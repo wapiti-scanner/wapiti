@@ -98,6 +98,7 @@ async def test_update_with_modules(mock_update):
             mock_update.assert_called_once_with("wapp,nikto")
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @mock.patch("wapitiCore.main.wapiti.is_valid_url")
 async def test_update_with_not_valid_url(mock_valid_url):

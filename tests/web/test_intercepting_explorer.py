@@ -524,7 +524,10 @@ class TestInterceptingExplorer:
         stop_event = asyncio.Event()
         crawler_config = CrawlerConfiguration(Request("http://example.com"))
         scope = Scope(Request("http://example.com"), "folder")
-        explorer = InterceptingExplorer(crawler_config, scope, stop_event, mitm_port=8080, headless=headless)
+        # The seed fallback would fetch example.com for real once the headless crawl is over
+        explorer = InterceptingExplorer(
+            crawler_config, scope, stop_event, mitm_port=8080, headless=headless, seed_fallback=False
+        )
 
         async def mock_proxy(*args, **kwargs):  # pylint: disable=unused-argument
             stop_event.set()

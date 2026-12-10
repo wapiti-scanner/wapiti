@@ -68,7 +68,13 @@ def run_around_tests():
 
 
 @pytest.mark.asyncio
+@respx.mock
 async def test_ssl_scanner():
+    # The test HTTPS server is real, the certificate transparency lookup is not
+    respx.route(host="127.0.0.1").pass_through()
+    respx.get(url__startswith="https://crt.sh/?q=").mock(
+        return_value=httpx.Response(200, text="<html><body>Certificate not found: None found</body></html>")
+    )
     persister = AsyncMock()
     request = Request("https://127.0.0.1:4443/")
     request.path_id = 42
@@ -100,6 +106,18 @@ async def test_ssl_scanner():
             parameter=None,
             wstg=["WSTG-CRYP-01"],
             info="Requested hostname doesn't match those in the certificate",
+            response=None
+        )
+
+        persister.add_payload.assert_any_call(
+            payload_type="vulnerability",
+            module="ssl",
+            category="TLS/SSL misconfigurations",
+            level=HIGH_LEVEL,
+            request=request,
+            parameter=None,
+            wstg=["WSTG-CRYP-01"],
+            info="Certificate transparency: No",
             response=None
         )
 

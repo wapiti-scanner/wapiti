@@ -19,6 +19,7 @@ from wapitiCore.net import Request
 # pylint: disable=too-many-lines,protected-access
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_false_positive():
@@ -53,6 +54,7 @@ async def test_false_positive():
         assert not persister.add_payload.call_count
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_url_detection():
@@ -114,6 +116,7 @@ async def test_url_detection():
         assert sorted(results) == sorted(expected_results)
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_html_detection():
@@ -152,6 +155,7 @@ async def test_html_detection():
         )
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_dom_detection():
@@ -210,6 +214,7 @@ async def test_dom_detection():
             assert arg[1]["info"] in expected_result
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_script_detection():
@@ -248,6 +253,7 @@ async def test_script_detection():
         )
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_cookies_detection():
@@ -286,6 +292,7 @@ async def test_cookies_detection():
         )
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_cookies_whatever_value_detection():
@@ -327,6 +334,7 @@ async def test_cookies_whatever_value_detection():
         )
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_headers_detection():
@@ -365,6 +373,7 @@ async def test_headers_detection():
         )
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_meta_detection():
@@ -583,6 +592,7 @@ async def test_multi_detection():
             )
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_implies_detection():
@@ -626,6 +636,7 @@ async def test_implies_detection():
         )
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_vulnerabilities():
@@ -672,6 +683,7 @@ async def test_vulnerabilities():
         assert persister.add_payload.call_args_list[3][1]["category"] == "Fingerprint web server"
 
 
+@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
 async def test_merge_with_and_without_redirection():
