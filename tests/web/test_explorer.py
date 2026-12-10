@@ -300,6 +300,45 @@ async def test_explorer_extract_links_keeps_the_query_string_as_given():
 
 @pytest.mark.asyncio
 @respx.mock
+async def test_explorer_extract_links_removes_forbidden_parameters_from_forms():
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), drop_cookies=True)
+    scope = Scope(Request("http://perdu.com/"), "folder")
+    explorer = Explorer(crawler_configuration, scope, Event())
+    explorer.forbidden_parameters = {"sid"}
+
+    respx.get("http://perdu.com/").mock(
+        return_value=httpx.Response(
+            200,
+            text=(
+                '<html><body>'
+                '<form action="/search"><input name="q" value="a b"><input type="hidden" name="sid" value="42">'
+                '</form>'
+                '<form method="POST" action="/login?sid=42&amp;lang=%E9">'
+                '<input name="user" value="admin"><input type="hidden" name="sid" value="42"></form>'
+                '</body></html>'
+            ),
+        )
+    )
+
+    request = Request("http://perdu.com/")
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        response = await crawler.async_send(request)
+        results = list(explorer.extract_links(response, request))
+
+    # The form actions are also followed as links, without the fields of the forms
+    search = [req for req in results if req.path == "http://perdu.com/search" and req.get_params]
+    assert [(req.method, req.url) for req in search] == [("GET", "http://perdu.com/search?q=a%20b")]
+
+    # The query string of the action is filtered in its wire form, the body of the form is left as is
+    login = [req for req in results if req.method == "POST"]
+    assert len(login) == 1
+    assert login[0].url == "http://perdu.com/login?lang=%E9"
+    assert login[0].post_params == [["user", "admin"], ["sid", "42"]]
+    assert login[0].referer == "http://perdu.com/"
+
+
+@pytest.mark.asyncio
+@respx.mock
 async def test_explorer_extract_links_from_js():
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), drop_cookies=True)
     scope = Scope(Request("http://perdu.com/"), "folder")

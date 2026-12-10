@@ -108,6 +108,31 @@ def filter_query_string(
     return "&".join(kept)
 
 
+def remove_forbidden_parameters(request: Request, bad_params: set) -> Request:
+    """Return a request made from a form without the parameters to ignore in its query string.
+
+    The fields of a GET form and the query string of a form action end up in the URL, like the parameters
+    of a link: they get the same filtering. The query string is filtered in its wire form, the body is kept."""
+    if not any(name in bad_params for name, __ in request.get_params_ref):
+        return request
+
+    query_string = filter_query_string(request.query, bad_params, max_occurrences=len(request.get_params_ref))
+    url = request.path
+    if query_string:
+        url += f"?{query_string}"
+
+    return Request(
+        url,
+        method=request.method,
+        post_params=request.post_params,
+        file_params=request.file_params,
+        encoding=request.encoding,
+        referer=request.referer,
+        link_depth=request.link_depth,
+        enctype=request.enctype,
+    )
+
+
 class Explorer:
     def __init__(
             self,
@@ -386,7 +411,7 @@ class Explorer:
 
             for form in html.iter_forms():
                 for form_request in form.to_requests():
-                    # TODO: apply bad_params filtering in form URLs
+                    form_request = remove_forbidden_parameters(form_request, self._bad_params)
                     if self._scope.check(form_request):
                         if form_request.hostname not in self._hostnames:
                             form_request.link_depth = 0
