@@ -52,6 +52,19 @@ jobs:
     - name: Install dependencies
       run: |
         sudo apt-get update
+        # Some ubuntu-26.04 runner images come without the Ubuntu archive in their APT sources (only the
+        # Microsoft repository): sslscan, from universe, can't be found then. Add the archive in that case only.
+        if ! apt-cache show sslscan > /dev/null 2>&1; then
+          . /etc/os-release
+          printf '%s\n' \
+            'Types: deb' \
+            'URIs: http://azure.archive.ubuntu.com/ubuntu/' \
+            "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-security" \
+            'Components: main universe' \
+            'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
+            | sudo tee /etc/apt/sources.list.d/ubuntu-archive.sources
+          sudo apt-get update
+        fi
         sudo apt-get install php-cli php-xml sslscan -y --no-install-recommends
         python -m pip install --upgrade pip
         pip install -U setuptools
