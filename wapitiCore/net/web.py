@@ -451,8 +451,6 @@ class Request:
         self._size = 0
         self._path_id = None
 
-    # TODO: hashable objects should be read-only. Currently the Mutator get a deepcopy of params to play with but
-    # having read-only params in Request class would be more Pythonic. More work on the Mutator in a future version ?
     def __hash__(self):
         if self._cached_hash is None:
             get_kv = tuple(tuple(param) for param in self._get_params)
