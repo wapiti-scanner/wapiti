@@ -146,3 +146,42 @@ async def test_short_nikto_db_line_does_not_crash():
         module.NIKTO_DB = "temp_nikto_db_short"
         await module.attack(request)
         os.unlink(temp_nikto_db)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_truncated_nikto_db_lines_are_skipped(tmp_path):
+    respx.route(host="perdu.com").mock(return_value=httpx.Response(404, text="Hello there"))
+
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    (tmp_path / ModuleNikto.NIKTO_DB).write_text(
+        # Header line, skipped by the module
+        '"nikto_id","osvdb","tuning","uri","method","match","match_or","match_and","fail","fail_or","summary"\n'
+        # Complete line, without description nor POST data
+        '"003270","539","d","/catinfo1","GET","Hello","","","",""\n'
+        # Stops before the fail conditions
+        '"003271","539","d","/catinfo2","GET","Hello","","",""\n'
+        # Empty match condition: found in every response
+        '"003272","539","d","/catinfo3","GET","","","","",""\n'
+        # Empty path
+        '"003273","539","d","","GET","Hello","","","",""\n'
+        # Stops before the match condition
+        '"003274","539","d","/catinfo4"\n',
+        encoding="utf-8",
+    )
+
+    request = Request("http://perdu.com/")
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleNikto(crawler, persister, {"timeout": 10, "level": 2, "tasks": 20}, crawler_configuration)
+        module.do_get = True
+        await module.attack(request)
+
+    # Only the complete line is tested, and it is reported
+    paths = {call.request.url.path for call in respx.calls}
+    assert "/catinfo1" in paths
+    assert not paths & {"/catinfo2", "/catinfo3", "/catinfo4"}
+    assert persister.add_payload.call_count == 1
