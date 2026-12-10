@@ -16,6 +16,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 # https://badssl.com/ can help to test the module
+import contextlib
 import fnmatch
 import os
 import socket
@@ -146,17 +147,21 @@ async def process_cert_info(xml_file: str) -> AsyncIterator[Tuple[int, str]]:
     tree = ET.parse(xml_file)
     root = tree.getroot()
 
-    target = root.find(".//ssltest").get("sniname")
+    ssltest = root.find(".//ssltest")
+    if ssltest is None:
+        return
+
+    target = ssltest.get("sniname") or ssltest.get("host", "")
 
     # Extract certificate information
     for cert in root.findall(".//certificate"):
-        subject = cert.find("subject").text
+        subject = cert.findtext("subject") or ""
         message = f"Certificate subject: {subject}"
         log_blue(message)
         yield INFO_LEVEL, message
 
         alt_names_tag = cert.find("altnames")
-        if alt_names_tag is not None and alt_names_tag.text.strip():
+        if alt_names_tag is not None and (alt_names_tag.text or "").strip():
             alt_names = extract_altnames(alt_names_tag.text)
             message = f"Alt. names: {', '.join(alt_names)}"
             log_blue(message)
@@ -164,7 +169,7 @@ async def process_cert_info(xml_file: str) -> AsyncIterator[Tuple[int, str]]:
         else:
             alt_names = []
 
-        message = f"Issuer: {cert.find('issuer').text}"
+        message = f"Issuer: {cert.findtext('issuer') or ''}"
         log_blue(message)
         yield INFO_LEVEL, message
 
@@ -260,10 +265,14 @@ def process_error(xml_file: str) -> str:
     try:
         tree = ET.parse(xml_file)
         root = tree.getroot()
+        if root.find(".//ssltest") is not None:
+            # The scan ran: an error there is about a single test, the rest of the report is usable
+            return ""
         error = root.find(".//error")
-        if error:
-            return error.text
-        return ""
+        # An element without children is falsy: compare to None
+        if error is not None and (error.text or "").strip():
+            return error.text.strip()
+        return "sslscan didn't scan the server"
     except (ET.ParseError, FileNotFoundError, OSError, IOError) as exception:
         return "Error parsing sslscan XML output:" + str(exception)
 
@@ -406,31 +415,40 @@ class ModuleSsl(Attack):
             yield HIGH_LEVEL, message
 
     async def process_sslscan(self, hostname: str, port: int) -> AsyncIterator[Tuple[int, str]]:
+        # Closed before sslscan writes it: Windows can't remove a file that is still open
         with tempfile.NamedTemporaryFile("r", suffix=".xml", delete=False) as temp_file:
-            sslscan_command = ["sslscan", "--iana-names", "--ocsp", f"--xml={temp_file.name}", f"{hostname}:{port}"]
+            xml_file = temp_file.name
+
+        try:
+            sslscan_command = ["sslscan", "--iana-names", "--ocsp", f"--xml={xml_file}", f"{hostname}:{port}"]
             try:
                 subprocess.run(sslscan_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             except subprocess.CalledProcessError as exception:
                 log_red("Error running sslscan: " + str(exception))
                 return
 
-            error = process_error(temp_file.name)
+            error = process_error(xml_file)
             if error:
                 log_red(error)
-            else:
-                async for info in process_cert_info(temp_file.name):
+                return
+
+            async for info in process_cert_info(xml_file):
+                yield info
+            try:
+                async for info in self.process_cert_features(hostname, port):
                     yield info
-                try:
-                    async for info in self.process_cert_features(hostname, port):
-                        yield info
-                except ssl.SSLError:
-                    log_red("Could not get extra information about the certificate due to SSL errors")
-                except (socket.timeout, socket.gaierror):
-                    log_red("Could not get extra information about the certificate due to network errors")
-                async for info in process_vulnerabilities(temp_file.name):
-                    yield info
-                async for info in process_cipher_suites2(temp_file.name):
-                    yield info
-                async for info in process_bad_protocols(temp_file.name):
-                    yield info
-                os.unlink(temp_file.name)
+            except ssl.SSLError:
+                log_red("Could not get extra information about the certificate due to SSL errors")
+            except OSError:
+                # Timeout, name resolution, connection refused or reset...
+                log_red("Could not get extra information about the certificate due to network errors")
+            async for info in process_vulnerabilities(xml_file):
+                yield info
+            async for info in process_cipher_suites2(xml_file):
+                yield info
+            async for info in process_bad_protocols(xml_file):
+                yield info
+        finally:
+            # Another process (antivirus, indexer) may still hold it on Windows
+            with contextlib.suppress(OSError):
+                os.unlink(xml_file)
