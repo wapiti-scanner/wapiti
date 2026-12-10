@@ -347,7 +347,7 @@ async def test_attack():
     ]
 
     future_init_db = asyncio.Future()
-    future_init_db.set_result(None)
+    future_init_db.set_result(True)
 
     with patch.object(
             ModuleHtp, "_get_static_files", return_value=static_files, autospec=True
@@ -480,6 +480,84 @@ async def test_verify_htp_database_valid_db_no_download():
                 mock_update.assert_not_called()
         finally:
             os.unlink(tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_init_db_skips_the_module_when_the_download_fails(tmp_path):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        # GIVEN no local database and a download that fails (the error is only logged by update)
+        with patch.object(module_htp, "_build_htp_database", side_effect=IOError("HTTP 403")) as mock_build, \
+                patch.object(module_htp, "_analyze_file", new_callable=AsyncMock) as mock_analyze_file:
+            # WHEN the module attacks two requests
+            await module_htp.attack(Request("http://perdu.com/"))
+            # THEN it gives up once instead of failing on every request
+            assert module_htp.finished
+            assert not await module_htp.must_attack(Request("http://perdu.com/page"))
+            await module_htp.attack(Request("http://perdu.com/page"))
+
+            mock_build.assert_called_once()
+            mock_analyze_file.assert_not_called()
+            persister.get_root_url.assert_not_called()
+            # AND finish has nothing to report
+            await module_htp.finish()
+            persister.add_payload.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_init_db_skips_the_module_when_the_database_stays_broken(tmp_path):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    (tmp_path / ModuleHtp.HTP_DATABASE).write_bytes(b"this is not a sqlite database")
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        # A failed rebuild keeps the broken file in place
+        with patch.object(
+            module_htp, "_build_htp_database", side_effect=httpx.ConnectError("unreachable")
+        ) as mock_build:
+            assert await module_htp._init_db() is False
+
+        mock_build.assert_called_once()
+        assert module_htp.finished
+        assert module_htp._db is None
+
+
+@pytest.mark.asyncio
+async def test_update_reports_network_errors(tmp_path):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        # wapiti --update must not say "Update done." after a network error
+        with patch.object(module_htp, "_build_htp_database", side_effect=httpx.ConnectError("unreachable")):
+            with pytest.raises(httpx.ConnectError):
+                await module_htp.update()
+
+
+@pytest.mark.asyncio
+async def test_init_db_opens_a_downloaded_database(tmp_path):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+
+    async def build(path):
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE Hash (hash TEXT, technology TEXT, versions TEXT)")
+        db.close()
+
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        with patch.object(module_htp, "_build_htp_database", side_effect=build):
+            assert await module_htp._init_db() is True
+
+        assert not module_htp.finished
+        assert module_htp._find_technology(b"foobar") is None
+        module_htp._db.close()
 
 
 @pytest.mark.asyncio

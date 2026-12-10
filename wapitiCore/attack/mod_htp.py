@@ -90,12 +90,13 @@ class ModuleHtp(Attack):
             logging.error("Error downloading htp database: %s", exception)
 
     async def must_attack(self, request: Request, response: Optional[Response] = None):
-        if request.method == "POST":
+        if self.finished or request.method == "POST":
             return False
         return True
 
     async def attack(self, request: Request, response: Optional[Response] = None):
-        await self._init_db()
+        if not await self._init_db():
+            return
         root_url = await self.persister.get_root_url()
 
         if request.url == root_url:
@@ -163,14 +164,22 @@ class ModuleHtp(Attack):
 
                 tasks.remove(task)
 
-    async def _init_db(self):
+    async def _init_db(self) -> bool:
+        """Open the database, downloading it first if needed. Return False when it can't be used."""
         if self._db is None:
-            await self._verify_htp_database(os.path.join(self.user_config_dir, self.HTP_DATABASE))
-            self._db = sqlite3.connect(
-                f"file:{os.path.join(self.user_config_dir, self.HTP_DATABASE)}?mode=ro",
-                uri=True,
-            )
+            if self.finished:
+                return False
+
+            htp_database_path = os.path.join(self.user_config_dir, self.HTP_DATABASE)
+            if not await self._verify_htp_database(htp_database_path):
+                # Without a database every request would fail the same way: stop the module now
+                logging.error("The htp database is not available, the htp module is skipped")
+                self.finished = True
+                return False
+
+            self._db = sqlite3.connect(f"file:{htp_database_path}?mode=ro", uri=True)
             self._db.create_function("REGEXP", 2, regexp)
+        return True
 
     async def _analyze_file(self, request: Request) -> Optional[Tuple[str, str]]:
         """
@@ -332,21 +341,35 @@ class ModuleHtp(Attack):
 
         db.executemany("INSERT INTO Hash (hash, technology, versions) VALUES (?, ?, ?)", hash_rows)
 
-    async def _verify_htp_database(self, htp_database_path: str):
-        needs_download = not os.path.exists(htp_database_path)
+    @staticmethod
+    def _is_database_usable(htp_database_path: str) -> bool:
+        if not os.path.exists(htp_database_path):
+            return False
 
-        if not needs_download:
+        try:
+            db = sqlite3.connect(f"file:{htp_database_path}?mode=ro", uri=True)
             try:
-                db = sqlite3.connect(f"file:{htp_database_path}?mode=ro", uri=True)
                 db.execute("SELECT 1 FROM `Hash` LIMIT 1")
+            finally:
                 db.close()
-            except (sqlite3.OperationalError, sqlite3.DatabaseError):
-                needs_download = True
+        except (sqlite3.OperationalError, sqlite3.DatabaseError):
+            return False
+        return True
 
-        if needs_download:
-            logging.warning("Problem with local htp database.")
-            logging.info("Downloading from the web...")
+    async def _verify_htp_database(self, htp_database_path: str) -> bool:
+        """Download the database when it is missing or broken. Return whether it can be used."""
+        if self._is_database_usable(htp_database_path):
+            return True
+
+        logging.warning("Problem with local htp database.")
+        logging.info("Downloading from the web...")
+        try:
             await self.update()
+        except (RequestError, sqlite3.Error, KeyError) as exception:
+            # Network error, unwritable config directory or unexpected release content
+            logging.error("Error downloading htp database: %s", exception)
+        # A failed download leaves the previous file (if any) as it was
+        return self._is_database_usable(htp_database_path)
 
 
 def regexp(expr, item):
