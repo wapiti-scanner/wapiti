@@ -1,6 +1,8 @@
+import asyncio
 import os
 import json
 import random
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -939,4 +941,35 @@ async def test_format_6_session_gets_its_short_values_encoded(tmp_path):
     assert reloaded.enctype == "multipart/form-data; x=50%é"
     assert reloaded.encoding == "latiné"
     assert reloaded.file_params == [["f", ("a.bin", b"\x00", "a/b%20c")]]
+    await persister.close()
+
+
+@pytest.mark.asyncio
+async def test_write_waits_longer_than_the_sqlite_default_for_the_lock(tmp_path):
+    # SQLite's default is to wait 5 seconds for a write lock: a busy scan went over it ("database is locked")
+    db_path = tmp_path / "locked.db"
+    persister = SqlPersister(str(db_path))
+    await persister.create()
+    await persister.set_root_url("http://perdu.com/")
+
+    holder = sqlite3.connect(db_path, check_same_thread=False)
+    holder.execute("BEGIN IMMEDIATE")  # takes the write lock
+
+    loop = asyncio.get_running_loop()
+    # Released after 6 seconds, from another thread like another connection of the pool would
+    release = loop.call_later(6, lambda: loop.run_in_executor(None, holder.commit))
+    try:
+        request = Request("http://perdu.com/?k=v")
+        response = Response(httpx.Response(200, text="Hello"), "http://perdu.com/?k=v")
+        await persister.add_payload(
+            payload_type="vulnerability", module="xss", category="Cross Site Scripting", level=2,
+            request=request, parameter="k", info="found", wstg=[], response=response,
+        )
+    finally:
+        release.cancel()
+        holder.rollback()
+        holder.close()
+
+    payloads = [__ async for __ in persister.get_payloads()]
+    assert len(payloads) == 1
     await persister.close()

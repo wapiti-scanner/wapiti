@@ -281,6 +281,9 @@ class SqlPersister:
     FILE_PARAMS = "file_params"
     DEPTH = "depth"
 
+    # Seconds a write waits for another connection to release the database
+    LOCK_TIMEOUT = 30
+
     def __init__(self, output_file: str, table_prefix: str = ""):
         # toBrowse can contain GET and POST resources
         self.to_browse = []
@@ -307,7 +310,13 @@ class SqlPersister:
         self.output_file = output_file
 
         self._must_create = not os.path.exists(self.output_file)
-        self._engine = create_async_engine(f'sqlite+aiosqlite:///{self.output_file}')
+        # SQLite accepts one writer at a time and the engine keeps several connections: a write waits for the
+        # others. The default 5 seconds is too short when the event loop is busy (parsing, many attack tasks)
+        # and is slow to resume the transaction holding the lock: "database is locked" lost findings.
+        self._engine = create_async_engine(
+            f'sqlite+aiosqlite:///{self.output_file}',
+            connect_args={"timeout": self.LOCK_TIMEOUT},
+        )
 
         @event.listens_for(self._engine.sync_engine, "connect")
         def set_sqlite_pragma(dbapi_connection, _connection_record):
