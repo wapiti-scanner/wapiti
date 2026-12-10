@@ -534,11 +534,8 @@ class Mutator:
                             raw_payload = raw_payload.replace(
                                 "[DIRVALUE]", saved_value[0].rsplit("/", 1)[0]
                             )
-                            new_value = (
-                                raw_payload,
-                                saved_value[1],
-                                saved_value[2],
-                            )
+                            # The MIME type is optional: (filename, content) or (filename, content, mime_type)
+                            new_value = (raw_payload, *saved_value[1:])
                         else:
                             if "[EXTVALUE]" in raw_payload:
                                 if "." not in saved_value[:-1]:

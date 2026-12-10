@@ -150,6 +150,20 @@ def test_query_string_is_kept_when_the_body_is_attacked():
     assert mutated[0].file_params == [["file", ("zz", b"GIF89a", "image/gif")]]
 
 
+def test_file_without_mime_type():
+    # The persister gives back a file without MIME type as (filename, content)
+    upload = Request(
+        "http://perdu.com/up",
+        method="POST",
+        enctype="multipart/form-data",
+        post_params=[["a", "b"]],
+        file_params=[["file", ("pix.gif", b"GIF89a")]],
+    )
+    mutated = [evil for evil, *__ in Mutator(methods="F").mutate(upload, str_to_payloadinfo(["[VALUE].bak"]))]
+    assert len(mutated) == 1
+    assert mutated[0].file_params == [["file", ("pix.gif.bak", b"GIF89a")]]
+
+
 def test_requests_built_from_lists_are_mutated_as_before():
     request = Request(
         "http://perdu.com/page.php",
