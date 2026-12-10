@@ -466,7 +466,6 @@ class ModuleSql(Attack):
     time_to_sleep = 6
     name = "sql"
     payloads = ["[VALUE]\xBF'\"("]
-    filename_payload = "'\"("  # TODO: wait for https://github.com/shazow/urllib3/pull/856 then use that for files upld
     parallelize_attacks = True
 
     def __init__(self, crawler, persister, attack_options, crawler_configuration):

@@ -277,7 +277,6 @@ class ModulePermanentxss(Attack):
                         injection_msg = Messages.MSG_PARAM_INJECT
 
                     log_red("---")
-                    # TODO: use a more detailed description like the one used for the report
                     log_red(
                         injection_msg,
                         finding.name(),
