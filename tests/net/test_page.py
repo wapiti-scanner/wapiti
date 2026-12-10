@@ -176,8 +176,11 @@ def test_page():
     assert html.description == "test"
     assert html.keywords == ["lost"]
     assert html.generator == "gen"
-    assert html.text_only is not None # @fixme later
-    assert html.text_only_md5 is not None # @fixme
+    assert "Perdu sur l'Internet ?" in html.text_only
+    assert "* <----- vous êtes ici" in html.text_only
+    assert "You need to enable Flash to view this content." in html.text_only
+    assert "\n" not in html.text_only
+    assert html.text_only_md5 == md5(html.text_only.encode()).hexdigest()
     assert html.favicon_url == target_url + "favicon.ico"
     assert len(html.images_urls) == 1
     assert html.images_urls[0] == target_url + "test.jpg"
@@ -196,6 +199,19 @@ def test_page():
     assert password_field == 1
     assert login_form.url == "http://perdu.com/userinfo.php"
     assert login_form.encoded_data == "uname=&pass="
+
+
+def test_text_only():
+    html = Html(
+        "<html><head><style>p { color: red; }</style></head><body><!-- comment --><h1>Perdu</h1>\n"
+        "<p>vous &ecirc;tes <b>ici</b></p><script>var x = 1;</script>\r\n<pre>  * ici</pre></body></html>",
+        "http://perdu.com/"
+    )
+    # Comments, styles and scripts are left out, the visible strings are joined with a space, line breaks removed
+    assert html.text_only == "Perdu vous êtes  ici   * ici"
+    assert html.text_only_md5 == md5("Perdu vous êtes  ici   * ici".encode()).hexdigest()
+
+    assert Html("<html><body>\n  <br>\n</body></html>", "http://perdu.com/").text_only == ""
 
 
 @respx.mock
