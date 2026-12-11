@@ -116,6 +116,7 @@ def replace_with_unique_values(text: str, keyword: str) -> Tuple[str, List[str]]
     lower_text = text.lower()
     start = 0
     taints = []
+    taints_lower = set()
     while True:
         try:
             start = lower_text.index(keyword, start)
@@ -124,8 +125,15 @@ def replace_with_unique_values(text: str, keyword: str) -> Tuple[str, List[str]]
 
         end = start + len(keyword)
         old_string = text[start:end]
-        replacement = get_similar_case_replacement(old_string, random_string("x", len(old_string)))
+        # A short random string may already be in the page (or be another taint): it would then be
+        # reported in contexts where the keyword is not reflected. Draw again, with a bound in case the
+        # keyword is too short to give enough different values.
+        for __ in range(100):
+            replacement = get_similar_case_replacement(old_string, random_string("x", len(old_string)))
+            if replacement.lower() not in new_text.lower() and replacement.lower() not in taints_lower:
+                break
         taints.append(replacement)
+        taints_lower.add(replacement.lower())
         new_text = new_text.replace(old_string, replacement, 1)
         start = end
 
