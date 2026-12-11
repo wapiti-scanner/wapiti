@@ -19,7 +19,7 @@ services:
     <<: [ *default_mysql_setup, *healthcheck_mysql ]
     volumes:
       - wp_db_data:/var/lib/mysql
-      - ./test_mod_wp_enum/mock_wp_db.sql:/docker-entrypoint-initdb.d/mock_wp_db.sql
+      - ./test_mod_cms_wordpress/mock_wp_db.sql:/docker-entrypoint-initdb.d/mock_wp_db.sql
     restart: always
     environment:
       MYSQL_ROOT_PASSWORD: ${WP_MYSQL_ROOT_PASSWORD}
@@ -29,7 +29,7 @@ services:
   # Wordpress container 
   wordpress:
     build:
-      context: ./test_mod_wp_enum/
+      context: ./test_mod_cms_wordpress/
       dockerfile: Dockerfile
       args:
         WP_HASH_TAG: ${WP_HASH}

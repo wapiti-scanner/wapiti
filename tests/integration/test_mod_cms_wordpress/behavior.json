@@ -1,7 +1,7 @@
 {
-    "test_mod_wp_enum": {
-        "modules": "wp_enum",
-        "supplementary_argument": "",
+    "test_mod_cms_wordpress": {
+        "modules": "cms",
+        "supplementary_argument": "--cms wp",
         "report_filter_tree": {
             "vulnerabilities": {
                 "Fingerprint web application framework": []

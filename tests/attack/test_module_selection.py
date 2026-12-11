@@ -102,6 +102,12 @@ class TestResolveModuleSettings(unittest.TestCase):
             resolve_module_settings("nonexistent,xxe")
         self.assertIn("[!] Unable to find a module named nonexistent", str(cm.exception))
 
+    def test_select_removed_module_names_its_replacement(self):
+        """A removed module gives the module to use instead."""
+        with self.assertRaises(ValueError) as cm:
+            resolve_module_settings("xss,wp_enum")
+        self.assertIn("[!] The module wp_enum was removed: use the cms module with --cms wp", str(cm.exception))
+
     def test_complex_rule(self):
         """Tests a complex rule with mixed inclusions and exclusions."""
         activated_modules = resolve_module_settings("-all,common,+xxe")

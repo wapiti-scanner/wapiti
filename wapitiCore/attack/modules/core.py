@@ -54,6 +54,8 @@ def resolve_module_settings(module_options: str) -> ModuleActivationSettings:
         target_modules_list = presets.get(module_name, [module_name])
 
         for module_name in target_modules_list:
+            if module_name in removed_modules:
+                raise ValueError(f"[!] The module {module_name} was removed: {removed_modules[module_name]}")
             if module_name not in available_module_names:
                 raise ValueError(f"[!] Unable to find a module named {module_name}")
 
@@ -135,7 +137,6 @@ all_modules = {
     "unsecure_password",
     "upload",
     "wapp",
-    "wp_enum",
     "xss",
     "xxe"
 }
@@ -172,6 +173,11 @@ passive_modules = {
     "stacktrace_disclosure",
     "unsecure_password",
 }
+# Modules that no longer exist, with what to use instead
+removed_modules = {
+    "wp_enum": "use the cms module with --cms wp",
+}
+
 presets = {
     "all": all_modules,
     "common": common_modules,
