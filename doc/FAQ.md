@@ -8,16 +8,18 @@ This is not an exploitation framework like Metasploit, it only does detection.
 
 ### How do I install Wapiti on my computer ? ###
 
-Details of installation can be found in the INSTALL.md file.
+Install it with pip, preferably in a virtual environment: `pip install wapiti3`.  
+Details of installation can be found in the INSTALL.md file and on the [Installation](https://github.com/wapiti-scanner/wapiti/wiki/Installation) page of the wiki.
 
 ### What do I need to install Wapiti ? ###
 
-Any operating system with a recent Python3 installation should be ok.
+Python 3.12, 3.13, 3.14 or 3.15.  
+The headless crawler and the browser login options also need the Firefox build of Playwright, installed with `wapiti-install-headless-browser`.
 
 ### Is Wapiti still supported for Windows ###
 
-Wapiti won't work out of the box on Microsoft Windows system, but you should be able to run it from inside a WSL environment.  
-See this link for more information about WSL: https://docs.microsoft.com/en-us/windows/wsl/
+Wapiti is developed and tested on Linux and macOS. On Microsoft Windows, the simplest way to run it is from inside a WSL environment.  
+See this link for more information about WSL: https://learn.microsoft.com/en-us/windows/wsl/
 
 ### Can I modify and share the software code ? ###
 
@@ -26,23 +28,24 @@ Sure as long as you respect the GPLv2 license.
 ### How do I execute Wapiti ? ###
 
 Wapiti is a console tool, so it must be launched from a terminal (Konsole or GnomeTerminal on Linux, etc)  
-If you installed Wapiti then the binary should be in your path. Otherwise, you will have to launch it from the bin folder once the archive is uncompressed.  
-On Linux and OSX, just typing `wapiti` should work.
+Installing Wapiti with pip puts the `wapiti` and `wapiti-getcookie` commands in your path (activate the virtual environment first if you used one).  
+Then just type `wapiti -u http://target/`.
 
 ### Where can I get some help about options ? ###
 
-The manpage (Linux or HTML version) is the best way to have detailed information about the options.  
+The [wiki](https://github.com/wapiti-scanner/wapiti/wiki) explains the options with examples, from a first scan to authenticated scans.  
+The manpage (Linux or HTML version) and `wapiti --help` list every option.  
 If you are really lost, feel free to contact me.
 
 ### I have a warning about the ssl module not working ! ###
 
-The `ssl` module requires the [sslscan](binary) to be present in your PATH.  
+The `ssl` module requires the [sslscan](https://github.com/rbsec/sslscan) binary to be present in your PATH.  
 Check if the software is available with your package manager.
 
 ### I have some UnicodeDecodeError as soon as I launch Wapiti ! ###
 
 You must make sure your terminal support unicode characters.  
-On Windows you can use the command `chcp 65001` to change the codepage before using Wapiti.
+On Windows you can use the command `chcp 65001` to change the codepage before using Wapiti, or set the environment variable `PYTHONUTF8=1`.
 
 ### I found a bug. Where to report ? ###
 
@@ -80,18 +83,13 @@ You don't have to, but it would be appreciated.
 
 ### Can I add some attack payloads easily ? ###
 
-Yes, most of the payloads are stored in plain text or .ini files. You just have to add your own.
+Yes, most of the payloads are stored in plain text, .ini or JSON files in the `wapitiCore/data/attacks` directory. You just have to add your own.
 
 ### Launched a Wapiti scan, it takes sooooooo muuuuuuuuch time ####
 
 Yes it can happen if there is a lot of webpages and/or forms or urls with a lot of inputs.  
-There is a lot of available options to reduce the amount of scanned pages. See the manpages.
-
-### I launched Wireshark/tshark/tcpdump/whatever and I don't see any network activity ###
-
-There's some strange behavior that may occur on Windows. Just Ctrl+C and the scan will continue normally.
-Well... until the next time the problem occurs :(
-Best option for that problem should be to use Linux... sorry MS dudes.
+There is a lot of available options to reduce the amount of scanned pages or to limit the time of the scan (`--scope`, `-d`, `--max-links-per-page`, `--max-files-per-dir`, `--max-parameters`, `--max-scan-time`, `--max-attack-time`...).  
+See the [Crawler limitations and request throttling](https://github.com/wapiti-scanner/wapiti/wiki/Crawler-Limitations-and-Request-Throttling) page of the wiki.
 
 ### Why should I use Wapiti and not another vulnerability scanner ? ###
 
@@ -105,17 +103,19 @@ For pentests I usually do a scan with Wapiti then exploit SQLi vulnerabilities w
 
 ### Is Wapiti effective ? Do you find vulnerabilities with it ? ###
 
-Yes, it can find a lot. But Wapiti doesn't act like a MITM proxy so it may not find scripts where Ajax (XHR) is involved.  
+Yes, it can find a lot. By default Wapiti doesn't run JavaScript, so it may miss URLs only requested through Ajax (XHR) or built by scripts.  
+Use `--headless` to crawl with a headless Firefox that runs the scripts of the pages, or `--mitm-port` to browse the target yourself through the intercepting proxy of Wapiti (see the [Advanced crawling](https://github.com/wapiti-scanner/wapiti/wiki/Advanced-Crawling) page of the wiki).  
 Don't hesitate to move to OWASP Zed Attack Proxy for in-depth pentesting.
 
 ### What about endpoints ? Can I set my own ? ###
 
 An HTTP endpoint is used for some modules in order to see if the target is vulnerable.  
-Such modules are currently XXE and SSRF. The endpoint is necessary to see if the target generates an external HTTP request.  
-The default endpoint is hosted at wapiti3.ovh so your computer and the target must be able to contact it to check vulnerability results.  
+Such modules are for example SSRF and XXE. The endpoint is necessary to see if the target generates an external HTTP request.  
+The log4shell module uses a DNS endpoint the same way.  
+The default endpoints are hosted at wapiti3.ovh so your computer and the target must be able to contact them to check vulnerability results.  
 You can set up your own endpoint, all required files can be found here : https://github.com/wapiti-scanner/wapiti/tree/master/endpoint  
-You will need URL rewriting to set up the endpoint.  
-Wapiti have several options that can be used to specify the endpoint's URL.
+Use `--endpoint` (or `--external-endpoint` and `--internal-endpoint`) and `--dns-endpoint` to give their addresses.  
+See [doc/endpoints.md](endpoints.md) and the [Custom HTTP and DNS endpoints](https://github.com/wapiti-scanner/wapiti/wiki/Custom-HTTP-and-DNS-Endpoints-for-Attacks) page of the wiki.
 
 ### How do you test Wapiti ? ###
 
@@ -129,5 +129,5 @@ Crash reports are also sent to the wapiti3.ovh website so I can try to fix bugs.
 ### Do you have a personal website ? Twitter ? ###
 
 Yes you can follow me on Twitter @devl00p.  
-My website is http://devloop.users.sourceforge.net/  
+My website is https://devl00p.github.io/  
 I write some CTF walkthrough. Articles are in French though.
