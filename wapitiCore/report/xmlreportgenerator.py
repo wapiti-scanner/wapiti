@@ -24,10 +24,19 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #
+import re
 from typing import Optional
 from xml.dom.minidom import Document, Element
 
 from wapitiCore.report.jsonreportgenerator import JSONReportGenerator
+
+
+# XML 1.0 forbids C0 controls except tab, LF and CR, lone surrogates, U+FFFE and U+FFFF.
+INVALID_XML_CHARACTERS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _sanitize_xml_text(value: str) -> str:
+    return INVALID_XML_CHARACTERS.sub("\ufffd", value)
 
 
 class XMLReportGenerator(JSONReportGenerator):
@@ -64,6 +73,9 @@ class XMLReportGenerator(JSONReportGenerator):
         self._anomalies = {}
         self._additionals = {}
 
+    def _create_text_node(self, value):
+        return self._xml_doc.createTextNode(_sanitize_xml_text(value))
+
     def _create_cdata_or_text_node(self, value):
         """
         Create the node holding a free-form text value of the report.
@@ -71,8 +83,9 @@ class XMLReportGenerator(JSONReportGenerator):
         A CDATA section cannot contain the "]]>" sequence, minidom raises a ValueError while
         serializing it, which would abort the report. Such values fall back to a plain text
         node so that the DOM serializer escapes them and the parsed character data is kept.
-        Every other value keeps the CDATA section it always had.
+        Characters that XML 1.0 cannot represent are replaced with U+FFFD.
         """
+        value = _sanitize_xml_text(value)
         if "]]>" in value:
             return self._xml_doc.createTextNode(value)
         return self._xml_doc.createCDATASection(value)
@@ -116,7 +129,7 @@ class XMLReportGenerator(JSONReportGenerator):
 
             # Child nodes with a description of the flaw type
             flaw_type_node = self._xml_doc.createElement(classification)
-            flaw_type_node.setAttribute("name", flaw_type_name)
+            flaw_type_node.setAttribute("name", _sanitize_xml_text(flaw_type_name))
             suppressed = self._suppressed.get(flaw_type_name)
             if suppressed:
                 flaw_type_node.setAttribute("suppressed", str(suppressed))
@@ -132,13 +145,13 @@ class XMLReportGenerator(JSONReportGenerator):
                 reference_node = self._xml_doc.createElement("reference")
                 title_node = self._xml_doc.createElement("title")
                 url_node = self._xml_doc.createElement("url")
-                title_node.appendChild(self._xml_doc.createTextNode(ref))
+                title_node.appendChild(self._create_text_node(ref))
                 url = flaw_type["ref"][ref]
-                url_node.appendChild(self._xml_doc.createTextNode(url))
+                url_node.appendChild(self._create_text_node(url))
                 wstg_node = self._xml_doc.createElement("wstg")
                 for wstg_code in flaw_type["wstg"] or []:
                     wstg_code_node = self._xml_doc.createElement("code")
-                    wstg_code_node.appendChild(self._xml_doc.createTextNode(wstg_code))
+                    wstg_code_node.appendChild(self._create_text_node(wstg_code))
                     wstg_node.appendChild(wstg_code_node)
                 reference_node.appendChild(title_node)
                 reference_node.appendChild(url_node)
@@ -151,26 +164,26 @@ class XMLReportGenerator(JSONReportGenerator):
             for flaw in flaw_dict[flaw_type_name]:
                 entry_node = self._xml_doc.createElement("entry")
                 method_node = self._xml_doc.createElement("method")
-                method_node.appendChild(self._xml_doc.createTextNode(flaw["method"]))
+                method_node.appendChild(self._create_text_node(flaw["method"]))
                 entry_node.appendChild(method_node)
                 path_node = self._xml_doc.createElement("path")
-                path_node.appendChild(self._xml_doc.createTextNode(flaw["path"]))
+                path_node.appendChild(self._create_text_node(flaw["path"]))
                 entry_node.appendChild(path_node)
                 level_node = self._xml_doc.createElement("level")
-                level_node.appendChild(self._xml_doc.createTextNode(str(flaw["level"])))
+                level_node.appendChild(self._create_text_node(str(flaw["level"])))
                 entry_node.appendChild(level_node)
                 if flaw.get("parameter") is not None:
                     parameter_node = self._xml_doc.createElement("parameter")
-                    parameter_node.appendChild(self._xml_doc.createTextNode(flaw["parameter"]))
+                    parameter_node.appendChild(self._create_text_node(flaw["parameter"]))
                     entry_node.appendChild(parameter_node)
                 info_node = self._xml_doc.createElement("info")
-                info_node.appendChild(self._xml_doc.createTextNode(flaw["info"]))
+                info_node.appendChild(self._create_text_node(flaw["info"]))
                 entry_node.appendChild(info_node)
                 referer_node = self._xml_doc.createElement("referer")
-                referer_node.appendChild(self._xml_doc.createTextNode(flaw["referer"]))
+                referer_node.appendChild(self._create_text_node(flaw["referer"]))
                 entry_node.appendChild(referer_node)
                 module_node = self._xml_doc.createElement("module")
-                module_node.appendChild(self._xml_doc.createTextNode(flaw["module"]))
+                module_node.appendChild(self._create_text_node(flaw["module"]))
                 entry_node.appendChild(module_node)
                 http_request_node = self._xml_doc.createElement("http_request")
                 http_request_node.appendChild(self._create_cdata_or_text_node(flaw["http_request"]))
@@ -181,7 +194,7 @@ class XMLReportGenerator(JSONReportGenerator):
                 wstg_node = self._xml_doc.createElement("wstg")
                 for wstg_code in flaw["wstg"] or []:
                     wstg_code_node = self._xml_doc.createElement("code")
-                    wstg_code_node.appendChild(self._xml_doc.createTextNode(wstg_code))
+                    wstg_code_node.appendChild(self._create_text_node(wstg_code))
                     wstg_node.appendChild(wstg_code_node)
                 entry_node.appendChild(wstg_node)
                 report_level = self._infos["detailed_report_level"]
@@ -218,7 +231,7 @@ class XMLReportGenerator(JSONReportGenerator):
 
         response_section: Element = self._xml_doc.createElement("response")
         status_code_node = self._xml_doc.createElement("status_code")
-        status_code_node.appendChild(self._xml_doc.createTextNode(str(response["status_code"])))
+        status_code_node.appendChild(self._create_text_node(str(response["status_code"])))
         response_section.appendChild(status_code_node)
 
         if level == 2:
@@ -229,8 +242,8 @@ class XMLReportGenerator(JSONReportGenerator):
             headers_node = self._xml_doc.createElement("headers")
             for header in response.get("headers") or []:
                 header_node = self._xml_doc.createElement("header")
-                header_node.setAttribute("name", header[0])
-                header_node.appendChild(self._xml_doc.createTextNode(header[1]))
+                header_node.setAttribute("name", _sanitize_xml_text(header[0]))
+                header_node.appendChild(self._create_text_node(header[1]))
                 headers_node.appendChild(header_node)
             response_section.appendChild(headers_node)
 
@@ -249,27 +262,27 @@ class XMLReportGenerator(JSONReportGenerator):
 
         generator_version = self._xml_doc.createElement("info")
         generator_version.setAttribute("name", "generatorVersion")
-        generator_version.appendChild(self._xml_doc.createTextNode(self._infos["version"]))
+        generator_version.appendChild(self._create_text_node(self._infos["version"]))
         report_infos.appendChild(generator_version)
 
         scope = self._xml_doc.createElement("info")
         scope.setAttribute("name", "scope")
-        scope.appendChild(self._xml_doc.createTextNode(self._infos["scope"]))
+        scope.appendChild(self._create_text_node(self._infos["scope"]))
         report_infos.appendChild(scope)
 
         date_of_scan = self._xml_doc.createElement("info")
         date_of_scan.setAttribute("name", "dateOfScan")
-        date_of_scan.appendChild(self._xml_doc.createTextNode(self._infos["date"]))
+        date_of_scan.appendChild(self._create_text_node(self._infos["date"]))
         report_infos.appendChild(date_of_scan)
 
         target = self._xml_doc.createElement("info")
         target.setAttribute("name", "target")
-        target.appendChild(self._xml_doc.createTextNode(self._infos["target"]))
+        target.appendChild(self._create_text_node(self._infos["target"]))
         report_infos.appendChild(target)
 
         target = self._xml_doc.createElement("info")
         target.setAttribute("name", "crawledPages")
-        target.appendChild(self._xml_doc.createTextNode(str(self._infos["crawled_pages_nbr"])))
+        target.appendChild(self._create_text_node(str(self._infos["crawled_pages_nbr"])))
         report_infos.appendChild(target)
 
         auth_node = self._xml_doc.createElement("info")
@@ -280,10 +293,10 @@ class XMLReportGenerator(JSONReportGenerator):
             is_logged_in = "true" if auth_dict["logged_in"] is True else "false"
 
             auth_url_node = self._xml_doc.createElement("url")
-            auth_url_node.appendChild(self._xml_doc.createTextNode(auth_dict["url"]))
+            auth_url_node.appendChild(self._create_text_node(auth_dict["url"]))
             auth_node.appendChild(auth_url_node)
             auth_logged_in_node = self._xml_doc.createElement("logged_in")
-            auth_logged_in_node.appendChild(self._xml_doc.createTextNode(is_logged_in))
+            auth_logged_in_node.appendChild(self._create_text_node(is_logged_in))
             auth_node.appendChild(auth_logged_in_node)
 
             form_node = self._xml_doc.createElement("form")
@@ -291,10 +304,10 @@ class XMLReportGenerator(JSONReportGenerator):
                 auth_form_dict = auth_dict["form"]
 
                 form_login_field_node = self._xml_doc.createElement("login_field")
-                form_login_field_node.appendChild(self._xml_doc.createTextNode(auth_form_dict["login_field"]))
+                form_login_field_node.appendChild(self._create_text_node(auth_form_dict["login_field"]))
                 form_node.appendChild(form_login_field_node)
                 form_password_field_node = self._xml_doc.createElement("password_field")
-                form_password_field_node.appendChild(self._xml_doc.createTextNode(auth_form_dict["password_field"]))
+                form_password_field_node.appendChild(self._create_text_node(auth_form_dict["password_field"]))
                 form_node.appendChild(form_password_field_node)
                 auth_node.appendChild(form_node)
             else:
