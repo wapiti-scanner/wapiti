@@ -240,7 +240,6 @@ async def test_getcookie_no_form_warns(tmp_path, caplog, capsys):
     [
         ["--auth-user", "john"],
         ["--auth-password", "doe"],
-        ["-a", "john"],
     ],
 )
 async def test_getcookie_invalid_auth_options(extra_args, tmp_path, caplog):
@@ -470,7 +469,6 @@ def test_getcookie_connection_options(extra_args, timeout, secure):
     [
         ["--form-user", "bob"],
         ["--form-password", "s3cr3t"],
-        ["--form-cred", "bob"],
     ],
 )
 async def test_getcookie_invalid_form_options(extra_args, tmp_path, caplog):

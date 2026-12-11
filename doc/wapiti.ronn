@@ -38,11 +38,9 @@ PROXY AND AUTHENTICATION OPTIONS:
   * `-p`, `--proxy` <PROXY_URL>
   * `--tor`
   * `--mitm-port` <PORT>
-  * `-a`, `--auth-cred` <CREDENTIALS>
   * `--auth-user` <USERNAME>
   * `--auth-password` <PASSWORD>
   * `--auth-method` {basic,digest,ntlm}
-  * `--form-cred` <CREDENTIALS>
   * `--form-user` <USERNAME>
   * `--form-password` <PASSWORD>
   * `--form-url` <URL>
@@ -177,10 +175,6 @@ OTHER OPTIONS:
     To browse HTTPS websites your browser must trust the certificate authority of Wapiti: the path of the certificate to import is given when the proxy starts (`~/.wapiti/config/ca/wapiti-ca.pem`) and it can be downloaded by opening the address of the proxy in the browser. Use a dedicated browser profile.  
     Only the traffic of hosts in the scope of the scan is decrypted.
 
-  * `-a`, `--auth-cred` <CREDENTIALS>  
-    (DEPRECATED) Set credentials to use for HTTP authentication on the target (see available methods below).  
-    Given value should be in the form login%password (% is used as a separator)
-
   * `--auth-user` <USERNAME>  
     Set username to use for HTTP authentication on the target (see available methods below).
 
@@ -190,10 +184,6 @@ OTHER OPTIONS:
   * `--auth-method` <TYPE>  
     Set the authentication mechanism to use. Valid choices are basic, digest and ntlm.  
     NTLM authentication may require you to install an additional Python module.
-
-  * `--form-cred` <CREDENTIALS>  
-    (DEPRECATED) Set credentials to use for web form authentication on the target.  
-    Given value should be in the form login%password (% is used as a separator)
 
   * `--form-user` <USERNAME>  
     Set username to use for web form authentication on the target.

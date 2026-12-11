@@ -30,10 +30,6 @@ so the scan does not end the session.
   * `--tor`  
     Make Wapiti use a Tor listener (same as --proxy socks://127.0.0.1:9050/)
 
-  * `-a`, `--auth-cred` <CREDENTIALS>  
-    (DEPRECATED) Set credentials to use for HTTP authentication on the target.  
-    Given value should be in the form login%password (% is used as a separator).
-
   * `--auth-user` <USERNAME>
     Set HTTP authentication username.
 
@@ -43,10 +39,6 @@ so the scan does not end the session.
   * `--auth-method` <TYPE>
     Set the authentication mechanism to use. Valid choices are basic, digest and ntlm (default is basic).  
     NTLM authentication may require you to install an additional Python module.
-
-  * `--form-cred` <CREDENTIALS>  
-    (DEPRECATED) Set credentials to use for web form authentication on the target.  
-    Given value should be in the form login%password (% is used as a separator)
 
   * `--form-user` <USERNAME>  
     Set username to use for web form authentication on the target.  
