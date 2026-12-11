@@ -44,15 +44,11 @@ PROXY AND AUTHENTICATION OPTIONS:
 .IP "\(bu" 4
 \fB\-\-mitm\-port\fR \fIPORT\fR
 .IP "\(bu" 4
-\fB\-a\fR, \fB\-\-auth\-cred\fR \fICREDENTIALS\fR
-.IP "\(bu" 4
 \fB\-\-auth\-user\fR \fIUSERNAME\fR
 .IP "\(bu" 4
 \fB\-\-auth\-password\fR \fIPASSWORD\fR
 .IP "\(bu" 4
 \fB\-\-auth\-method\fR {basic,digest,ntlm}
-.IP "\(bu" 4
-\fB\-\-form\-cred\fR \fICREDENTIALS\fR
 .IP "\(bu" 4
 \fB\-\-form\-user\fR \fIUSERNAME\fR
 .IP "\(bu" 4
@@ -268,12 +264,6 @@ To browse HTTPS websites your browser must trust the certificate authority of Wa
 .br
 Only the traffic of hosts in the scope of the scan is decrypted\.
 .IP "\(bu" 4
-\fB\-a\fR, \fB\-\-auth\-cred\fR \fICREDENTIALS\fR
-.br
-(DEPRECATED) Set credentials to use for HTTP authentication on the target (see available methods below)\.
-.br
-Given value should be in the form login%password (% is used as a separator)
-.IP "\(bu" 4
 \fB\-\-auth\-user\fR \fIUSERNAME\fR
 .br
 Set username to use for HTTP authentication on the target (see available methods below)\.
@@ -287,12 +277,6 @@ Set password to use for HTTP authentication on the target (see available methods
 Set the authentication mechanism to use\. Valid choices are basic, digest and ntlm\.
 .br
 NTLM authentication may require you to install an additional Python module\.
-.IP "\(bu" 4
-\fB\-\-form\-cred\fR \fICREDENTIALS\fR
-.br
-(DEPRECATED) Set credentials to use for web form authentication on the target\.
-.br
-Given value should be in the form login%password (% is used as a separator)
 .IP "\(bu" 4
 \fB\-\-form\-user\fR \fIUSERNAME\fR
 .br

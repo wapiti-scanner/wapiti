@@ -444,17 +444,6 @@ def parse_args() -> argparse.Namespace:
 
 def add_authentication_arguments(parser: argparse.ArgumentParser):
     """HTTP and login form authentication options, shared by wapiti and wapiti-getcookie."""
-    # This option is deprecated
-    # Should be removed in a future version
-    parser.add_argument(
-        "-a", "--auth-cred",
-        dest="http_credentials",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="(DEPRECATED) Set HTTP authentication credentials",
-        metavar="CREDENTIALS"
-    )
-
     parser.add_argument(
         "--auth-user",
         dest="http_user",
@@ -478,17 +467,6 @@ def add_authentication_arguments(parser: argparse.ArgumentParser):
         default="basic",
         help="Set the HTTP authentication method to use",
         choices=["basic", "digest", "ntlm"]
-    )
-
-    # This option is deprecated
-    # Should be removed in a future version
-    parser.add_argument(
-        "--form-cred",
-        dest="form_credentials",
-        action="store",
-        default=argparse.SUPPRESS,
-        help="(DEPRECATED) Set login form credentials",
-        metavar="CREDENTIALS"
     )
 
     parser.add_argument(
@@ -561,17 +539,9 @@ def add_authentication_arguments(parser: argparse.ArgumentParser):
 
 
 def http_credential_from_args(args: argparse.Namespace) -> Optional[HttpCredential]:
-    """The HTTP credentials given by -a or --auth-user/--auth-password, None if there are none."""
+    """The HTTP credentials given by --auth-user/--auth-password, None if there are none."""
     if ("http_user" in args) != ("http_password" in args):
         raise InvalidOptionValue("--auth-user and --auth-password", "Both options are required when one is used")
-
-    if "http_credentials" in args:
-        # This option is deprecated, but we still support it
-        # Should be removed in the future
-        if "%" not in args.http_credentials:
-            raise InvalidOptionValue("-a", args.http_credentials)
-        username, password = args.http_credentials.split("%", 1)
-        return HttpCredential(username, password, args.auth_method)
 
     if "http_user" in args:
         return HttpCredential(args.http_user, args.http_password, args.auth_method)
@@ -588,23 +558,17 @@ def _form_url(args: argparse.Namespace, default_url: Optional[str], options: str
 
 
 def form_credential_from_args(args: argparse.Namespace, default_url: Optional[str] = None) -> Optional[FormCredential]:
-    """The login form credentials given by --form-cred or --form-user/--form-password, None if there are none.
+    """The login form credentials given by --form-user/--form-password, None if there are none.
 
     The login page is --form-url, or default_url when that option is not given.
     """
     if ("form_user" in args) != ("form_password" in args):
         raise InvalidOptionValue("--form-user and --form-password", "Both options are required when one is used")
 
-    if "form_credentials" in args:
-        # This option is deprecated, but we still support it
-        # Should be removed in the future
-        if "%" not in args.form_credentials:
-            raise InvalidOptionValue("--form-cred", args.form_credentials)
-        username, password = args.form_credentials.split("%", 1)
-    elif "form_user" in args:
-        username, password = args.form_user, args.form_password
-    else:
+    if "form_user" not in args:
         return None
+
+    username, password = args.form_user, args.form_password
 
     return FormCredential(username, password, _form_url(args, default_url, "--form-user and --form-password"))
 

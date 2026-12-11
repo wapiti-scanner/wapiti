@@ -319,10 +319,8 @@ async def test_invalid_attack_options_exit_cleanly(extra_args, caplog):
     "extra_args",
     [
         ["--form-user", "bob", "--form-password", "s3cr3t"],
-        ["--form-cred", "bob%s3cr3t"],
         ["--form-data", "user=bob"],
         ["--form-user", "bob", "--form-url", "http://perdu.com/login"],
-        ["--form-cred", "bob", "--form-url", "http://perdu.com/login"],
     ],
 )
 async def test_invalid_form_options_exit_cleanly(extra_args, caplog):
@@ -335,6 +333,27 @@ async def test_invalid_form_options_exit_cleanly(extra_args, caplog):
 
     assert exc_info.value.code == 2
     assert "Invalid argument for option" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        ["-a", "bob%s3cr3t"],
+        ["--auth-cred", "bob%s3cr3t"],
+        ["--form-cred", "bob%s3cr3t"],
+    ],
+)
+async def test_removed_credential_options_are_rejected(extra_args, capsys):
+    """-a/--auth-cred and --form-cred were removed: --auth-user/--auth-password and --form-user/--form-password remain."""
+    testargs = ["wapiti", "-u", "http://perdu.com/", *extra_args]
+
+    with mock.patch.object(sys, "argv", testargs):
+        with pytest.raises(SystemExit) as exc_info:
+            await wapiti_main()
+
+    assert exc_info.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
 
 
 @pytest.mark.asyncio

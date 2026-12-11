@@ -33,12 +33,6 @@ This URL can have one of the following scheme : http, https, socks, socks5\.
 .br
 Make Wapiti use a Tor listener (same as \-\-proxy socks://127\.0\.0\.1:9050/)
 .IP "\(bu" 4
-\fB\-a\fR, \fB\-\-auth\-cred\fR \fICREDENTIALS\fR
-.br
-(DEPRECATED) Set credentials to use for HTTP authentication on the target\.
-.br
-Given value should be in the form login%password (% is used as a separator)\.
-.IP "\(bu" 4
 \fB\-\-auth\-user\fR \fIUSERNAME\fR Set HTTP authentication username\.
 .IP "\(bu" 4
 \fB\-\-auth\-password\fR \fIPASSWORD\fR Set HTTP authentication password\.
@@ -46,12 +40,6 @@ Given value should be in the form login%password (% is used as a separator)\.
 \fB\-\-auth\-method\fR \fITYPE\fR Set the authentication mechanism to use\. Valid choices are basic, digest and ntlm (default is basic)\.
 .br
 NTLM authentication may require you to install an additional Python module\.
-.IP "\(bu" 4
-\fB\-\-form\-cred\fR \fICREDENTIALS\fR
-.br
-(DEPRECATED) Set credentials to use for web form authentication on the target\.
-.br
-Given value should be in the form login%password (% is used as a separator)
 .IP "\(bu" 4
 \fB\-\-form\-user\fR \fIUSERNAME\fR
 .br
