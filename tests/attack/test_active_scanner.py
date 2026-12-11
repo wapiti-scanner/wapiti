@@ -666,7 +666,7 @@ def test_passive_scan_responses_opt_outs():
         class_.name for class_ in module_classes.values() if not class_.passive_scan_responses
     } == {
         "backup", "brute_login_form", "buster", "cms", "htaccess", "htp", "methods", "network_device",
-        "nikto", "printer", "redirect", "ssl", "takeover", "timesql", "wapp", "wp_enum",
+        "nikto", "printer", "redirect", "ssl", "takeover", "timesql", "wapp",
     }
     # Its error-based payload is the very case passive analysis of attack responses was added for
     assert module_classes["mod_sql"].passive_scan_responses is True

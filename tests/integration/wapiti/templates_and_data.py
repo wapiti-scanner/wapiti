@@ -19,7 +19,7 @@ EXISTING_MODULES = {
     "shellshock", "sql",
     "ssl", "ssrf",
     "takeover", "timesql",
-    "wapp", "wp_enum",
+    "wapp",
     "xss", "xxe", ""
 }
 # Empty string in EXISTING_MODULES is because Wapiti can be

@@ -1,16 +1,50 @@
 {
     "vulnerabilities": {
-        "Fingerprint web application framework": []
+        "Fingerprint web application framework": [
+            {
+                "method": "GET",
+                "path": "/",
+                "info": "{\"name\": \"WordPress\", \"versions\": [\"6.2\"], \"categories\": [\"CMS WordPress\"], \"groups\": [\"Content\"]}",
+                "level": 0,
+                "parameter": null,
+                "referer": "",
+                "module": "cms",
+                "http_request": "GET / HTTP/1.1",
+                "curl_command": "curl \"http://wordpress/\"",
+                "wstg": [
+                    "WSTG-INFO-08"
+                ],
+                "detail": {
+                    "response": null
+                }
+            }
+        ]
     },
     "additionals": {
         "Fingerprint web technology": [
+            {
+                "method": "GET",
+                "path": "/",
+                "info": "{\"name\": \"WordPress\", \"versions\": [\"6.2\"], \"categories\": [\"CMS WordPress\"], \"groups\": [\"Content\"]}",
+                "level": 0,
+                "parameter": null,
+                "module": "cms",
+                "http_request": "GET / HTTP/1.1",
+                "wstg": [
+                    "WSTG-INFO-02",
+                    "WSTG-INFO-08"
+                ],
+                "detail": {
+                    "response": null
+                }
+            },
             {
                 "method": "GET",
                 "path": "//wp-content/plugins/akismet/readme.txt",
                 "info": "{\"name\": \"akismet\", \"versions\": [], \"categories\": [\"WordPress plugins\"], \"groups\": [\"Add-ons\"]}",
                 "level": 0,
                 "parameter": null,
-                "module": "wp_enum",
+                "module": "cms",
                 "http_request": "GET //wp-content/plugins/akismet/readme.txt HTTP/1.1\nhost: wordpress\nconnection: keep-alive\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0\naccept-language: en-US\naccept-encoding: gzip, deflate, br\naccept: text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
                 "wstg": [
                     "WSTG-INFO-02",
@@ -46,7 +80,7 @@
                 "info": "{\"name\": \"contact-form-7\", \"versions\": [\"5.7.5\"], \"categories\": [\"WordPress plugins\"], \"groups\": [\"Add-ons\"]}",
                 "level": 0,
                 "parameter": null,
-                "module": "wp_enum",
+                "module": "cms",
                 "http_request": "GET //wp-content/plugins/contact-form-7/readme.txt HTTP/1.1\nhost: wordpress\nconnection: keep-alive\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0\naccept-language: en-US\naccept-encoding: gzip, deflate, br\naccept: text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
                 "wstg": [
                     "WSTG-INFO-02",
@@ -90,7 +124,7 @@
                 "info": "{\"name\": \"twentytwentyone\", \"versions\": [\"1.8\"], \"categories\": [\"WordPress themes\"], \"groups\": [\"Add-ons\"]}",
                 "level": 0,
                 "parameter": null,
-                "module": "wp_enum",
+                "module": "cms",
                 "http_request": "GET //wp-content/themes/twentytwentyone/readme.txt HTTP/1.1\nhost: wordpress\nconnection: keep-alive\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0\naccept-language: en-US\naccept-encoding: gzip, deflate, br\naccept: text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
                 "wstg": [
                     "WSTG-INFO-02",
@@ -126,22 +160,6 @@
                             ]
                         ]
                     }
-                }
-            },
-            {
-                "method": "GET",
-                "path": "/feed/rss2/",
-                "info": "{\"name\": \"WordPress\", \"versions\": [], \"categories\": [\"CMS\", \"Blogs\"], \"groups\": [\"Content\"]}",
-                "level": 0,
-                "parameter": null,
-                "module": "wp_enum",
-                "http_request": "GET /feed/rss2/ HTTP/1.1\nhost: wordpress\nconnection: keep-alive\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0\naccept-language: en-US\naccept-encoding: gzip, deflate, br\naccept: text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-                "wstg": [
-                    "WSTG-INFO-02",
-                    "WSTG-INFO-08"
-                ],
-                "detail": {
-                    "response": null
                 }
             }
         ]

@@ -43,7 +43,7 @@ After the run, a file named ``.dump_diff_file.txt`` containing a concatenation o
 In case you want to disable a scenario, you can open the [run.sh](../tests/integration/run.sh) file and remove scenarios in the variable ``TESTS``. You can also export this variable in you shell but make sure to comment the one in [run.sh](../tests/integration/run.sh) to avoid overwriting. The formats of scenario in this variable should be single-space-separated. 
 
 ```Bash
-TESTS="test_mod_wp_enum test_mod_http_headers test_mod_csp"
+TESTS="test_mod_cms test_mod_http_headers test_mod_csp"
 ```
 
 There is no checking regarding what you put in this variable, use it carefully.  
