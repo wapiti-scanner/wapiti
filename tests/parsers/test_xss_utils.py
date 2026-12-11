@@ -6,7 +6,7 @@ import pytest
 
 from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net.xss_utils import get_context_list, valid_xss_content_type, meet_requirements, \
-    find_separator
+    find_separator, replace_with_unique_values
 from wapitiCore.net.csp_utils import has_csp_header, has_csp_meta
 from wapitiCore.net.crawler import Response
 
@@ -624,3 +624,15 @@ def test_find_separator():
 </head>
 </html>'''
     assert find_separator(code, "zzz", "meta") == '"'
+
+
+def test_replace_with_unique_values_skips_strings_already_in_page(monkeypatch):
+    # "xtne" is in "openTextNewCustomer": using it as taint would report the id attribute as a reflection
+    drawn = iter(["xtne", "xabc", "xabc", "xdef"])
+    monkeypatch.setattr("wapitiCore.net.xss_utils.random_string", lambda prefix, length: next(drawn))
+
+    html = "<i id='openTextNewCustomer'></i><b>zozo</b><u>zozo</u>"
+    new_html, taints = replace_with_unique_values(html, "zozo")
+
+    assert taints == ["xabc", "xdef"]
+    assert new_html == "<i id='openTextNewCustomer'></i><b>xabc</b><u>xdef</u>"
