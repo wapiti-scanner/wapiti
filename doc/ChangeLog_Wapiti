@@ -1,19 +1,25 @@
-Unreleased
-    Core: Python 3.15 is supported
-    Auth: --browser-login opens a Firefox window to log in by hand (SSO, captcha, 2FA...), then uses the cookies of the browser (wapiti and wapiti-getcookie)
-    CLI: -c firefox|chrome is removed with the browser-cookie3 dependency (unmaintained, pulls lz4): log in with --browser-login instead
-    Fixes: cookies of a headless login (--browser-login, --side-file) and of an intercepted crawl are sent to dotless hosts (localhost, intranet, [::1]) and to IPv6 targets during the attack phase
-    Fixes: the intercepting proxy gives cookies set without a Path the directory of the request (RFC 6265) instead of /, so they are no longer sent twice
-    Fixes: parameters excluded with -r are also removed from the URLs of forms (fields of GET forms, query string of the action)
-    Fixes: the htp module stops with one error message when its database can't be downloaded, instead of crashing on every request
-    Fixes: the log4shell module stops with an error message instead of crashing when the DNS endpoint answers without a TXT record
-    Fixes: the backup module only replaces the file name of the URL, not its other occurrences in the host, the port or a directory
-    Fixes: the wapp module no longer crashes on a response setting several cookies with the same name
-    Fixes: the ssl module reports sslscan errors, survives refused or reset connections and certificates without subject, and removes its temporary file (also on Windows)
-    Fixes: the nikto module skips truncated database lines instead of crashing
-    Fixes: attacking an upload field whose file has no MIME type no longer crashes the module
-    Fixes: when the Ctrl+C menu can't be shown or answered (non-interactive run, broken output, second Ctrl+C), the attack stops and the report is generated instead of crashing
-    Fixes: a write to the session database waits up to 30 seconds for the lock instead of 5, findings of a busy scan are no longer lost with "database is locked"
+11/12/2026
+    Wapiti 3.3.7
+    Core: Python 3.15 is supported (#831)
+    Auth: --browser-login opens a Firefox window to log in by hand (SSO, captcha, 2FA...), then uses the cookies of the browser (wapiti and wapiti-getcookie) (#888)
+    CLI: -c firefox|chrome is removed with the browser-cookie3 dependency (unmaintained, pulls lz4): log in with --browser-login instead (#890)
+    CLI: the deprecated -a/--auth-cred and --form-cred options are removed: use --auth-user/--auth-password and --form-user/--form-password (#909)
+    Modules: the deprecated wp_enum module is removed: use -m cms --cms wp, which also finds the WordPress version (#910)
+    Crawler: JavaScript redirections written with location.replace(), location.assign(), window.open() with several arguments or template literals are found, so mod_redirect reports more open redirects (#892)
+    Fixes: the HTML parser no longer crashes on a meta refresh without URL, finds the title of a page without <head> and strips the whitespace around links (#892)
+    Fixes: cookies of a headless login (--browser-login, --side-file) and of an intercepted crawl are sent to dotless hosts (localhost, intranet, [::1]) and to IPv6 targets during the attack phase (#889)
+    Fixes: the intercepting proxy gives cookies set without a Path the directory of the request (RFC 6265) instead of /, so they are no longer sent twice (#889)
+    Fixes: parameters excluded with -r are also removed from the URLs of forms (fields of GET forms, query string of the action) (#894)
+    Fixes: the htp module stops with one error message when its database can't be downloaded, instead of crashing on every request (#897)
+    Fixes: the log4shell module stops with an error message instead of crashing when the DNS endpoint answers without a TXT record (#898)
+    Fixes: the backup module only replaces the file name of the URL, not its other occurrences in the host, the port or a directory (#899)
+    Fixes: the wapp module no longer crashes on a response setting several cookies with the same name (#901)
+    Fixes: the ssl module reports sslscan errors, survives refused or reset connections and certificates without subject, and removes its temporary file (also on Windows) (#902)
+    Fixes: the nikto module skips truncated database lines instead of crashing (#903)
+    Fixes: attacking an upload field whose file has no MIME type no longer crashes the module (#900)
+    Fixes: when the Ctrl+C menu can't be shown or answered (non-interactive run, broken output, second Ctrl+C), the attack stops and the report is generated instead of crashing (#904)
+    Fixes: a write to the session database waits up to 30 seconds for the lock instead of 5, findings of a busy scan are no longer lost with "database is locked" (#905)
+    Fixes: the xss module draws another random marker when the one chosen is already in the page, so it no longer reports a reflection where there is none (#908)
 
 07/12/2026
     Wapiti 3.3.6
