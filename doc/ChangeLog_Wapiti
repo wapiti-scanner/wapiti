@@ -1,3 +1,6 @@
+Unreleased
+    Fixes: XML reports remain readable when response bodies, headers or other scan data contain characters forbidden by XML 1.0 (#911)
+
 11/12/2026
     Wapiti 3.3.7
     Core: Python 3.15 is supported (#831)

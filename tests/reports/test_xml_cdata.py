@@ -38,7 +38,7 @@ ORDINARY_BODY = "<html><body><p>a &amp; b</p><script>x < 1 && y > 2</script></bo
 
 
 def _generate(path, body=ORDINARY_BODY, desc="description", sol="solution", auth=AUTH,
-              level=2, url="http://example.com/?id=1", crawled_pages=None):
+              level=2, url="http://example.com/?id=1", crawled_pages=None, response_headers=()):
     generator = XMLReportGenerator()
     generator.set_report_info(
         "http://example.com/", "folder", time.gmtime(0), "WAPITI_VERSION", auth,
@@ -46,7 +46,7 @@ def _generate(path, body=ORDINARY_BODY, desc="description", sol="solution", auth
     )
     generator.add_vulnerability_type("SQL Injection", desc, sol, {"title": "url"}, None)
     raw = httpx.Response(
-        200, headers={"content-type": "text/html; charset=utf-8"}, content=body.encode()
+        200, headers=[(b"content-type", b"text/html; charset=utf-8"), *response_headers], content=body.encode()
     )
     generator.add_vulnerability(
         module="sql", category="SQL Injection", level=3, request=Request(url),
@@ -138,6 +138,28 @@ def test_crawled_page_body_with_terminator(tmp_path):
     assert len(bodies) == 2
     assert bodies[0] == "<p>crawled ]]> page</p>"
     assert _dom_text(_dom_elements(path, "body")[0]) == "<p>crawled ]]> page</p>"
+
+
+def test_response_body_with_characters_forbidden_in_xml(tmp_path):
+    path = tmp_path / "report.xml"
+    _generate(path, body="first\x00\x01\t\nsecond\ufffe\uffffé")
+
+    assert _node_texts(path, "body") == ["first\ufffd\ufffd\t\nsecond\ufffd\ufffdé"]
+
+
+@pytest.mark.parametrize(
+    "header, expected_name, expected_value",
+    [
+        ((b"x-test", b"a\x01b"), "x-test", "a\ufffdb"),
+        ((b"x-test\x01", b"valid"), "x-test\ufffd", "valid"),
+    ],
+    ids=["header-value", "header-name-attribute"],
+)
+def test_response_header_with_characters_forbidden_in_xml(tmp_path, header, expected_name, expected_value):
+    path = tmp_path / "report.xml"
+    _generate(path, response_headers=[header])
+
+    assert ElementTree.parse(path).find(f".//header[@name='{expected_name}']").text == expected_value
 
 
 def test_ordinary_body_keeps_cdata_section_and_serialized_bytes(tmp_path):
