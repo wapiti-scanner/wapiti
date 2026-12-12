@@ -19,7 +19,7 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import re
 from urllib.parse import urlunparse
-from typing import Iterable, Union, Set
+from typing import Iterable, List, Optional, Set, Tuple, Union
 
 from tld import get_fld
 from tld.exceptions import TldDomainNotFound
@@ -108,3 +108,28 @@ def wildcard_translate(pattern: str) -> re.Pattern:
     for char in pattern:
         res += r'.*' if char == '*' else re.escape(char)
     return re.compile(r'(?ms)' + res + r'\Z')
+
+
+def literal_translate(url: str) -> re.Pattern:
+    """Translate a URL to a regular expression object matching this exact URL and nothing else.
+
+    To be used for URLs which are not given by the operator (found on the target for example):
+    a wildcard character in such URL must not be interpreted.
+    """
+    return re.compile(re.escape(url) + r'\Z')
+
+
+def split_exclusions(excluded_urls: Optional[list]) -> Tuple[List[re.Pattern], set]:
+    """Sort the resources to skip between the patterns to match URLs against and the Request objects.
+
+    A string may contain wildcards, a compiled pattern is used as is and a Request is to be compared to requests."""
+    patterns = []
+    requests = set()
+    for exclusion in excluded_urls if isinstance(excluded_urls, list) else []:
+        if isinstance(exclusion, str):
+            patterns.append(wildcard_translate(exclusion))
+        elif isinstance(exclusion, re.Pattern):
+            patterns.append(exclusion)
+        elif isinstance(exclusion, Request):
+            requests.add(exclusion)
+    return patterns, requests

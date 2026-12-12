@@ -1,3 +1,4 @@
+from time import monotonic
 import pytest
 
 import httpx
@@ -6,7 +7,7 @@ import respx
 from wapitiCore.net.crawler import Response
 from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net import Request
-from wapitiCore.net.scope import Scope, wildcard_translate
+from wapitiCore.net.scope import Scope, literal_translate, wildcard_translate
 
 
 @respx.mock
@@ -193,3 +194,22 @@ def test_scope_with_internationalized_hostname(scope_name):
             assert scope.filter({IDNA_URL + "a", PUNYCODE_URL + "b", "https://perdu.com/"}) == {
                 IDNA_URL + "a", PUNYCODE_URL + "b"
             }
+
+
+def test_literal_translate_does_not_interpret_wildcards():
+    regex = literal_translate("http://perdu.com/logout*.php?a=1")
+    assert regex.match("http://perdu.com/logout*.php?a=1")
+    assert not regex.match("http://perdu.com/logout_now.php?a=1")
+    assert not regex.match("http://perdu.com/logout*.php?a=1&b=2")
+    assert not regex.match("http://perdu.com/logout*Xphp?a=1")
+
+
+def test_literal_translate_is_not_slowed_down_by_wildcards():
+    # As a wildcard pattern this URL takes more than ten seconds to be matched against the second one
+    hostile_url = "http://perdu.com/logout" + "*aa" * 8 + "*z"
+    regex = literal_translate(hostile_url)
+
+    start = monotonic()
+    assert not regex.match("http://perdu.com/logout" + "aa" * 30)
+    assert regex.match(hostile_url)
+    assert monotonic() - start < 1

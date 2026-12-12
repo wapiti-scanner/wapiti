@@ -42,7 +42,7 @@ from wapitiCore.main.log import logging, log_verbose
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net import jsparser_angular
-from wapitiCore.net.scope import Scope, wildcard_translate
+from wapitiCore.net.scope import Scope, split_exclusions
 from wapitiCore.net.soft_404 import is_false_positive, probe_dir_name
 from wapitiCore.net.web import urlparse
 
@@ -569,17 +569,15 @@ class Explorer:
 
         @param to_explore: A list of Request of URLs (str) to scan the scan with.
         @type to_explore: list
-        @param excluded_urls: A list of URLs to skip. Request objects or strings which may contain wildcards.
+        @param excluded_urls: A list of URLs to skip. Request objects, strings which may contain wildcards
+            or compiled patterns.
         @type excluded_urls: list
 
         @rtype: generator
         """
-        if isinstance(excluded_urls, list):
-            for bad_request in excluded_urls:
-                if isinstance(bad_request, str):
-                    self._regexes.append(wildcard_translate(bad_request))
-                elif isinstance(bad_request, web.Request):
-                    self._processed_requests.add(bad_request)
+        patterns, excluded_requests = split_exclusions(excluded_urls)
+        self._regexes.extend(patterns)
+        self._processed_requests.update(excluded_requests)
 
         if self._max_depth < 0:
             return

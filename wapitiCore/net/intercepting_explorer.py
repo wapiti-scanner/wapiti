@@ -46,7 +46,7 @@ from wapitiCore.net.proxy import CertificateAuthority, Flow, InterceptingProxy, 
 from wapitiCore.net.proxy.server import EVENT_STREAM
 from wapitiCore.net.sql_persister import SqlPersister
 from wapitiCore.net.explorer import Explorer, EXCLUDED_MEDIA_EXTENSIONS
-from wapitiCore.net.scope import Scope, wildcard_translate
+from wapitiCore.net.scope import Scope, split_exclusions
 from wapitiCore.main.log import log_verbose, log_blue, log_red, logging
 from wapitiCore.parsers.html_parser import Html, HtmlFormField, get_input_field_value
 
@@ -853,15 +853,7 @@ class InterceptingExplorer(Explorer):
         # Snapshot the seeds now: launch_headless_explorer drains the to_explore deque below.
         seed_requests = list(to_explore)
 
-        exclusion_regexes = []
-        excluded_requests = set()
-
-        if isinstance(excluded_urls, list):
-            for bad_request in excluded_urls:
-                if isinstance(bad_request, str):
-                    exclusion_regexes.append(wildcard_translate(bad_request))
-                elif isinstance(bad_request, Request):
-                    excluded_requests.add(bad_request)
+        exclusion_regexes, excluded_requests = split_exclusions(excluded_urls)
 
         if self._headless == "no":
             authority = get_certificate_authority()

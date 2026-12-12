@@ -474,7 +474,8 @@ async def wapiti_main():
         )
         wap.set_auth_state(is_logged_in, form, form_credential.url)
         for url in excluded_urls:
-            wap.add_excluded_url(url)
+            # Logout links come from the target: they are excluded as they are, a "*" is not a wildcard
+            wap.add_excluded_url(url, literal=True)
 
     try:
         if not args.skip_crawl:
