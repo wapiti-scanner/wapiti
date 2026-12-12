@@ -257,7 +257,7 @@ class ModuleHtp(Attack):
         """Download a URL and return its parsed JSON body, raising IOError on any HTTP error."""
         # allow_offsite_redirects: release downloads redirect to GitHub's CDN, outside the scan scope
         response: Response = await self.crawler.async_send(
-            Request(url), follow_redirects=True, allow_offsite_redirects=True
+            Request(url), follow_redirects=True, allow_offsite_redirects=True, max_size=0
         )
 
         if response.status != 200:

@@ -399,7 +399,8 @@ class ModuleWapp(Attack):
     async def _dump_url_content_to_file(self, url: str, file_path: str):
         request = Request(url)
         try:
-            response = await self.crawler.async_send(request)
+            # Not the target: Wappalyzer data may be larger than the size limit of pages
+            response = await self.crawler.async_send(request, max_size=0)
         except RequestError:
             self.network_errors += 1
             raise
@@ -607,7 +608,7 @@ class ModuleWapp(Attack):
         try:
             # Not the target: GitHub release assets redirect to another host
             download_response = await self.crawler.async_send(
-                download_request, follow_redirects=True, allow_offsite_redirects=True
+                download_request, follow_redirects=True, allow_offsite_redirects=True, max_size=0
             )
         except RequestError as exception:
             logging.error("Could not fetch CVE data for %s: %s", software_name, exception)
