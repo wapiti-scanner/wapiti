@@ -33,7 +33,8 @@ from httpx_ntlm import HttpNtlmAuth
 
 # Internal libraries
 from wapitiCore.net import web
-from wapitiCore.net.classes import CrawlerConfiguration
+from wapitiCore.net.body import read_body
+from wapitiCore.net.classes import CrawlerConfiguration, MAX_PAGE_SIZE
 from wapitiCore.net.web import urlparse
 
 from wapitiCore.net.response import Response
@@ -114,10 +115,13 @@ class AsyncCrawler:
             client: httpx.AsyncClient,
             timeout: float = 10.0,
             scope: Optional["Scope"] = None,
+            max_page_size: int = MAX_PAGE_SIZE,
     ):
         self._base_request = base_request
         self._client = client
         self._scope = scope
+        # Bytes kept from a response body once decompressed (the rest is not read), 0 for no limit
+        self.max_page_size = max_page_size
         # Hosts we already warned about when refusing to follow a redirect, to keep the log readable
         self._refused_redirect_hosts = set()
         # Apply the configured timeout to every phase, including read. A None read
@@ -193,7 +197,13 @@ class AsyncCrawler:
         )
 
         client.max_redirects = 5
-        return cls(configuration.base_request, client, configuration.timeout, scope=configuration.scope)
+        return cls(
+            configuration.base_request,
+            client,
+            configuration.timeout,
+            scope=configuration.scope,
+            max_page_size=configuration.max_page_size,
+        )
 
     @staticmethod
     def _fix_proxy_url(proxy: str) -> Optional[str]:
@@ -254,15 +264,19 @@ class AsyncCrawler:
             stream: bool,
             follow_redirects: bool,
             allow_offsite_redirects: bool,
+            max_size: int,
     ) -> httpx.Response:
         """Send the request, following redirects ourselves so each hop goes through is_redirect_allowed.
 
         With allow_offsite_redirects the check is skipped: this is for URLs the operator gave explicitly
         or resources that are not the target at all (CVE data downloads...). When a hop is refused the
         redirect response itself is returned, like a scan with follow_redirects=False would get.
+
+        Every response is obtained in stream mode so its body is read by read_body, which keeps at most
+        max_size bytes of it. With stream the body of the final response is left to the caller.
         """
         history = []
-        response = await self._client.send(request, stream=stream, follow_redirects=False)
+        response = await self._client.send(request, stream=True, follow_redirects=False)
 
         while follow_redirects and response.next_request is not None:
             next_request = response.next_request
@@ -281,11 +295,16 @@ class AsyncCrawler:
                 break
 
             if len(history) >= self._client.max_redirects:
+                # The response was obtained in stream mode: its connection is held until it is closed
+                await response.aclose()
                 raise httpx.TooManyRedirects("Exceeded maximum allowed redirects.", request=next_request)
 
-            await response.aread()
+            await read_body(response, max_size)
             history.append(response)
-            response = await self._client.send(next_request, stream=stream, follow_redirects=False)
+            response = await self._client.send(next_request, stream=True, follow_redirects=False)
+
+        if not stream:
+            await read_body(response, max_size)
 
         response.history = history
         return response
@@ -322,6 +341,8 @@ class AsyncCrawler:
             stream: bool = False,
             timeout: float = None,
             allow_offsite_redirects: bool = False,
+            *,
+            max_size: Optional[int] = None,
     ) -> Response:
         """Fetch the given url, returns a Response object on success, None otherwise.
         If None is returned, the error code can be obtained using the error_code property.
@@ -338,6 +359,9 @@ class AsyncCrawler:
         @param allow_offsite_redirects: Follow redirects wherever they go. Only for URLs chosen by the operator
             or resources that are not the scanned target.
         @type allow_offsite_redirects: bool
+        @param max_size: Bytes to keep from the body once decompressed, the rest is not read. The limit of the
+            crawler configuration is used by default, 0 means no limit (for resources that are not the target).
+        @type max_size: int
         @rtype: Response
         """
         final_headers = self._client.headers.copy()
@@ -350,6 +374,7 @@ class AsyncCrawler:
             final_headers.update(headers)
 
         timeout = self.timeout if timeout is None else httpx.Timeout(timeout)
+        max_size = self.max_page_size if max_size is None else max_size
         try:
             final_httpx_request = self._client.build_request(
                 "GET", resource.url, headers=final_headers, timeout=timeout
@@ -360,7 +385,9 @@ class AsyncCrawler:
         resource.set_sent_headers(final_httpx_request.headers)
 
         try:
-            response = await self._send(final_httpx_request, stream, follow_redirects, allow_offsite_redirects)
+            response = await self._send(
+                final_httpx_request, stream, follow_redirects, allow_offsite_redirects, max_size
+            )
         except httpx.TransportError as exception:
             if "Read timed out" in str(exception):
                 raise httpx.ReadTimeout("Request time out", request=final_httpx_request)
@@ -373,7 +400,7 @@ class AsyncCrawler:
         except Exception as exception:
             raise httpx.ConnectError(repr(exception), request=final_httpx_request) from exception
 
-        return Response(response)
+        return Response(response, max_size=max_size)
 
     @retry(delay=1, times=3)
     async def async_request(
@@ -385,6 +412,8 @@ class AsyncCrawler:
             stream: bool = False,
             timeout: float = None,
             allow_offsite_redirects: bool = False,
+            *,
+            max_size: Optional[int] = None,
     ) -> Response:
         """Submit the given form, returns a Response on success, None otherwise.
 
@@ -407,6 +436,8 @@ class AsyncCrawler:
 
         if isinstance(headers, (dict, httpx.Headers)) and headers:
             form_headers.update(headers)
+
+        max_size = self.max_page_size if max_size is None else max_size
 
         if form.referer:
             form_headers["referer"] = form.referer
@@ -445,7 +476,9 @@ class AsyncCrawler:
         form.set_sent_headers(final_httpx_request.headers)
 
         try:
-            response = await self._send(final_httpx_request, stream, follow_redirects, allow_offsite_redirects)
+            response = await self._send(
+                final_httpx_request, stream, follow_redirects, allow_offsite_redirects, max_size
+            )
         except httpx.TransportError as exception:
             if "Read timed out" in str(exception):
                 raise httpx.ReadTimeout("Request time out", request=final_httpx_request)
@@ -458,7 +491,7 @@ class AsyncCrawler:
         except Exception as exception:
             raise httpx.ConnectError(repr(exception), request=final_httpx_request) from exception
 
-        return Response(response)
+        return Response(response, max_size=max_size)
 
     async def async_send(
             self,
@@ -468,6 +501,8 @@ class AsyncCrawler:
             stream: bool = False,
             timeout: float = None,
             allow_offsite_redirects: bool = False,
+            *,
+            max_size: Optional[int] = None,
     ) -> Response:
         if request.method == "GET":
             return await self.async_get(
@@ -477,6 +512,7 @@ class AsyncCrawler:
                 stream=stream,
                 timeout=timeout,
                 allow_offsite_redirects=allow_offsite_redirects,
+                max_size=max_size,
             )
 
         return await self.async_request(
@@ -487,6 +523,7 @@ class AsyncCrawler:
             stream=stream,
             timeout=timeout,
             allow_offsite_redirects=allow_offsite_redirects,
+            max_size=max_size,
         )
 
     async def close(self):

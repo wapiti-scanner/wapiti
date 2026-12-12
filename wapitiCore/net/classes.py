@@ -37,6 +37,9 @@ class HttpCredential:
     method: str = "basic"
 
 
+MAX_PAGE_SIZE = 2097152
+
+
 @dataclass
 class FormCredential:
     username: str
@@ -66,3 +69,5 @@ class CrawlerConfiguration:
     drop_cookies: bool = False
     # Scan scope: redirects leaving both the requested host and this scope are not followed
     scope: Optional["Scope"] = None
+    # Bytes kept from a response body once decompressed (the rest is not read), 0 for no limit
+    max_page_size: int = MAX_PAGE_SIZE

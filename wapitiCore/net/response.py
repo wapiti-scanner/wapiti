@@ -31,6 +31,7 @@ from typing import List, Optional
 # Third-parties
 import httpx
 
+from wapitiCore.net.body import is_truncated, read_body
 from wapitiCore.net.web import make_absolute
 
 
@@ -38,12 +39,14 @@ warnings.filterwarnings(action='ignore', category=UserWarning, module='bs4')
 
 
 class Response:
-    def __init__(self, response: httpx.Response, url: Optional[str] = None):
+    def __init__(self, response: httpx.Response, url: Optional[str] = None, max_size: int = 0):
         """Create a new Response object.
 
         @type response: Response
-        @param response: a requests Response instance."""
+        @param response: a requests Response instance.
+        @param max_size: bytes to keep when the body of a streamed response is read, 0 for no limit."""
         self._response = response
+        self._max_size = max_size
         self._url = url or str(self._response.url)
         self._fallback_text: Optional[str] = None
 
@@ -143,7 +146,13 @@ class Response:
         await self._response.aclose()
 
     async def read(self):
-        await self._response.aread()
+        """Read the body of a response obtained in stream mode, up to the size limit, and close it."""
+        await read_body(self._response, self._max_size)
+
+    @property
+    def is_truncated(self) -> bool:
+        """Tell if the body was larger than the size limit: only its beginning was read."""
+        return is_truncated(self._response)
 
     @property
     def content(self) -> str:

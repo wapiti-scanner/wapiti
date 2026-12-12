@@ -67,6 +67,8 @@ class PassiveTeeCrawler:
             stream: bool = False,
             timeout: float = None,
             allow_offsite_redirects: bool = False,
+            *,
+            max_size: Optional[int] = None,
     ) -> Response:
         # Same signature as AsyncCrawler.async_send, so that positional calls such as
         # async_send(request, headers, follow_redirects, True) are understood as well.
@@ -77,6 +79,7 @@ class PassiveTeeCrawler:
             stream=stream,
             timeout=timeout,
             allow_offsite_redirects=allow_offsite_redirects,
+            max_size=max_size,
         )
         # The body of a streamed response is not loaded yet, reading it here would steal it
         # from the attack module.

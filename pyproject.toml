@@ -41,6 +41,7 @@ dependencies = [
     "h11>=0.16,<1.0",
     "httpcore>=1.0,<2.0",
     "httpx[brotli,socks]>=0.28.1,<1.0",
+    "brotli>=1.2.0; platform_python_implementation == 'CPython'",
     "httpx-ntlm>=1.4,<2.0",
     "idna>=3.4,<4.0",
     "mako>=1.2,<2.0",

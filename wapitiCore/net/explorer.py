@@ -47,9 +47,6 @@ from wapitiCore.net.soft_404 import is_false_positive, probe_dir_name
 from wapitiCore.net.web import urlparse
 
 MIME_TEXT_TYPES = ('text/', 'application/xml')
-# Limit page size to 2MB
-MAX_PAGE_SIZE = 2097152
-
 # Maximum number of times a same parameter name is kept in a crawled URL.
 # Some applications generate links that keep appending the same parameter
 # (e.g. ...&sel=3&sel=2&sel=1). Following them would produce ever-growing URLs
@@ -144,7 +141,6 @@ class Explorer:
         self._crawler = AsyncCrawler.with_configuration(crawler_configuration)
         self._scope = scope
         self._max_depth = 20
-        self._max_page_size = MAX_PAGE_SIZE
         self._bad_params = set()
         self._max_per_depth = 0
         self._max_files_per_dir = 0
@@ -186,11 +182,12 @@ class Explorer:
 
     @property
     def max_page_size(self) -> int:
-        return self._max_page_size
+        """Bytes kept from the body of a page once decompressed, the rest is not read. 0 means no limit."""
+        return self._crawler.max_page_size
 
     @max_page_size.setter
     def max_page_size(self, value: int):
-        self._max_page_size = value
+        self._crawler.max_page_size = value
 
     @property
     def forbidden_parameters(self) -> set:
@@ -526,6 +523,7 @@ class Explorer:
                     self._pattern_counts[request.pattern] += 1
 
             # Above this line we need the content of the page. As we are in stream mode, we must force reading the body.
+            # No more than max_page_size bytes are read: a larger page is truncated, links of its beginning are kept.
             try:
                 await response.read()
             finally:
@@ -534,11 +532,6 @@ class Explorer:
             if request.link_depth == self._max_depth:
                 # We are at the edge of the depth, so next links will have depth + 1 so to need to parse the page.
                 return True, [], response
-
-            # Sur les ressources statiques le content-length est généralement indiqué
-            if self._max_page_size > 0:
-                if response.raw_size > self._max_page_size:
-                    return False, [], response
 
             not_found_response = await soft_404_task
             if (

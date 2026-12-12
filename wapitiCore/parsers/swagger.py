@@ -116,7 +116,7 @@ class Swagger:
             async with AsyncCrawler.with_configuration(self._crawler_configuration) as crawler:
                 # URL given by the operator: follow it wherever it goes
                 response = await crawler.async_get(
-                    Request(self._swagger_url), follow_redirects=True, allow_offsite_redirects=True
+                    Request(self._swagger_url), follow_redirects=True, allow_offsite_redirects=True, max_size=0
                 )
                 if not 200 <= response.status < 300:
                     raise RuntimeError(f"Got an unexpected status code for the given swagger URL: {response.status}")
