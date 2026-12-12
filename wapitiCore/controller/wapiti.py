@@ -18,13 +18,14 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import asyncio
+import re
 import os
 import sys
 from collections import deque
 from dataclasses import replace
 from hashlib import sha256
 from time import gmtime, strftime
-from typing import List, Deque
+from typing import List, Deque, Union
 from playwright.async_api import async_playwright, Error as PlaywrightError
 
 from wapitiCore import WAPITI_VERSION
@@ -37,7 +38,7 @@ from wapitiCore.net import Request, jsoncookie
 from wapitiCore.net.classes import CrawlerConfiguration, HttpCredential
 from wapitiCore.net.explorer import Explorer
 from wapitiCore.net.intercepting_explorer import InterceptingExplorer
-from wapitiCore.net.scope import Scope
+from wapitiCore.net.scope import Scope, literal_translate
 from wapitiCore.net.sql_persister import SqlPersister
 from wapitiCore.report import get_report_generator_instance
 from wapitiCore.main.log import logging, configure, log_green, log_red, log_blue
@@ -448,12 +449,14 @@ class Wapiti:
         """Specify a URL to start the scan with. Can be called several times."""
         self._start_urls.append(request)
 
-    def add_excluded_url(self, url_or_pattern: str):
-        """Specify a URL to exclude from the scan. Can be called several times."""
-        self._excluded_urls.append(url_or_pattern)
+    def add_excluded_url(self, url_or_pattern: str, literal: bool = False):
+        """Specify a URL to exclude from the scan. Can be called several times.
+
+        Wildcards are interpreted unless literal is set: use it for URLs that don't come from the operator."""
+        self._excluded_urls.append(literal_translate(url_or_pattern) if literal else url_or_pattern)
 
     @property
-    def excluded_urls(self) -> List[str]:
+    def excluded_urls(self) -> List[Union[str, re.Pattern, Request]]:
         return self._excluded_urls
 
     def set_cookie_file(self, cookie: str):
