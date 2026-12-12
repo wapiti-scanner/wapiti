@@ -1,6 +1,7 @@
 Unreleased
     Fixes: XML reports remain readable when response bodies, headers or other scan data contain characters forbidden by XML 1.0 (#911)
     Fixes: logout links found after a form login are excluded from the crawl as exact URLs: a "*" in such a link is no longer a wildcard and can no longer freeze the scan (#913)
+    Fixes: a response declaring a charset that is not a text encoding (bz2, hex, rot13...) or UTF-16 without BOM no longer drops the page nor stops the attack modules: the charset is ignored, as a browser does (#914)
 
 11/12/2026
     Wapiti 3.3.7

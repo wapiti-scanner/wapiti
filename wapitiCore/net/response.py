@@ -19,6 +19,8 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 # Standard libraries
+import codecs
+import re
 import warnings
 from ast import literal_eval
 from functools import lru_cache
@@ -43,6 +45,7 @@ class Response:
         @param response: a requests Response instance."""
         self._response = response
         self._url = url or str(self._response.url)
+        self._fallback_text: Optional[str] = None
 
     # Responses rebuilt by the persister or the intercepting proxy wrap an httpx.Response without a request,
     # whose url property would raise: the URL is given explicitly in that case.
@@ -145,10 +148,28 @@ class Response:
     @property
     def content(self) -> str:
         """HTML source code of the web-page as str"""
+        if self._fallback_text is not None:
+            return self._fallback_text
+
         try:
-            return self._response.text
+            # httpx trusts any charset that Python knows as a codec. Some are not text encodings (bz2, hex, rot13...),
+            # some are unknown to browsers and give another text (punycode, utf-7...), some refuse the body
+            # (utf-16 without BOM). The target chooses that header, it must not be able to make the body unreadable
+            # or different from what a browser displays: such charset is ignored, as a browser does.
+            if is_usable_charset(self._response.charset_encoding):
+                return self._response.text
         except (httpx.ConnectError, OSError, IncompleteRead):
             return ""
+        except (AssertionError, TypeError, ValueError, LookupError):
+            pass
+
+        try:
+            body = self._response.content
+        except (httpx.ConnectError, OSError, IncompleteRead):
+            return ""
+
+        self._fallback_text = decode_like_a_browser(body, self._response.charset_encoding)
+        return self._fallback_text
 
     @property
     def bytes(self) -> bytes:
@@ -263,6 +284,66 @@ class Response:
     def encoding(self, new_encoding: str):
         """Change the encoding used for obtaining Response content"""
         self._response.encoding = new_encoding
+
+
+BOMS = (
+    (codecs.BOM_UTF8, "utf-8"),
+    (codecs.BOM_UTF16_LE, "utf-16-le"),
+    (codecs.BOM_UTF16_BE, "utf-16-be"),
+)
+META_CHARSET_REGEX = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([a-zA-Z0-9_.:-]+)""", re.IGNORECASE)
+
+
+# Text codecs of Python that no browser knows
+PYTHON_ONLY_CODECS = {
+    codecs.lookup(name).name
+    for name in ("idna", "punycode", "raw_unicode_escape", "undefined", "unicode_escape", "utf_7")
+}
+
+
+def is_usable_charset(charset: Optional[str]) -> bool:
+    """Tell if httpx can be left to decode a body with the charset declared by the server."""
+    if not charset:
+        return True
+
+    try:
+        codec = codecs.lookup(charset)
+    except LookupError:
+        # httpx uses its default encoding for a charset unknown to Python
+        return True
+
+    # _is_text_encoding is what bytes.decode() itself checks
+    return getattr(codec, "_is_text_encoding", True) and codec.name not in PYTHON_ONLY_CODECS
+
+
+def _decode(body: bytes, encoding: str) -> Optional[str]:
+    """Decode the body with the given encoding, None if it is not a usable text encoding."""
+    try:
+        text = body.decode(encoding, errors="replace")
+    except (AssertionError, TypeError, ValueError, LookupError):
+        return None
+    return text if isinstance(text, str) else None
+
+
+def decode_like_a_browser(body: bytes, declared_encoding: Optional[str] = None) -> str:
+    """Decode a body whose declared charset can't be used, the way a browser does. Never raises.
+
+    The byte order mark wins, then UTF-16 declared without BOM is read as little endian, then the charset
+    of a meta tag found at the beginning of the document is tried, then UTF-8."""
+    for bom, encoding in BOMS:
+        if body.startswith(bom):
+            return body[len(bom):].decode(encoding, errors="replace")
+
+    if declared_encoding and declared_encoding.lower().replace("_", "-") in ("utf-16", "utf16", "utf-16le"):
+        return body.decode("utf-16-le", errors="replace")
+
+    meta = META_CHARSET_REGEX.search(body[:1024])
+    if meta:
+        text = _decode(body, meta.group(1).decode("ascii"))
+        if text is not None:
+            return text
+
+    return body.decode("utf-8", errors="replace")
 
 
 def detail_response(response: Response, level: int = 2) -> Optional[dict]:
