@@ -11,7 +11,7 @@ import json
 KEY_NOT_FOUND_STR = "Key {key} doesn't exist in the report"
 CONTENT_MISTMATCH_STR = "Content {content_report} mismatch with the assertion {content_assertion}"
 RAND_URL_PART = re.compile(r"(/[0-9a-z]+){4}-")
-JSESSIONID_REG = re.compile(r"JSESSIONID=[0-9A-z]{32}")
+JSESSIONID_REG = re.compile(r"JSESSIONID=[0-9A-Za-z]{32}")
 PAYLOAD_REG = re.compile(r"jndi.*\.l")
 
 

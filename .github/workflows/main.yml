@@ -4,6 +4,9 @@
 name: Main Workflow
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   code_style:
     name: Code Style Analysis
