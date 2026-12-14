@@ -338,14 +338,14 @@ async def test_error_page_reported_during_the_crawl_is_counted_on_each_attack_re
 
 @pytest.mark.asyncio
 async def test_body_first_seen_with_a_non_text_content_type_is_still_analysed_later(mock_persister):
-    """The same body served as XML (not analysed by the modules) then as HTML must be reported."""
+    """The same body served as CSS (not analysed by the modules) then as HTML must be reported."""
     mock_persister.add_payload = AsyncMock()
     scanner = PassiveScanner(persister=mock_persister)
     scanner.set_modules({"stacktrace_disclosure": []})
-    xml_request = Request("http://perdu.com/api", method="POST", enctype="application/xml", post_params="<a>'</a>")
+    css_request = Request("http://perdu.com/style.aspx?id=%27")
     html_request = Request("http://perdu.com/products.aspx?id=%27")
 
-    await scanner.scan_attack_response(xml_request, http_response(xml_request, YSOD_BODY, "application/xml"))
+    await scanner.scan_attack_response(css_request, http_response(css_request, YSOD_BODY, "text/css"))
     await scanner.scan_attack_response(html_request, http_response(html_request, YSOD_BODY))
 
     assert [call.kwargs["request"] for call in mock_persister.add_payload.await_args_list] == [html_request]

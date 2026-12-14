@@ -1,0 +1,2 @@
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault><faultcode>soap:Server</faultcode><faultstring>Database error: java.sql.SQLException: (conn=655) You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near ''' at line 1 [SQLState: 42000, ErrorCode: 1064]
+SQL: SELECT * FROM products WHERE id = 1'</faultstring></soap:Fault></soap:Body></soap:Envelope>
