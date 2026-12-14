@@ -33,7 +33,7 @@ STACKTRACE_PATTERNS = [
         "Java",
         # A real JVM frame: "\tat com.example.Foo.bar(Foo.java:42)" or "Caused by:".
         re.compile(
-            r"^\s*at [\w.$/]+\([\w$ .-]+\.java:\d+\)"
+            r"^[ \t]*at [\w.$/]+\([\w$ .-]+\.java:\d+\)"
             r"|Caused by: [\w.$]+(?:Exception|Error)"
             r"|Exception in thread \"",
             re.MULTILINE,
@@ -65,8 +65,8 @@ STACKTRACE_PATTERNS = [
         # (lower-case package) do not trigger it — the latter is caught by the
         # dedicated Java pattern instead.
         re.compile(
-            r"^\s*(?:at )?[\w.<>+`\[\]]+\(.*?\) in .+?:(?:line )?\d+"
-            r"|\b[A-Z]\w*(?:\.[A-Z]\w*)+(?:Exception|Error)(?: \(0x[0-9A-Fa-f]+\))?:.*"
+            r"^[ \t]*(?:at )?[\w.<>+`\[\]]+\(.*?\) in .+?:(?:line )?\d+"
+            r"|(?<![\w.])[A-Z]\w*(?:\.[A-Z]\w*)+(?:Exception|Error)(?: \(0x[0-9A-Fa-f]+\))?:.*"
             r"|(?<=<StackTrace>)\s*at [\w.]+[^<\n]*"
             r"|\[\w*(?:Exception|Error) \(0x[0-9A-Fa-f]+\)(?::[^\]]*)?\]",
             re.MULTILINE,
@@ -79,7 +79,7 @@ STACKTRACE_PATTERNS = [
         # The location must contain a letter or a path separator so an indented
         # timestamp line ("    at 12:30:45") is not mistaken for a frame.
         re.compile(
-            r"^\s+at (?:async )?(?:[\w.$<>\[\] ]+ )?\(?"
+            r"^[ \t]+at (?:async )?(?:[\w.$<>\[\] ]+ )?\(?"
             r"(?=[^\s()]*[A-Za-z\\/])[^\s()]+:\d+:\d+\)?\s*$",
             re.MULTILINE,
         ),
@@ -87,7 +87,7 @@ STACKTRACE_PATTERNS = [
     (
         "Ruby",
         # "/app/foo.rb:12:in `bar'" (also the "from " continuation lines).
-        re.compile(r"^\s*(?:from )?\S*\.rb:\d+:in [`']", re.MULTILINE),
+        re.compile(r"^[ \t]*(?:from )?\S*\.rb:\d+:in [`']", re.MULTILINE),
     ),
     (
         "Go",
