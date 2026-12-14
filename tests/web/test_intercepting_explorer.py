@@ -202,6 +202,82 @@ class TestInterceptingExplorer:
         assert isinstance(response, Response)
         assert response.content == "Hello"
 
+    @pytest.mark.parametrize(
+        "content_type, fetch_dest",
+        [
+            ("text/xml", None),
+            ("text/xml; charset=utf-8", None),
+            ("application/xml", "document"),
+            ("Application/SOAP+XML; charset=utf-8", None),
+            # other XML types only when a script of the page asked for them
+            ("application/atom+xml", "empty"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_mitm_flow_addon_xml_exchange(self, content_type, fetch_dest):
+        # A SOAP call made by a script of the page or by a client of the service: the answer must reach its
+        # caller untouched and the request must be recorded with its body
+        queue = asyncio.Queue()
+        addon = make_addon(queue)
+        body = "<soap:Envelope xmlns:soap='urn:s'><soap:Body><user>é</user></soap:Body></soap:Envelope>".encode()
+        headers = {"Host": "example.com", "Content-Type": "text/xml; charset=UTF-8", "SOAPAction": '"urn:GetUser"'}
+        if fetch_dest:
+            headers["Sec-Fetch-Dest"] = fetch_dest
+        flow = Flow(make_request("POST", "http://example.com/ws", content=body, headers=headers))
+        flow.response = make_response(200, b"<answer>ok</answer>", {"Content-Type": content_type})
+        await addon.response(flow)
+
+        assert flow.response.content == b"<answer>ok</answer>"
+        request, response = queue.get_nowait()
+        assert request.method == "POST"
+        assert request.post_params == body.decode()
+        assert request.body_bytes == body
+        assert request.enctype.startswith("text/xml")
+        assert request.headers["SOAPAction"] == '"urn:GetUser"'
+        assert response.content == "<answer>ok</answer>"
+
+    @pytest.mark.parametrize(
+        "content_type, fetch_dest",
+        [
+            # the browser would download those when it navigates to them
+            ("application/rss+xml", "document"),
+            ("application/vnd.google-earth.kml+xml", "iframe"),
+            ("application/gpx+xml", None),
+            # not XML documents
+            ("application/xml-dtd", "empty"),
+            ("application/x-xml", None),
+            ("application/octet-stream", "empty"),
+        ],
+    )
+    @pytest.mark.parametrize("streamed", [False, True])
+    @pytest.mark.asyncio
+    async def test_mitm_flow_addon_xml_download(self, content_type, fetch_dest, streamed):
+        queue = asyncio.Queue()
+        addon = make_addon(queue)
+        headers = {"Host": "example.com"}
+        if fetch_dest:
+            headers["Sec-Fetch-Dest"] = fetch_dest
+        flow = Flow(make_request("GET", "http://example.com/export", headers=headers))
+        flow.response = make_response(
+            200, b"" if streamed else b"<rss/>", {"Content-Type": content_type}, streamed=streamed
+        )
+        await addon.response(flow)
+
+        assert queue.empty()
+        assert flow.response.content == b"Lasciate ogne speranza, voi ch'intrate."
+        assert flow.response.streamed is False
+
+    @pytest.mark.asyncio
+    async def test_mitm_flow_addon_media_type_case(self, flow):
+        # A media type is case-insensitive
+        queue = asyncio.Queue()
+        addon = make_addon(queue)
+        flow.response = make_response(200, b"Hello", {"Content-Type": "Text/HTML; charset=UTF-8"})
+        await addon.response(flow)
+
+        assert flow.response.content == b"Hello"
+        assert not queue.empty()
+
     @pytest.mark.asyncio
     async def test_mitm_flow_addon_compressed_response(self, flow):
         queue = asyncio.Queue()
