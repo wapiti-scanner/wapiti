@@ -57,6 +57,8 @@ KNOWN_INTERPRETED_TYPES = (
     "image/avif", "image/png", "image/gif", "image/x-icon", "font/woff2", "image/jpeg", "image/svg+xml",
     "application/ld+json", "font/ttf", "font/woff", "application/xhtml+xml",
 )
+# XML types that a browser displays as a document and that XML services answer with (SOAP 1.1 and 1.2)
+KNOWN_XML_TYPES = ("text/xml", "application/xml", "application/soap+xml")
 
 
 # Directory of the certificate authority of the intercepting proxy, inside the configuration directory
@@ -64,10 +66,13 @@ CA_DIRECTORY_NAME = "ca"
 
 
 def is_interpreted_type(mime_type: str) -> bool:
-    for known_mime_type in KNOWN_INTERPRETED_TYPES:
-        if mime_type.startswith(known_mime_type):
-            return True
-    return False
+    return mime_type in KNOWN_XML_TYPES or mime_type.startswith(KNOWN_INTERPRETED_TYPES)
+
+
+def is_read_by_a_script(proxy_request: ProxyRequest, mime_type: str) -> bool:
+    """Tell if a response is an XML document asked by a script of the page (application/atom+xml of an OData
+    service for instance). When the browser navigates to such a type it would download it (RSS, KML, GPX...)."""
+    return mime_type.endswith("+xml") and proxy_request.headers.get("Sec-Fetch-Dest", "").lower() == "empty"
 
 
 def set_playwright_log_level(level: int = WARNING):
@@ -149,15 +154,17 @@ class MitmFlowToWapitiRequests:
             if "set-cookie" in response.headers:
                 del response.headers["set-cookie"]
 
-        content_type = response.headers.get("Content-Type", "text/plain").split(";")[0]
-        if content_type.strip().lower() == EVENT_STREAM:
+        # A media type is case-insensitive
+        content_type = response.headers.get("Content-Type", "text/plain").split(";")[0].strip().lower()
+        if content_type == EVENT_STREAM:
             # Server-sent events: an endless response the page is waiting for, we have nothing to do with it
             return
 
         # We only need this for the automated part, a human without the headless crawler will be able to deal
         # with download popups. Let's keep in mind we should tweak that later.
         is_forced_download = response.headers.get("content-disposition", "").startswith("attachment")
-        if not is_interpreted_type(content_type) or is_forced_download:
+        is_displayed = is_interpreted_type(content_type) or is_read_by_a_script(flow.request, content_type)
+        if not is_displayed or is_forced_download:
             response.status_code = 200
             response.replace_body(b"Lasciate ogne speranza, voi ch'intrate.", "text/plain")
             response.headers.pop("content-disposition", None)
