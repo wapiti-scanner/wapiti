@@ -1,4 +1,5 @@
 Unreleased
+    Modules: the passive stacktrace_disclosure module also looks at XML responses, so the stack traces that Axis2, CXF or WCF services put in their SOAP faults are reported (#921)
     Modules: payloads are injected in XML request bodies (text/xml, application/xml, application/soap+xml...): in the content of elements and in attribute values, as it was already done for JSON (#314, #919)
     Modules: the parameters to attack or to skip (--skip) also apply to the values of JSON and XML bodies, named by their path (user.name, order/item@id) (#919)
     Fixes: the parameters of a content type keep their case (charset, boundary, action of a SOAP 1.2 request): only the media type is lowercased (#919)

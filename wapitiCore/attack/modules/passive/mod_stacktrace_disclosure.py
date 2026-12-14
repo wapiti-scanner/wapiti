@@ -41,7 +41,7 @@ STACKTRACE_PATTERNS = [
     ),
     (
         ".NET",
-        # Three independent signals of a genuine .NET error disclosure:
+        # Independent signals of a genuine .NET error disclosure:
         # (1) a CLR stack frame leaking a source path (and, as is standard, a
         #     line number): "at Ns.Type.Method(args) in C:\src\File.cs:line 42"
         #     (Exception.ToString()/ASP.NET Core form) or the classic Yellow
@@ -53,6 +53,10 @@ STACKTRACE_PATTERNS = [
         #     path (e.g. Exception.ToString() echoed back by a custom handler);
         # (3) the classic YSOD exception tag with its HRESULT
         #     ("[SqlException (0x80131904): …]").
+        # (4) the <StackTrace> element of the ExceptionDetail that WCF puts in a
+        #     SOAP fault: the type and the message of the exception are in other
+        #     elements, and without debug symbols the frames carry no source path,
+        #     so none of the signals above would see it.
         # The bare "Server Error in '…' Application" banner is deliberately NOT
         # matched: a plain 404 page carries it with no exception disclosure.
         # Signal (2) requires a namespaced type whose every segment is in
@@ -63,6 +67,7 @@ STACKTRACE_PATTERNS = [
         re.compile(
             r"^\s*(?:at )?[\w.<>+`\[\]]+\(.*?\) in .+?:(?:line )?\d+"
             r"|\b[A-Z]\w*(?:\.[A-Z]\w*)+(?:Exception|Error)(?: \(0x[0-9A-Fa-f]+\))?:.*"
+            r"|(?<=<StackTrace>)\s*at [\w.]+[^<\n]*"
             r"|\[\w*(?:Exception|Error) \(0x[0-9A-Fa-f]+\)(?::[^\]]*)?\]",
             re.MULTILINE,
         ),
@@ -138,9 +143,11 @@ class ModuleStacktraceDisclosure(PassiveModule):
         if not response.content:
             return
 
-        if not any(
-            t in response.type for t in ("text/html", "text/plain", "application/json")
-        ):
+        # XML is the format of SOAP faults: Axis2, CXF and WCF put the stack trace in their <detail> element
+        # when they are set up to do so
+        # An SVG image is XML too, but nothing in it comes from an error of the server
+        analyzed_types = ("text/html", "text/plain", "application/json", "text/xml", "application/xml", "+xml")
+        if response.type.startswith("image/") or not any(t in response.type for t in analyzed_types):
             return
 
         for label, pattern in STACKTRACE_PATTERNS:

@@ -1,3 +1,4 @@
+import os
 from unittest.mock import MagicMock
 from typing import Generator, Any
 
@@ -359,3 +360,71 @@ def test_multiple_languages_reported_separately(module):
     vulns = list(get_all_vulnerabilities(module, request, response))
     labels = {label for label in ("Python", "Go") if any(label in v.info for v in vulns)}
     assert labels == {"Python", "Go"}
+
+
+# SOAP faults as real services sent them, shortened to a few stack frames:
+# Axis2 1.8.2 on Tomcat 9 (sendStacktraceDetailsWithFaults), CXF 4.0.3 (faultStackTraceEnabled),
+# CoreWCF 1.5.2 on .NET 8 (IncludeExceptionDetailInFaults) and the SoapServer class of PHP 8.3
+SOAP_FAULTS_DIRECTORY = os.path.join(os.path.dirname(__file__), "..", "..", "data", "soap_faults")
+
+
+def read_soap_fault(name: str) -> str:
+    with open(os.path.join(SOAP_FAULTS_DIRECTORY, name), encoding="utf-8") as fault_file:
+        return fault_file.read()
+
+
+@pytest.mark.parametrize(
+    "fault, content_type, expected_label, expected_evidence",
+    [
+        (
+            "axis2_stacktrace.xml", "text/xml;charset=utf-8", "Java",
+            "at org.apache.axis2.rpc.receivers.RPCMessageReceiver.invokeBusinessLogic(RPCMessageReceiver.java:217)",
+        ),
+        # CXF has its own layout for frames (class!method!file!line), it is found by its "Caused by:" lines
+        ("cxf_stacktrace.xml", "text/xml;charset=UTF-8", "Java", "Caused by: java.lang.RuntimeException"),
+        (
+            "wcf_stacktrace.xml", "text/xml; charset=utf-8", ".NET",
+            "at System.Number.ThrowFormatException[TChar](ReadOnlySpan`1 value)",
+        ),
+        # the same service built without debug symbols: no source path in the frames
+        (
+            "wcf_stacktrace_no_pdb.xml", "text/xml; charset=utf-8", ".NET",
+            "at System.Number.ThrowFormatException[TChar](ReadOnlySpan`1 value)",
+        ),
+        # the same fault from a SOAP 1.2 endpoint
+        (
+            "wcf_stacktrace.xml", "application/soap+xml; charset=utf-8", ".NET",
+            "at System.Number.ThrowFormatException[TChar](ReadOnlySpan`1 value)",
+        ),
+    ],
+)
+def test_stacktrace_in_soap_fault(module, fault, content_type, expected_label, expected_evidence):
+    request, response = create_mock_objects(read_soap_fault(fault), content_type=content_type)
+    vulns = list(get_all_vulnerabilities(module, request, response))
+
+    assert len(vulns) == 1
+    assert vulns[0].info == f"Response discloses a {expected_label} stack trace or error message: {expected_evidence}"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        # what the same services answer to the same requests with their default settings
+        "axis2_default.xml",
+        "cxf_default.xml",
+        "wcf_default.xml",
+        # a request without the SOAPAction header
+        "wcf_action_not_supported.xml",
+        # PHP only gives the message of the error in a fault
+        "php_fault.xml",
+    ],
+)
+def test_soap_fault_without_stacktrace_is_not_reported(module, fault):
+    request, response = create_mock_objects(read_soap_fault(fault), content_type="text/xml; charset=utf-8")
+    assert not list(get_all_vulnerabilities(module, request, response))
+
+
+def test_svg_image_is_not_analyzed(module):
+    request, response = create_mock_objects(f"<svg><text>{JAVA_TRACE}</text></svg>", content_type="image/svg+xml")
+    assert not list(get_all_vulnerabilities(module, request, response))
+

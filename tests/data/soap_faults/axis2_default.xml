@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Header/><soapenv:Body><soapenv:Fault><faultcode>soapenv:Server</faultcode><faultstring>For input string: "abc"</faultstring><detail/></soapenv:Fault></soapenv:Body></soapenv:Envelope>
