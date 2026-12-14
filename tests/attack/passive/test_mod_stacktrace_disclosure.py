@@ -1,4 +1,5 @@
 import os
+import time
 from unittest.mock import MagicMock
 from typing import Generator, Any
 
@@ -428,3 +429,14 @@ def test_svg_image_is_not_analyzed(module):
     request, response = create_mock_objects(f"<svg><text>{JAVA_TRACE}</text></svg>", content_type="image/svg+xml")
     assert not list(get_all_vulnerabilities(module, request, response))
 
+
+@pytest.mark.parametrize("line", ["\n", "        \n", "\t\r\n"])
+def test_blank_lines_do_not_slow_the_search(module, line):
+    """Each line start used to scan the rest of a run of blank lines: seconds for a few KiB."""
+    request, response = create_mock_objects("<a>" + line * 50000 + JAVA_TRACE + "</a>", content_type="text/xml")
+
+    start = time.perf_counter()
+    vulns = list(get_all_vulnerabilities(module, request, response))
+
+    assert time.perf_counter() - start < 2
+    assert len(vulns) == 1
