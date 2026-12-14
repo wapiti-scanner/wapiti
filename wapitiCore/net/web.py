@@ -365,7 +365,10 @@ class Request:
         self._enctype = ""
         if self._method in ["POST", "PUT", "PATCH"]:
             if enctype:
-                self._enctype = enctype.lower().strip()
+                # Only the media type is case-insensitive: the case of the parameters is kept, it matters
+                # for a multipart boundary or for the action of a SOAP 1.2 request
+                media_type, separator, parameters = enctype.strip().partition(";")
+                self._enctype = media_type.lower() + separator + parameters
             else:
                 if file_params:
                     self._enctype = "multipart/form-data"
@@ -786,9 +789,19 @@ class Request:
         return "multipart" in self._enctype
 
     @property
+    def media_type(self) -> str:
+        """Content type of the body without its parameters, in lower case."""
+        return self._enctype.split(";")[0].strip()
+
+    @property
     def is_json(self) -> bool:
         # The content type may carry parameters: application/json; charset=utf-8
-        return self._enctype.split(";")[0].strip() == "application/json"
+        return self.media_type == "application/json"
+
+    @property
+    def is_xml(self) -> bool:
+        # text/xml, application/xml and the types built on XML such as application/soap+xml
+        return self.media_type in ("text/xml", "application/xml") or self.media_type.endswith("+xml")
 
     @property
     def referer(self) -> str:

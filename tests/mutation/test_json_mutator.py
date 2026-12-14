@@ -354,8 +354,8 @@ def test_json_mutator_query_string():
 @pytest.mark.parametrize(
     "enctype, body",
     [
-        ("text/xml", "<forgot><username>admin</username></forgot>"),
-        ("application/xml; charset=utf-8", "<a>b</a>"),
+        ("text/plain", "<forgot><username>admin</username></forgot>"),
+        ("application/octet-stream", "<a>b</a>"),
         ("text/plain", "just some text"),
         ("text/plain", ""),
     ],
@@ -378,7 +378,7 @@ def test_raw_body_is_not_mutated_as_parameters(enctype, body):
 
 
 def test_raw_body_without_query_string_gives_no_mutation():
-    request = Request("http://perdu.com/forgotpw", method="POST", post_params="<a>b</a>", enctype="text/xml")
+    request = Request("http://perdu.com/forgotpw", method="POST", post_params="<a>b</a>", enctype="text/plain")
     assert not list(Mutator().mutate(request, [PayloadInfo(payload="INJECT")]))
 
 
@@ -393,3 +393,21 @@ def test_json_with_content_type_parameters_is_mutated(enctype):
     mutated_request, parameter, __ = mutations[0]
     assert parameter.situation == ParameterSituation.JSON_BODY
     assert json.loads(mutated_request.post_params) == {"user": "INJECT"}
+
+
+def test_json_mutator_honors_parameter_lists():
+    request = Request("http://perdu.com/api/", post_params='{"a": {"b": 1}, "c": [2], "d": 3}', enctype="application/json")
+
+    def attacked(**kwargs):
+        return [parameter.name for __, parameter, __ in Mutator(**kwargs).mutate(request, [PayloadInfo(payload="X")])]
+
+    assert attacked() == ["a.b", "c.0", "d"]
+    assert attacked(parameters=["c.0"]) == ["c.0"]
+    assert attacked(skip={"a.b", "d"}) == ["c.0"]
+
+
+def test_json_mutator_gives_the_parameter_name_as_hex():
+    request = Request("http://perdu.com/api/", post_params='{"a": {"b": 1}}', enctype="application/json")
+    __, __, payload_info = next(Mutator().mutate(request, lambda _, __: str_to_payloadinfo(["[PARAM_AS_HEX]"])))
+    # 612e62 is a.b
+    assert payload_info.payload == "612e62"
