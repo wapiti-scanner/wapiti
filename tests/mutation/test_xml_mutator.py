@@ -1,10 +1,17 @@
 import xml.etree.ElementTree as ET
 
+import httpx
 import pytest
+import respx
 
+from wapitiCore.attack.attack import Mutator, Parameter, ParameterSituation
+from wapitiCore.model import PayloadInfo, str_to_payloadinfo
 from wapitiCore.mutation.xml_mutator import (
     MAX_DEPTH, InjectionKind, escape, find_injectable, is_valid_xml_text, set_item
 )
+from wapitiCore.net import Request
+from wapitiCore.net.classes import CrawlerConfiguration
+from wapitiCore.net.crawler import AsyncCrawler
 
 NASTY_VALUE = "a<b>&\"'\r\n\t]]>é\U0001f600 --"
 
@@ -246,3 +253,170 @@ def test_escape():
     assert is_valid_xml_text(NASTY_VALUE)
     assert escape("<a href='x'>&</a>") == "&lt;a href='x'&gt;&amp;&lt;/a&gt;"
     assert escape("it's \"it\"", "'") == 'it&apos;s "it"'
+
+
+@pytest.mark.parametrize(
+    "enctype, expected",
+    [
+        ("text/xml", True),
+        ("application/xml", True),
+        ("Application/XML ; charset=UTF-8", True),
+        ("application/soap+xml; charset=utf-8; action=\"urn:login\"", True),
+        ("application/json", False),
+        ("text/plain", False),
+        ("application/x-www-form-urlencoded", False),
+        ("application/xml-dtd", False),
+    ],
+)
+def test_is_xml(enctype, expected):
+    request = Request("http://perdu.com/api", method="POST", post_params="<a>b</a>", enctype=enctype)
+    assert request.is_xml is expected
+    # A body that looks like XML is attacked only if the request says it is XML
+    situations = [parameter.situation for __, parameter, __ in Mutator().mutate(request, [PayloadInfo(payload="INJECT")])]
+    assert (ParameterSituation.XML_BODY in situations) is expected
+
+
+def test_mutator_replaces_values():
+    body = """<order id="12"><user>bob</user><note/><item>a</item><item>b</item></order>"""
+    request = Request("http://perdu.com/api/", post_params=body, enctype="text/xml")
+
+    mutations = [
+        (mutated_request.post_params, parameter, payload_info.payload)
+        for mutated_request, parameter, payload_info in Mutator().mutate(
+            request, lambda _, __: str_to_payloadinfo(["[VALUE]<yolo>"])
+        )
+    ]
+    assert mutations == [
+        (
+            """<order id="12&lt;yolo&gt;"><user>bob</user><note/><item>a</item><item>b</item></order>""",
+            Parameter(name="order@id", situation=ParameterSituation.XML_BODY),
+            "12<yolo>",
+        ),
+        (
+            """<order id="12"><user>bob&lt;yolo&gt;</user><note/><item>a</item><item>b</item></order>""",
+            Parameter(name="order/user", situation=ParameterSituation.XML_BODY),
+            "bob<yolo>",
+        ),
+        (
+            """<order id="12"><user>bob</user><note>&lt;yolo&gt;</note><item>a</item><item>b</item></order>""",
+            Parameter(name="order/note", situation=ParameterSituation.XML_BODY),
+            "<yolo>",
+        ),
+        (
+            """<order id="12"><user>bob</user><note/><item>a&lt;yolo&gt;</item><item>b</item></order>""",
+            Parameter(name="order/item", situation=ParameterSituation.XML_BODY),
+            "a<yolo>",
+        ),
+    ]
+
+
+def test_mutated_request_is_like_the_original():
+    request = Request(
+        "http://perdu.com/api/?lang=en", method="PUT", post_params="<a>b</a>", enctype="application/soap+xml"
+    )
+    mutations = list(Mutator().mutate(request, [PayloadInfo(payload="INJECT")]))
+
+    # the query string then the body
+    assert [(parameter.name, parameter.situation) for __, parameter, __ in mutations] == [
+        ("lang", ParameterSituation.QUERY_STRING),
+        ("a", ParameterSituation.XML_BODY),
+    ]
+    assert mutations[0][0].post_params == "<a>b</a>"
+
+    mutated_request = mutations[1][0]
+    assert mutated_request.url == "http://perdu.com/api/?lang=en"
+    assert mutated_request.method == "PUT"
+    assert mutated_request.enctype == "application/soap+xml"
+    assert mutated_request.is_xml
+    assert mutated_request.post_params == "<a>INJECT</a>"
+    assert mutated_request.body_bytes == b"<a>INJECT</a>"
+
+
+def test_mutator_skips_payloads_that_do_not_fit():
+    request = Request("http://perdu.com/api/", post_params="<a><b>img.png</b><c/></a>", enctype="text/xml")
+    payloads = ["nul\x00byte", "x.[EXTVALUE]", "[FILE_NAME]", "é\r\n"]
+
+    mutations = [
+        (parameter.name, mutated_request.post_params, payload_info.payload)
+        for mutated_request, parameter, payload_info in Mutator().mutate(
+            request, lambda _, __: str_to_payloadinfo(payloads)
+        )
+    ]
+    # XML cannot hold a NUL byte, the request has no file name and the value of c has no extension
+    assert mutations == [
+        ("a/b", "<a><b>x.png</b><c/></a>", "x.png"),
+        ("a/b", "<a><b>é&#13;\n</b><c/></a>", "é\r\n"),
+        ("a/c", "<a><b>img.png</b><c>é&#13;\n</c></a>", "é\r\n"),
+    ]
+
+
+def test_mutator_attacks_a_body_once():
+    mutator = Mutator()
+    request = Request("http://perdu.com/api/", post_params="<a>b</a>", enctype="text/xml")
+    # the same value in another document is the same attack
+    other_request = Request("http://perdu.com/api/", post_params="<a>c</a>", enctype="text/xml")
+
+    assert len(list(mutator.mutate(request, [PayloadInfo(payload="INJECT")]))) == 1
+    assert not list(mutator.mutate(request, [PayloadInfo(payload="INJECT")]))
+    assert not list(mutator.mutate(other_request, [PayloadInfo(payload="INJECT")]))
+
+
+def test_mutator_honors_methods():
+    request = Request("http://perdu.com/api/", post_params="<a>b</a>", enctype="text/xml")
+    assert not list(Mutator(methods="G").mutate(request, [PayloadInfo(payload="INJECT")]))
+
+
+@pytest.mark.parametrize("body", [b"<a>\xe9</a>", "<a><b></a>", "", None])
+def test_mutator_leaves_other_bodies(body):
+    # A body that is not UTF-8 is sent from its bytes and cannot be rebuilt from its string view
+    request = Request("http://perdu.com/api/", method="POST", post_params=body, enctype="text/xml")
+    assert not list(Mutator().mutate(request, [PayloadInfo(payload="INJECT")]))
+
+
+def test_mutator_honors_parameter_lists():
+    request = Request("http://perdu.com/api/", post_params='<a id="1"><b>2</b><c>3</c></a>', enctype="text/xml")
+
+    def attacked(**kwargs):
+        return [parameter.name for __, parameter, __ in Mutator(**kwargs).mutate(request, [PayloadInfo(payload="X")])]
+
+    assert attacked() == ["a@id", "a/b", "a/c"]
+    assert attacked(parameters=["a/c"]) == ["a/c"]
+    assert attacked(skip={"a@id", "a/c"}) == ["a/b"]
+    assert attacked(parameters=["a/c"], skip={"a/c"}) == []
+
+
+def test_mutator_gives_the_parameter_name_as_hex():
+    request = Request("http://perdu.com/api/", post_params="<a><b>1</b></a>", enctype="text/xml")
+    request.path_id = 3
+    mutated_request, __, payload_info = next(
+        Mutator().mutate(request, lambda _, __: str_to_payloadinfo(["http://e/[PATH_ID]/[PARAM_AS_HEX]/"]))
+    )
+    # 612f62 is a/b
+    assert payload_info.payload == "http://e/3/612f62/"
+    assert mutated_request.post_params == "<a><b>http://e/3/612f62/</b></a>"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_soap_request_is_sent_like_the_original():
+    route = respx.post("http://perdu.com/ws").mock(return_value=httpx.Response(200, text="ok"))
+    content_type = 'application/soap+xml; charset=UTF-8; action="urn:Shop/GetUser"'
+    request = Request(
+        "http://perdu.com/ws",
+        post_params="\ufeff<s:Envelope xmlns:s='urn:s'><s:Body><user>é</user></s:Body></s:Envelope>",
+        enctype=content_type,
+        headers={"SOAPAction": '"urn:Shop/GetUser"', "Content-Type": content_type},
+    )
+    assert request.is_xml
+    mutated_request, __, __ = next(Mutator().mutate(request, [PayloadInfo(payload="<ô>")]))
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        await crawler.async_send(mutated_request)
+
+    sent = route.calls.last.request
+    # The case of the action matters, and a SOAP 1.1 service needs the SOAPAction header
+    assert sent.headers["Content-Type"] == content_type
+    assert sent.headers["SOAPAction"] == '"urn:Shop/GetUser"'
+    expected = "\ufeff<s:Envelope xmlns:s='urn:s'><s:Body><user>&lt;ô&gt;</user></s:Body></s:Envelope>"
+    assert sent.content == expected.encode("utf-8")

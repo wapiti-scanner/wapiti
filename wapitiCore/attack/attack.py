@@ -57,6 +57,7 @@ from wapitiCore.net.response import Response
 from wapitiCore.net.sql_persister import SqlPersister
 from wapitiCore.net import Request
 from wapitiCore.mutation.json_mutator import get_item, set_item, find_injectable
+from wapitiCore.mutation import xml_mutator
 
 
 # File extensions to attempt to upload for XXE
@@ -79,6 +80,7 @@ class ParameterSituation(Flag):
     MULTIPART = auto()
     HEADERS = auto()
     JSON_BODY = auto()
+    XML_BODY = auto()
 
 
 @dataclasses.dataclass
@@ -416,6 +418,7 @@ class Mutator:
         self._skip_list = skip if isinstance(skip, set) else set()
         self._attack_hashes = set()
         self._json_attack_hashes = set()
+        self._xml_attack_hashes = set()
         self._skip_list.update(COMMON_ANNOYING_PARAMETERS)
 
     def _mutate_urlencoded_multipart(
@@ -628,6 +631,66 @@ class Mutator:
                     payload_info.payload = raw_payload
                     yield evil_req, parameter, payload_info
 
+    @staticmethod
+    def _fill_placeholders(raw_payload: str, request: Request, parameter: Parameter, saved_value) -> Optional[str]:
+        """Replace the placeholders of a payload meant for a value of a raw body (JSON, XML).
+
+        saved_value is the value that the payload takes the place of. None is returned when the payload
+        cannot be used there.
+        """
+        # We will inject some payloads matching those keywords whatever the type of the object to overwrite
+        if (
+            "[FILE_NAME]" in raw_payload or "[FILE_NOEXT]" in raw_payload
+        ) and not request.file_name:
+            return None
+
+        # no quoting: send() will do it for us
+        raw_payload = raw_payload.replace("[FILE_NAME]", request.file_name)
+        raw_payload = raw_payload.replace(
+            "[FILE_NOEXT]", splitext(request.file_name)[0]
+        )
+
+        if isinstance(request.path_id, int):
+            raw_payload = raw_payload.replace("[PATH_ID]", str(request.path_id))
+
+        raw_payload = raw_payload.replace(
+            "[PARAM_AS_HEX]", hexlify(parameter.name.encode("utf-8", errors="replace")).decode()
+        )
+
+        # We don't want to replace certain placeholders reusing the current value if that value is not a string
+        if any(
+            pattern in raw_payload for pattern in ("[EXTVALUE]", "[DIRVALUE]")
+        ):
+            if not isinstance(saved_value, str):
+                return None
+
+            if "[EXTVALUE]" in raw_payload:
+                if "." not in saved_value[:-1]:
+                    # Nothing that looks like an extension, skip the payload
+                    return None
+                raw_payload = raw_payload.replace(
+                    "[EXTVALUE]", saved_value.rsplit(".", 1)[-1]
+                )
+
+            raw_payload = raw_payload.replace(
+                "[DIRVALUE]", saved_value.rsplit("/", 1)[0]
+            )
+
+        if "[VALUE]" in raw_payload:
+            # A float reads back fine; None has no sensible textual form to reuse.
+            if not isinstance(saved_value, (int, float, str)):
+                return None
+
+            raw_payload = raw_payload.replace("[VALUE]", str(saved_value))
+
+        return raw_payload
+
+    def _is_wanted(self, parameter_name: str) -> bool:
+        """Tell if a value of a raw body may be attacked given the parameters to skip and the ones to keep."""
+        if parameter_name in self._skip_list:
+            return False
+        return not self._parameters or parameter_name in self._parameters
+
     def _mutate_json(
         self, request: Request, payloads: PayloadSource
     ) -> Iterator[Tuple[Request, Parameter, PayloadInfo]]:
@@ -642,6 +705,10 @@ class Mutator:
         injection_points = find_injectable([], data)
 
         for json_path in injection_points:
+            parameter_name = ".".join([str(key) for key in json_path])
+            if not self._is_wanted(parameter_name):
+                continue
+
             saved_value = get_item(data, json_path)
             set_item(data, json_path, "__PAYLOAD__")
             attack_hash = hash(request.url + json.dumps(data))
@@ -653,58 +720,16 @@ class Mutator:
 
             self._json_attack_hashes.add(attack_hash)
 
-            parameter = Parameter(
-                name=".".join([str(key) for key in json_path]),
-                situation=ParameterSituation.JSON_BODY,
-            )
+            parameter = Parameter(name=parameter_name, situation=ParameterSituation.JSON_BODY)
             iterator = (
                 payloads if isinstance(payloads, list) else payloads(request, parameter)
             )
 
             payload_info: PayloadInfo
             for payload_info in iterator:
-                raw_payload = payload_info.payload
-
-                # We will inject some payloads matching those keywords whatever the type of the object to overwrite
-                if (
-                    "[FILE_NAME]" in raw_payload or "[FILE_NOEXT]" in raw_payload
-                ) and not request.file_name:
+                raw_payload = self._fill_placeholders(payload_info.payload, request, parameter, saved_value)
+                if raw_payload is None:
                     continue
-
-                # no quoting: send() will do it for us
-                raw_payload = raw_payload.replace("[FILE_NAME]", request.file_name)
-                raw_payload = raw_payload.replace(
-                    "[FILE_NOEXT]", splitext(request.file_name)[0]
-                )
-
-                if isinstance(request.path_id, int):
-                    raw_payload = raw_payload.replace("[PATH_ID]", str(request.path_id))
-
-                # We don't want to replace certain placeholders reusing the current value if that value is not a string
-                if any(
-                    pattern in raw_payload for pattern in ("[EXTVALUE]", "[DIRVALUE]")
-                ):
-                    if not isinstance(saved_value, str):
-                        continue
-
-                    if "[EXTVALUE]" in raw_payload:
-                        if "." not in saved_value[:-1]:
-                            # Nothing that looks like an extension, skip the payload
-                            continue
-                        raw_payload = raw_payload.replace(
-                            "[EXTVALUE]", saved_value.rsplit(".", 1)[-1]
-                        )
-
-                    raw_payload = raw_payload.replace(
-                        "[DIRVALUE]", saved_value.rsplit("/", 1)[0]
-                    )
-
-                if "[VALUE]" in raw_payload:
-                    # A float reads back fine; None has no sensible textual form to reuse.
-                    if not isinstance(saved_value, (int, float, str)):
-                        continue
-
-                    raw_payload = raw_payload.replace("[VALUE]", str(saved_value))
 
                 set_item(data, json_path, raw_payload)
 
@@ -714,6 +739,52 @@ class Mutator:
                 # put back the previous value
                 set_item(data, json_path, saved_value)
 
+    def _mutate_xml(
+        self, request: Request, payloads: PayloadSource
+    ) -> Iterator[Tuple[Request, Parameter, PayloadInfo]]:
+        body = request.post_params
+        # A body that is not valid UTF-8 is sent from its bytes, the string being a lossy view of them:
+        # we cannot rebuild it from the string
+        if not isinstance(body, str) or request.body_bytes != body.encode("utf-8", "surrogatepass"):
+            return
+
+        # SOAP 1.1 services pick the operation from this header: without it they reject the request
+        soap_action = request.headers.get("SOAPAction")
+
+        for point in xml_mutator.find_injectable(body):
+            if not self._is_wanted(point.path):
+                continue
+
+            attack_hash = hash(request.url + xml_mutator.set_item(body, point, "__PAYLOAD__"))
+            if attack_hash in self._xml_attack_hashes:
+                continue
+
+            self._xml_attack_hashes.add(attack_hash)
+
+            parameter = Parameter(name=point.path, situation=ParameterSituation.XML_BODY)
+            iterator = (
+                payloads if isinstance(payloads, list) else payloads(request, parameter)
+            )
+
+            payload_info: PayloadInfo
+            for payload_info in iterator:
+                raw_payload = self._fill_placeholders(payload_info.payload, request, parameter, point.value)
+                if raw_payload is None:
+                    continue
+
+                try:
+                    # The payload is escaped: the document stays well-formed and the server reads the payload as is
+                    evil_req = request.with_body(xml_mutator.set_item(body, point, raw_payload))
+                except ValueError:
+                    # XML cannot hold some characters (NUL byte...), even escaped
+                    continue
+
+                if soap_action is not None:
+                    evil_req.add_header("SOAPAction", soap_action)
+
+                payload_info.payload = raw_payload
+                yield evil_req, parameter, payload_info
+
     def mutate(
         self, request: Request, payloads: PayloadSource
     ) -> Iterator[Tuple[Request, Parameter, PayloadInfo]]:
@@ -721,6 +792,8 @@ class Mutator:
         yield from self._mutate_urlencoded_multipart(request, payloads)
         if request.is_json and self._mutate_post:
             yield from self._mutate_json(request, payloads)
+        elif request.is_xml and self._mutate_post:
+            yield from self._mutate_xml(request, payloads)
 
         yield from self._mutate_query_string(request, payloads)
 

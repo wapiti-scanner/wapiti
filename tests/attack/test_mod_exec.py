@@ -4,6 +4,7 @@ import sys
 from time import sleep
 from asyncio import sleep as Sleep
 from unittest.mock import AsyncMock
+import xml.etree.ElementTree as ET
 
 import pytest
 import respx
@@ -112,6 +113,40 @@ async def test_detection():
         assert persister.add_payload.call_args_list[0][1]["module"] == "exec"
         assert persister.add_payload.call_args_list[0][1]["category"] == "Command execution"
         assert persister.add_payload.call_args_list[0][1]["request"].get_params == [["vuln", ";env;"]]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_detection_in_xml_body():
+    def soap_service(http_request):
+        # Every answer shows that the server could parse the document that it received
+        host = ET.fromstring(http_request.content).findtext("{urn:net}host")
+        if "env" in host:
+            return httpx.Response(200, text="PATH=/bin:/usr/bin\nPWD=/\nHOME=/home/user\nNAME=user\nLOGNAME=user")
+        return httpx.Response(200, text="Hello there")
+
+    respx.post("http://perdu.com/ping").mock(side_effect=soap_service)
+
+    persister = AsyncMock()
+    body = '<?xml version="1.0"?>\n<n:ping xmlns:n="urn:net" count="1">\n  <n:host>127.0.0.1</n:host>\n</n:ping>'
+    request = Request("http://perdu.com/ping", post_params=body, enctype="text/xml; charset=utf-8")
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        options = {"timeout": 10, "level": 1}
+
+        module = ModuleExec(crawler, persister, options, crawler_configuration)
+        module.do_post = True
+        await module.attack(request)
+
+        assert persister.add_payload.call_count == 1
+        finding = persister.add_payload.call_args_list[0][1]
+        assert finding["category"] == "Command execution"
+        assert finding["parameter"] == "n:ping/n:host"
+        # Only the value changed in the document, and the payload is escaped in it
+        assert finding["request"].post_params == body.replace("127.0.0.1", ";env;")
+        assert finding["request"].enctype == "text/xml; charset=utf-8"
 
 
 @pytest.mark.asyncio

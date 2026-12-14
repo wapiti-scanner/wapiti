@@ -83,7 +83,8 @@ class TestInterceptingExplorer:
         wapiti_request = mitm_to_wapiti_request(mitm_request)
         assert wapiti_request.method == "POST"
         assert wapiti_request.post_params == [["user", "test"], ["pass", "1&3"], ["empty", ""]]
-        assert wapiti_request.enctype == "application/x-www-form-urlencoded; charset=utf-8"
+        # the parameters of the content type are kept as the browser sent them
+        assert wapiti_request.enctype == "application/x-www-form-urlencoded; charset=UTF-8"
         # The body is the one the browser sent
         assert wapiti_request.body == "user=test&pass=1%263&empty="
 

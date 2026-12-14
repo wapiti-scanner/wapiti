@@ -370,7 +370,12 @@ class ModuleXxe(Attack):
                             f"{original_request.path}?{quote(payload)}",
                             method="GET"
                         )
-                    elif parameter_name in original_request.get_keys or parameter_name in original_request.post_keys:
+                    elif (
+                            parameter_name in original_request.get_keys
+                            or parameter_name in original_request.post_keys
+                            # a value of a JSON or XML body
+                            or isinstance(original_request.post_params, str)
+                    ):
                         mutator = Mutator(
                             methods="G" if original_request.method == "GET" else "P",
                             qs_inject=self.must_attack_query_string,
