@@ -356,7 +356,11 @@ class Html:
         scheme = url_parts.scheme
 
         for tag in self.soup.find_all("script", src=True):
-            parts = urlparse(tag["src"])
+            try:
+                parts = urlparse(tag["src"])
+            except ValueError:
+                # Malformed URL such as "http://[": a browser doesn't load this script
+                continue
 
             if parts.scheme:
                 if parts.netloc:
