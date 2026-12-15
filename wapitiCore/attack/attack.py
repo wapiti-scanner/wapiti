@@ -485,17 +485,10 @@ class Mutator:
                 else:
                     params_list[i][1] = "__PAYLOAD__"
 
-                attack_pattern = Request(
-                    request.path,
-                    method=request.method,
-                    get_params=get_params,
-                    post_params=post_params,
-                    file_params=file_params,
-                    enctype=request.enctype,
-                )
+                attack_hash = request.hash_with_params(get_params, post_params, file_params)
 
-                if hash(attack_pattern) not in self._attack_hashes:
-                    self._attack_hashes.add(hash(attack_pattern))
+                if attack_hash not in self._attack_hashes:
+                    self._attack_hashes.add(attack_hash)
                     parameter = Parameter(
                         name=param_name, situation=parameter_situation
                     )
