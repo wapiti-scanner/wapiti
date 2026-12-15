@@ -1,6 +1,7 @@
 import warnings
 from unittest.mock import patch
 
+import pytest
 import respx
 import httpx
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
@@ -293,3 +294,13 @@ def test_malformed_base_href_is_ignored():
         "http://perdu.com/blog/"
     )
     assert page.links == ["http://perdu.com/blog/page.html"]
+
+
+@pytest.mark.parametrize("src", ["http://[", "//[/x.js", "http://[::1"])
+def test_malformed_script_src_is_ignored(src):
+    # urlparse() raises ValueError on these, which crashed the modules reading the scripts (wapp, checkpoint)
+    page = Html(
+        f'<html><head><script src="{src}"></script><script src="/ok.js"></script></head></html>',
+        "http://perdu.com/"
+    )
+    assert page.scripts == ["http://perdu.com/ok.js"]
