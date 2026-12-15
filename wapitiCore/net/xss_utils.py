@@ -86,9 +86,13 @@ def get_special_attributes(node: element.PageElement) -> set[str]:
 
     if "type" in node.attrs:
         specials.add(f"type={node.attrs['type'].lower()}")
-    if "rel" in node.attrs:
-        # BeautifulSoup returns a list for rel attribute.
-        specials.add(f"rel={node.attrs['rel'][0].lower()}")
+    # BeautifulSoup returns a list for the rel attribute of the tags it is defined for (a, link...),
+    # an empty one for rel="". On other tags it is a string like any attribute.
+    rel = node.attrs.get("rel")
+    if isinstance(rel, str):
+        rel = rel.split()
+    if rel:
+        specials.add(f"rel={rel[0].lower()}")
     return specials
 
 
