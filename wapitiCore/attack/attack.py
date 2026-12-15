@@ -56,7 +56,7 @@ from wapitiCore.language.vulnerability import (
 from wapitiCore.net.response import Response
 from wapitiCore.net.sql_persister import SqlPersister
 from wapitiCore.net import Request
-from wapitiCore.mutation.json_mutator import get_item, set_item, find_injectable
+from wapitiCore.mutation.json_mutator import get_item, set_item, find_injectable, is_too_deep
 from wapitiCore.mutation import xml_mutator
 
 
@@ -696,10 +696,16 @@ class Mutator:
     ) -> Iterator[Tuple[Request, Parameter, PayloadInfo]]:
         try:
             data = json.loads(request.post_params)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
+            # ValueError: invalid JSON (JSONDecodeError), or a number of more than 4300 digits.
+            # RecursionError: thousands of nested lists or objects.
             return
         except TypeError:
             # we may bump into POST/PUT/etc requests without body
+            return
+
+        # A body made of a single scalar (5, "x", null) has no place to name
+        if not isinstance(data, (dict, list)) or is_too_deep(data):
             return
 
         injection_points = find_injectable([], data)

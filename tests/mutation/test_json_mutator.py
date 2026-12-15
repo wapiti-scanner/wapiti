@@ -4,7 +4,7 @@ import pytest
 
 from wapitiCore.attack.attack import Parameter, ParameterSituation, Mutator
 from wapitiCore.model import str_to_payloadinfo, PayloadInfo
-from wapitiCore.mutation.json_mutator import find_injectable, set_item, get_item
+from wapitiCore.mutation.json_mutator import MAX_DEPTH, MISSING, find_injectable, get_item, is_too_deep, set_item
 from wapitiCore.net import Request
 
 
@@ -189,7 +189,7 @@ def test_set_item(original, path, expected):
         [
             [],
             [0],
-            [],
+            MISSING,
         ],
         [
             {"a": "b"},
@@ -411,3 +411,73 @@ def test_json_mutator_gives_the_parameter_name_as_hex():
     __, __, payload_info = next(Mutator().mutate(request, lambda _, __: str_to_payloadinfo(["[PARAM_AS_HEX]"])))
     # 612e62 is a.b
     assert payload_info.payload == "612e62"
+
+
+def test_empty_list_is_emptied_again():
+    # get_item() used to return the list itself, which set_item() then stored inside that list
+    data = {"junk": [], "real": "value"}
+    saved_value = get_item(data, ["junk", 0])
+    set_item(data, ["junk", 0], "payload")
+    assert data == {"junk": ["payload"], "real": "value"}
+    set_item(data, ["junk", 0], saved_value)
+    assert data == {"junk": [], "real": "value"}
+
+
+@pytest.mark.parametrize("body", ['{"junk": [], "real": "value"}', '[]', '{"a": {"b": [[]]}}'])
+def test_json_mutator_with_empty_list(body):
+    # "Circular reference detected" was raised when the body was serialized for the second injection point
+    request = Request("http://perdu.com/api", post_params=body, enctype="application/json", method="POST")
+    mutator = Mutator()
+    payloads = [PayloadInfo(payload="INJECT"), PayloadInfo(payload="AGAIN")]
+
+    bodies = [json.loads(evil_request.post_params) for evil_request, _, _ in mutator.mutate(request, payloads)]
+
+    original = json.loads(body)
+    # Two payloads for each injection point, and each body only differs from the original by its payload
+    assert len(bodies) == 2 * len(list(find_injectable([], original)))
+    for path in find_injectable([], original):
+        for payload in ("INJECT", "AGAIN"):
+            expected = json.loads(body)
+            set_item(expected, path, payload)
+            assert expected in bodies
+
+
+def nested(depth: int, value: str = '"x"') -> str:
+    return "[" * depth + value + "]" * depth
+
+
+def test_is_too_deep():
+    assert not is_too_deep("x")
+    assert not is_too_deep(json.loads(nested(MAX_DEPTH)))
+    assert is_too_deep(json.loads(nested(MAX_DEPTH + 1)))
+    assert is_too_deep({"a": json.loads(nested(MAX_DEPTH))})
+    # The deepest value is not the first one met
+    assert is_too_deep([1, {"a": "b"}, [], json.loads(nested(MAX_DEPTH)), 2])
+    assert not is_too_deep([1, {"a": "b"}, [], json.loads(nested(MAX_DEPTH - 1)), 2])
+    assert not is_too_deep({})
+    assert not is_too_deep([])
+
+
+@pytest.mark.parametrize("depth, expected", [(MAX_DEPTH, 1), (MAX_DEPTH + 1, 0), (1200, 0), (200000, 0)])
+def test_json_mutator_leaves_deeply_nested_bodies_alone(depth, expected):
+    # RecursionError was raised around a thousand levels
+    request = Request(
+        "http://perdu.com/api", post_params=nested(depth), enctype="application/json", method="POST"
+    )
+    assert len(list(Mutator().mutate(request, [PayloadInfo(payload="INJECT")]))) == expected
+
+
+def test_get_item_only_forgives_the_first_item_of_an_empty_list():
+    with pytest.raises(KeyError):
+        get_item({"a": 1}, ["b"])
+    with pytest.raises(IndexError):
+        get_item([1, 2], [5])
+    with pytest.raises(IndexError):
+        get_item([], [1])
+
+
+@pytest.mark.parametrize("body", ["5", '"x"', "null", "true", "1.5", "1" * 5000, '{"a": ' + "1" * 5000 + "}"])
+def test_json_mutator_leaves_scalar_and_unreadable_bodies_alone(body):
+    # A scalar has no place to name (IndexError); Python refuses numbers of more than 4300 digits (ValueError)
+    request = Request("http://perdu.com/api", post_params=body, enctype="application/json", method="POST")
+    assert not list(Mutator().mutate(request, [PayloadInfo(payload="INJECT")]))
