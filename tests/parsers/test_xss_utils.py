@@ -636,3 +636,29 @@ def test_replace_with_unique_values_skips_strings_already_in_page(monkeypatch):
 
     assert taints == ["xabc", "xdef"]
     assert new_html == "<i id='openTextNewCustomer'></i><b>xabc</b><u>xdef</u>"
+
+
+def test_empty_rel_attribute():
+    # BeautifulSoup gives an empty list for rel="": reading its first item raised IndexError
+    contexts = get_context_list('<html><body><a rel="" href="w0123456789">link</a></body></html>', "w0123456789")
+    assert len(contexts) == 1
+    assert contexts[0]["special_attributes"] == {"href"}
+
+    contexts = get_context_list(
+        '<html><body><a rel="noopener" href="w0123456789">link</a></body></html>', "w0123456789"
+    )
+    assert contexts[0]["special_attributes"] == {"href", "rel=noopener"}
+
+
+def test_rel_attribute_on_a_tag_where_it_is_a_string():
+    # BeautifulSoup only splits rel on the tags it is defined for: on a form it is a string,
+    # of which the first character was taken
+    contexts = get_context_list(
+        '<html><body><form rel="NoOpener x" action="w0123456789"></form></body></html>', "w0123456789"
+    )
+    assert contexts[0]["special_attributes"] == {"rel=noopener"}
+
+    contexts = get_context_list(
+        '<html><body><form rel=" " action="w0123456789"></form></body></html>', "w0123456789"
+    )
+    assert not contexts[0].get("special_attributes")

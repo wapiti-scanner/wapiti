@@ -1,5 +1,6 @@
 Unreleased
-    Fixes: a JSON body holding an empty list no longer stops the attack of its other values (Circular reference detected), and a JSON body nested more than 256 times is left alone instead of raising RecursionError (#927)
+    Fixes: a tag with an empty rel attribute around a reflected value no longer crashes the XSS modules (#927)
+    Fixes: a JSON body holding an empty list no longer stops the attack of its other values (Circular reference detected), and a JSON body nested more than 256 times, made of a single scalar or holding a number of more than 4300 digits is left alone instead of crashing the attack modules (#927)
     Report: in CSV reports, a cell starting with =, +, - or @ (a parameter name chosen by the scanned website for instance) gets a leading apostrophe so that spreadsheets don't run it as a formula, and a double quote is written doubled (RFC 4180) instead of \", which spreadsheets took for the end of the cell: scripts reading these reports must follow (#925)
     Fixes: a <script> tag whose src is a malformed URL (http://[) is ignored instead of crashing the wapp and checkpoint modules (#926)
     Fixes: the ssl module no longer freezes the whole scan while sslscan runs, stops sslscan after 30 minutes and no longer waits forever for the certificate of a server that stays silent (#924)
