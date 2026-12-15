@@ -59,15 +59,11 @@
 
 **Evil request**:
 
-```http
     GET /riri?foo=bar HTTP/1.1
-```
 
 **cURL command PoC**:
 
-```bash
-curl "http://perdu.com/riri?foo=bar"
-```
+    curl "http://perdu.com/riri?foo=bar"
 
 ---
 
