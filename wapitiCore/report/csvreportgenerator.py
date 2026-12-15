@@ -26,6 +26,21 @@ from httpx import Response
 from wapitiCore.report.reportgenerator import ReportGenerator
 
 
+# A spreadsheet takes a cell starting with one of these for a formula (the last two shift the content
+# to such a character in some of them)
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def as_text_cell(value):
+    """Keep a spreadsheet from evaluating a cell whose content comes from the scanned website.
+
+    Parameter names, URLs or bodies starting with "=" would be run as formulas when the report is
+    opened in Excel or LibreOffice. A leading apostrophe makes them plain text; it stays visible."""
+    if isinstance(value, str) and value.startswith(FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
 class CSVReportGenerator(ReportGenerator):
     """This class allows generating reports in CSV format.
     """
@@ -42,7 +57,9 @@ class CSVReportGenerator(ReportGenerator):
         been previously logged with the log* methods.
         """
         with open(output_path, 'w', newline='', encoding="utf-8") as csv_fd:
-            writer = csv.writer(csv_fd, quoting=csv.QUOTE_NONNUMERIC, doublequote=False, escapechar="\\")
+            # Quotes are doubled (RFC 4180), the only convention spreadsheets know. Written as \" a quote
+            # closed the cell for them, and what followed it became new cells: formulas among them.
+            writer = csv.writer(csv_fd, quoting=csv.QUOTE_NONNUMERIC)
             writer.writerow([
                 "category",
                 "level",
@@ -61,6 +78,16 @@ class CSVReportGenerator(ReportGenerator):
             writer.writerows(self._additionals)
 
     # pylint: disable=too-many-positional-arguments
+    def _row(self, module: str, category, level, request, parameter, info, wstg) -> list:
+        return [
+            as_text_cell(cell) for cell in (
+                category, level, info, request.method, parameter,
+                request.url, request.encoded_data, request.referer,
+                wstg, self._infos["auth"], module
+            )
+        ]
+
+    # pylint: disable=too-many-positional-arguments
     def add_vulnerability(
         self,
         module: str,
@@ -77,11 +104,7 @@ class CSVReportGenerator(ReportGenerator):
         """
         if request is not None:
             self._vulns.append(
-                [
-                    category, level, info, request.method, parameter,
-                    request.url, request.encoded_data, request.referer,
-                    wstg, self._infos["auth"], module
-                ]
+                self._row(module, category, level, request, parameter, info, wstg)
             )
 
     # pylint: disable=too-many-positional-arguments
@@ -99,11 +122,7 @@ class CSVReportGenerator(ReportGenerator):
         """Store the information about an anomaly met during the attack."""
         if request is not None:
             self._anomalies.append(
-                [
-                    category, level, info, request.method, parameter,
-                    request.url, request.encoded_data, request.referer,
-                    wstg, self._infos["auth"], module
-                ]
+                self._row(module, category, level, request, parameter, info, wstg)
             )
 
     # pylint: disable=too-many-positional-arguments
@@ -121,11 +140,7 @@ class CSVReportGenerator(ReportGenerator):
         """Store the information about an additional."""
         if request is not None:
             self._additionals.append(
-                [
-                    category, level, info, request.method, parameter,
-                    request.url, request.encoded_data, request.referer,
-                    wstg, self._infos["auth"], module
-                ]
+                self._row(module, category, level, request, parameter, info, wstg)
             )
 
     # We don't want description of each vulnerability for this report format
