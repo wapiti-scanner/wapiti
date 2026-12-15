@@ -109,8 +109,9 @@ def mitm_to_wapiti_request(proxy_request: ProxyRequest) -> Optional[Request]:
     if media_type == "application/json":
         try:
             json.loads(proxy_request.text)
-        except json.JSONDecodeError:
-            # Ignore request if JSON data seems invalid
+        except (ValueError, RecursionError):
+            # Ignore request if JSON data seems invalid. Python also refuses numbers of more than
+            # 4300 digits (ValueError) and lists or objects nested thousands of times (RecursionError).
             return None
 
     if proxy_request.content and media_type not in ("application/x-www-form-urlencoded", "multipart/form-data"):
