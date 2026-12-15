@@ -20,7 +20,7 @@ from wapitiCore.attack.attack import Attack, AttackProtocol
 from wapitiCore.attack.passive_scanner import PassiveScanner
 from wapitiCore.controller.wapiti import Wapiti
 from wapitiCore.net import Request, Response
-from wapitiCore.net.classes import CrawlerConfiguration
+from wapitiCore.net.classes import CrawlerConfiguration, HttpCredential
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.sql_persister import SqlPersister
 
@@ -195,6 +195,50 @@ async def test_send_bug_report_success():
     assert respx.calls.call_count == 1
     call = respx.calls.last
     assert call.request.url == "https://wapiti3.ovh/upload.php"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_send_bug_report_keeps_scan_secrets():
+    # Headers, cookies and HTTP credentials given for the target must not reach the crash report server
+    cookies = httpx.Cookies()
+    cookies.set("jar", "JAR-SECRET", domain="wapiti3.ovh", path="/")
+    crawler_configuration = CrawlerConfiguration(
+        Request("http://example.com/"),
+        timeout=3.0,
+        proxy=None,
+        http_credential=HttpCredential("admin", "BASIC-SECRET", "basic"),
+        cookies=cookies.jar,
+        headers={
+            "Cookie": "session=COOKIE-SECRET",
+            "Authorization": "Bearer JWT-SECRET",
+            "X-Operator-Key": "HEADER-SECRET",
+        },
+    )
+    scanner = ActiveScanner(MagicMock(), crawler_configuration)
+    fake_exception = RuntimeError("Boom")
+
+    respx.post("https://wapiti3.ovh/upload.php").mock(return_value=httpx.Response(200, content=b"UPLOAD_OK"))
+
+    with patch(
+        "wapitiCore.attack.active_scanner.AsyncCrawler.with_configuration",
+        wraps=AsyncCrawler.with_configuration
+    ) as with_configuration:
+        await scanner.send_bug_report(
+            fake_exception, fake_exception.__traceback__, "mod_test", Request("http://example.com")
+        )
+
+    sent = respx.calls.last.request
+    assert "cookie" not in sent.headers
+    assert "authorization" not in sent.headers
+    assert "x-operator-key" not in sent.headers
+    assert b"SECRET" not in b"".join(name + value for name, value in sent.headers.raw)
+
+    # The certificate of the report server is checked even though the scan doesn't check the target's one
+    upload_configuration = with_configuration.call_args[0][0]
+    assert crawler_configuration.secure is False
+    assert upload_configuration.secure is True
+    assert upload_configuration.timeout == 3.0
 
 
 @pytest.mark.asyncio

@@ -19,6 +19,7 @@ from wapitiCore.main.log import logging, log_green, log_blue, log_yellow
 from wapitiCore.attack.attack import Attack, AttackProtocol
 from wapitiCore.attack.modules.core import all_modules, ModuleActivationSettings
 from wapitiCore.net import Request, Response
+from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.crawler import AsyncCrawler
 
 if TYPE_CHECKING:
@@ -492,7 +493,16 @@ class ActiveScanner:
                 ["crash_report", (report_name, report.getvalue().encode("utf-8", errors="replace"), "text/plain")]
             ]
         )
-        async with AsyncCrawler.with_configuration(self.crawler_configuration) as crawler:
+        # The scan configuration is not reused: its headers (-H, --jwt, --cookie-value), cookies and HTTP
+        # credentials are meant for the target and must not reach the server collecting the reports.
+        # The certificate is checked whatever --verify-ssl says: this server is not the target.
+        upload_configuration = CrawlerConfiguration(
+            Request("https://wapiti3.ovh/"),
+            timeout=self.crawler_configuration.timeout,
+            secure=True,
+            proxy=self.crawler_configuration.proxy,
+        )
+        async with AsyncCrawler.with_configuration(upload_configuration) as crawler:
             try:
                 page = await crawler.async_send(upload_request)
                 log_blue(f"Sending crash report {report_name} ... {page.content}")
