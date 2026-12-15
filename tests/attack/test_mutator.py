@@ -268,3 +268,29 @@ def test_upload_mutators_keep_the_rest_of_the_request():
         assert evil.file_params[0][1][2] == "image/png"
     # The original request is left untouched
     assert request.file_params[0] == ["doc", ("cv.pdf", b"%PDF", "application/pdf")]
+
+
+@pytest.mark.parametrize(
+    "request_to_mutate",
+    [
+        Request("http://perdu.com/?a=one&b=two&c=three"),
+        Request("http://perdu.com/", post_params=[["a", "one"], ["b", "two"], ["c", "three"]]),
+        Request(
+            "http://perdu.com/", post_params='{"a": "one", "b": "two", "c": "three"}',
+            enctype="application/json", method="POST"
+        ),
+        Request(
+            "http://perdu.com/", post_params="<r><a>one</a><b>two</b><c>three</c></r>",
+            enctype="text/xml", method="POST"
+        ),
+    ],
+    ids=["query string", "form", "json", "xml"]
+)
+def test_each_parameter_gets_its_own_value(request_to_mutate):
+    # The payloads are given as a list, like mod_sql does: the placeholder was filled once for all,
+    # in the list itself, and every parameter got the value of the first one
+    payloads = [PayloadInfo(payload="[VALUE]'"), PayloadInfo(payload="x[VALUE]")]
+    found = [info.payload for __, __, info in Mutator().mutate(request_to_mutate, payloads)]
+
+    assert found == ["one'", "xone", "two'", "xtwo", "three'", "xthree"]
+    assert [info.payload for info in payloads] == ["[VALUE]'", "x[VALUE]"]
