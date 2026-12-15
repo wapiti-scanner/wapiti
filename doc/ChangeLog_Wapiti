@@ -1,4 +1,5 @@
 Unreleased
+    Report: in Markdown reports, the data coming from the scanned website (parameter names, messages, URLs) is written so that viewers show it as text: HTML tags, Markdown links, images, emphasis and attribute lists are no longer rendered, and requests are written as indented code blocks, that no line of a request can leave and that every viewer knows (#928)
     Fixes: when a module gives its payloads as a list, as the SQL module does, each parameter is now attacked with its own value: the following parameters of a request were given the value of the first one (#927)
     Fixes: a tag with an empty rel attribute around a reflected value no longer crashes the XSS modules (#927)
     Fixes: a JSON body holding an empty list no longer stops the attack of its other values (Circular reference detected), and a JSON body nested more than 256 times, made of a single scalar or holding a number of more than 4300 digits is left alone instead of crashing the attack modules (#927)
