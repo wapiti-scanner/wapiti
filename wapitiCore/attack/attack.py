@@ -17,6 +17,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+import copy
 import dataclasses
 import os
 from os.path import splitext
@@ -398,6 +399,16 @@ class Attack(AttackProtocol):
         return False
 
 
+def with_payload(payload_info: PayloadInfo, payload: str) -> PayloadInfo:
+    """Give a copy of the payload with its placeholders filled.
+
+    The payload given by the module is left as it is: it may come from a list used again for the next
+    parameter, which would then get the value ([VALUE]) or the name of the previous one."""
+    filled = copy.copy(payload_info)
+    filled.payload = payload
+    return filled
+
+
 class Mutator:
     # pylint: disable=too-many-positional-arguments
     def __init__(
@@ -558,8 +569,7 @@ class Mutator:
                         evil_req = request.with_param(
                             wire_situation, i, new_value, getattr(payload_info, "encoding", None) or "standard"
                         )
-                        payload_info.payload = raw_payload
-                        yield evil_req, parameter, payload_info
+                        yield evil_req, parameter, with_payload(payload_info, raw_payload)
 
                 params_list[i][1] = saved_value
 
@@ -628,8 +638,7 @@ class Mutator:
                         link_depth=request.link_depth,
                     )
 
-                    payload_info.payload = raw_payload
-                    yield evil_req, parameter, payload_info
+                    yield evil_req, parameter, with_payload(payload_info, raw_payload)
 
     @staticmethod
     def _fill_placeholders(raw_payload: str, request: Request, parameter: Parameter, saved_value) -> Optional[str]:
@@ -740,8 +749,7 @@ class Mutator:
                 set_item(data, json_path, raw_payload)
 
                 evil_req = request.with_body(json.dumps(data))
-                payload_info.payload = raw_payload
-                yield evil_req, parameter, payload_info
+                yield evil_req, parameter, with_payload(payload_info, raw_payload)
                 # put back the previous value
                 set_item(data, json_path, saved_value)
 
@@ -788,8 +796,7 @@ class Mutator:
                 if soap_action is not None:
                     evil_req.add_header("SOAPAction", soap_action)
 
-                payload_info.payload = raw_payload
-                yield evil_req, parameter, payload_info
+                yield evil_req, parameter, with_payload(payload_info, raw_payload)
 
     def mutate(
         self, request: Request, payloads: PayloadSource
@@ -861,5 +868,4 @@ class XXEUploadMutator:
 
                     # Only the file changes: the rest of the request is sent like the original one
                     evil_req = request.with_param("FILE", i, new_file)
-                    payload_info.payload = raw_payload
-                    yield evil_req, parameter, payload_info
+                    yield evil_req, parameter, with_payload(payload_info, raw_payload)
