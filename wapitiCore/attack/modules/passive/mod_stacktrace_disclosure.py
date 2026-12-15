@@ -64,8 +64,12 @@ STACKTRACE_PATTERNS = [
         # "app.db.error:" and a Java type like "java.lang.RuntimeException:"
         # (lower-case package) do not trigger it — the latter is caught by the
         # dedicated Java pattern instead.
+        # In signal (1) the arguments stop at the first ") in ": with a lazy ".*?"
+        # every ") in " of a line was tried in turn and the rest of the line read
+        # each time, a quadratic time on a line repeating it. What is found is the
+        # same: the location following a later ") in " also follows the first one.
         re.compile(
-            r"^[ \t]*(?:at )?[\w.<>+`\[\]]+\(.*?\) in .+?:(?:line )?\d+"
+            r"^[ \t]*(?:at )?[\w.<>+`\[\]]+\((?:(?!\) in ).)*\) in .+?:(?:line )?\d+"
             r"|(?<![\w.])[A-Z]\w*(?:\.[A-Z]\w*)+(?:Exception|Error)(?: \(0x[0-9A-Fa-f]+\))?:.*"
             r"|(?<=<StackTrace>)\s*at [\w.]+[^<\n]*"
             r"|\[\w*(?:Exception|Error) \(0x[0-9A-Fa-f]+\)(?::[^\]]*)?\]",

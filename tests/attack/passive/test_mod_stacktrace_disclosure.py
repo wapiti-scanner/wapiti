@@ -440,3 +440,14 @@ def test_blank_lines_do_not_slow_the_search(module, line):
 
     assert time.perf_counter() - start < 2
     assert len(vulns) == 1
+
+
+def test_repeated_frame_starts_do_not_slow_the_search(module):
+    """Each ") in " of a line used to read the rest of that line: 4 s for 128 KiB."""
+    request, response = create_mock_objects("at A(A) in " * 100000 + "\n" + JAVA_TRACE, content_type="text/plain")
+
+    start = time.perf_counter()
+    vulns = list(get_all_vulnerabilities(module, request, response))
+
+    assert time.perf_counter() - start < 5
+    assert len(vulns) == 1

@@ -1,4 +1,6 @@
 from subprocess import Popen
+import configparser
+import time
 import os
 import sys
 from time import sleep
@@ -324,3 +326,27 @@ async def test_no_false_positive_file_extension_based():
         await module.attack(request)
 
         assert persister.add_payload.call_count == 0
+
+
+ENV_OUTPUT = "HOSTNAME=web\nPWD=/var/www\nHOME=/root\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin\n"
+
+
+def env_rules():
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(os.path.join(ModuleExec.DATA_DIR, "execPayloads.ini"))
+    return sorted({
+        parser[section]["rules"] for section in parser.sections()
+        if "PATH" in parser[section].get("rules", "")
+    })
+
+
+@pytest.mark.parametrize("rule", env_rules())
+def test_env_rules(rule):
+    output = ENV_OUTPUT.replace("=", "&#x3d;") if "&#x3d;" in rule else ENV_OUTPUT
+    assert ModuleExec._match_rule(rule, "<html><body>some text\n" + output + "</body></html>")
+    assert not ModuleExec._match_rule(rule, "<html><body>" + output.replace("PWD", "pwd") + "</body></html>")
+
+    # The search was tried from each character of a page without the variables: 8 s for 200 KiB
+    start = time.perf_counter()
+    assert not ModuleExec._match_rule(rule, "a" * 1024 * 1024)
+    assert time.perf_counter() - start < 5

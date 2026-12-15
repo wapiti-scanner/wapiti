@@ -18,8 +18,10 @@ PATH_PATTERN = re.compile(
     r"("
     # Unix-like absolute paths, allowing extra leading segments (e.g. /hj/var/...)
     # and explicitly forbidding schemes like "http://", "https://", etc. right after the slash.
-    r"/(?![^ \t\r\n<>'\"]*://)"
-    r"(?:[^ \t\r\n<>'\"/]*/)*"
+    # Both are limited to the longest path reported (MAX_PATH_LENGTH): unbounded, each "/" of a long
+    # run without spaces read that run up to its end, a quadratic time on a page made of such runs.
+    r"/(?![^ \t\r\n<>'\"]{0,255}://)"
+    r"(?:[^ \t\r\n<>'\"]{0,254}/)?"
     r"(?:bin|usr|mnt|proc|sbin|dev|lib|tmp|opt|home|var|root|etc|Applications|Volumes|System|Users|Developer|Library)"
     r"/[\w./~-]*"
     r"|"

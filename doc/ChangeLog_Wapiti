@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: the exec and sql modules and the passive information_disclosure and stacktrace_disclosure modules search the responses in linear time: a large page (or one repeating the start of an error message) could take seconds to minutes per response (#923)
     Fixes: crash reports are sent without the headers (-H, --jwt, --cookie-value), cookies and HTTP credentials of the scan, and the certificate of the server receiving them is always checked (#922)
     Fixes: a <base> tag holding a malformed URL (http://[) is ignored instead of crashing the attack modules reading the page (#922)
     Fixes: the passive stacktrace_disclosure module could take minutes on a response holding thousands of blank lines (#921)
