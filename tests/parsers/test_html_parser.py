@@ -284,3 +284,12 @@ def test_binary_content_does_not_raise():
     ):
         page2 = Html("<html></html>", "https://perdu.com/font.woff2")
     assert not page2.links
+
+
+def test_malformed_base_href_is_ignored():
+    # urlparse() raises ValueError("Invalid IPv6 URL") on such a base, which crashed the attack modules
+    page = Html(
+        '<html><head><base href="http://["></head><body><a href="page.html">link</a></body></html>',
+        "http://perdu.com/blog/"
+    )
+    assert page.links == ["http://perdu.com/blog/page.html"]

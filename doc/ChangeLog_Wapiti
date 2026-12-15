@@ -1,4 +1,6 @@
 Unreleased
+    Fixes: crash reports are sent without the headers (-H, --jwt, --cookie-value), cookies and HTTP credentials of the scan, and the certificate of the server receiving them is always checked (#922)
+    Fixes: a <base> tag holding a malformed URL (http://[) is ignored instead of crashing the attack modules reading the page (#922)
     Fixes: the passive stacktrace_disclosure module could take minutes on a response holding thousands of blank lines (#921)
     Modules: the passive stacktrace_disclosure module also looks at XML responses, so the stack traces that Axis2, CXF or WCF services put in their SOAP faults are reported (#921)
     Modules: payloads are injected in XML request bodies (text/xml, application/xml, application/soap+xml...): in the content of elements and in attribute values, as it was already done for JSON (#314, #919)
