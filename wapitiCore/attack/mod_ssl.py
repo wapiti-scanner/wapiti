@@ -21,7 +21,6 @@ import fnmatch
 import os
 import socket
 import ssl
-import subprocess
 from datetime import datetime, timezone, UTC, timedelta
 import asyncio
 from os.path import exists
@@ -100,17 +99,43 @@ def check_ev_certificate(cert: x509.Certificate) -> bool:
     return False
 
 
-def get_certificate(hostname: str, port: int = 443) -> x509.Certificate:
+# sslscan makes its connections one after the other, and a distant or throttling server makes each of
+# them slow: 4 min 40 s were measured on badssl.com, against less than a second on a local server.
+# The limit only has to stop a server that would hold sslscan forever by sending its answers byte by byte.
+SSLSCAN_TIMEOUT = 1800.0
+# Seconds given to each network operation (connection, TLS handshake) made to fetch the certificate.
+# Connections to a server that sslscan has just been probing can take several seconds.
+CERTIFICATE_TIMEOUT = 30.0
+
+
+def get_certificate(hostname: str, port: int = 443, timeout: float = CERTIFICATE_TIMEOUT) -> x509.Certificate:
+    """Blocking: call it from a thread."""
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    conn = context.wrap_socket(
-        socket.socket(socket.AF_INET),
-        server_hostname=hostname,
-    )
-    conn.connect((hostname, port))
-    cert_bin = conn.getpeercert(True)
+    with context.wrap_socket(socket.socket(socket.AF_INET), server_hostname=hostname) as conn:
+        # Without it a server accepting the connection and staying silent blocks the call forever
+        conn.settimeout(timeout)
+        conn.connect((hostname, port))
+        cert_bin = conn.getpeercert(True)
     return x509.load_der_x509_certificate(cert_bin, default_backend())
+
+
+async def run_sslscan(command: List[str], timeout: float = SSLSCAN_TIMEOUT) -> int:
+    """Run sslscan without blocking the event loop and return its exit status.
+
+    Raise TimeoutError if it is still running after `timeout` seconds. The process is killed in that
+    case, and also when the scan is interrupted meanwhile."""
+    process = await asyncio.create_subprocess_exec(
+        *command, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+    )
+    try:
+        return await asyncio.wait_for(process.wait(), timeout)
+    finally:
+        if process.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
 
 
 def check_ocsp_must_staple(cert: x509.Certificate) -> bool:
@@ -346,10 +371,7 @@ class ModuleSsl(Attack):
         return True
 
     async def attack(self, request: Request, response: Optional[Response] = None):
-        loop = asyncio.get_running_loop()
-        scan_results = await loop.run_in_executor(None, self.process_sslscan, request.hostname, request.port)
-
-        async for level, message in scan_results:
+        async for level, message in self.process_sslscan(request.hostname, request.port):
             finding = SslInformationFinding if level == INFO_LEVEL else SslVulnerabilityFinding
             await self.add_payload(
                 level=level,
@@ -386,7 +408,7 @@ class ModuleSsl(Attack):
             return -1
 
     async def process_cert_features(self, target: str, port: int) -> AsyncIterator[Tuple[int, str]]:
-        cert = get_certificate(target, port)
+        cert = await asyncio.to_thread(get_certificate, target, port)
 
         if not check_ev_certificate(cert):
             message = "Certificate doesn't use Extended Validation"
@@ -422,9 +444,16 @@ class ModuleSsl(Attack):
         try:
             sslscan_command = ["sslscan", "--iana-names", "--ocsp", f"--xml={xml_file}", f"{hostname}:{port}"]
             try:
-                subprocess.run(sslscan_command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-            except subprocess.CalledProcessError as exception:
+                status = await run_sslscan(sslscan_command)
+            except TimeoutError:
+                log_red(f"sslscan was stopped: it was still running after {SSLSCAN_TIMEOUT:.0f} seconds")
+                return
+            except OSError as exception:
                 log_red("Error running sslscan: " + str(exception))
+                return
+
+            if status:
+                log_red(f"Error running sslscan: exit status {status}")
                 return
 
             error = process_error(xml_file)

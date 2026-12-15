@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 from multiprocessing import Process
 import os
 import socket
@@ -23,7 +25,7 @@ from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.attack.mod_ssl import (
     ModuleSsl, extract_altnames,
     match_address, check_ocsp_must_staple, check_ev_certificate, process_vulnerabilities, process_bad_protocols,
-    simple_precisedelta, process_error, process_cert_info
+    simple_precisedelta, process_error, process_cert_info, run_sslscan, get_certificate
 )
 
 
@@ -310,16 +312,17 @@ async def test_process_cert_info_without_subject(tmp_path):
 async def test_process_sslscan_survives_network_errors_and_removes_its_file(network_error):
     xml_files = []
 
-    def fake_sslscan(command, **_kwargs):
+    async def fake_sslscan(command, **_kwargs):
         xml_file = next(arg for arg in command if arg.startswith("--xml=")).split("=", 1)[1]
         xml_files.append(xml_file)
         with open(xml_file, "w", encoding="utf-8") as output:
             output.write(_broken_ssl_xml())
+        return 0
 
     crawler_configuration = CrawlerConfiguration(Request("https://broken.ssl/"))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         module = ModuleSsl(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
-        with patch("wapitiCore.attack.mod_ssl.subprocess.run", side_effect=fake_sslscan), \
+        with patch("wapitiCore.attack.mod_ssl.run_sslscan", side_effect=fake_sslscan), \
                 patch("wapitiCore.attack.mod_ssl.get_certificate", side_effect=network_error):
             results = [info async for info in module.process_sslscan("broken.ssl", 443)]
 
@@ -333,16 +336,17 @@ async def test_process_sslscan_survives_network_errors_and_removes_its_file(netw
 async def test_process_sslscan_removes_its_file_on_error():
     xml_files = []
 
-    def fake_sslscan(command, **_kwargs):
+    async def fake_sslscan(command, **_kwargs):
         xml_file = next(arg for arg in command if arg.startswith("--xml=")).split("=", 1)[1]
         xml_files.append(xml_file)
         with open(xml_file, "w", encoding="utf-8") as output:
             output.write(SSLSCAN_ERROR_XML)
+        return 0
 
     crawler_configuration = CrawlerConfiguration(Request("https://broken.ssl/"))
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         module = ModuleSsl(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
-        with patch("wapitiCore.attack.mod_ssl.subprocess.run", side_effect=fake_sslscan):
+        with patch("wapitiCore.attack.mod_ssl.run_sslscan", side_effect=fake_sslscan):
             assert [info async for info in module.process_sslscan("broken.ssl", 443)] == []
 
     assert len(xml_files) == 1
@@ -365,3 +369,132 @@ async def test_process_sslscan_removes_its_file_on_error():
 def test_simple_precisedelta(delta, expected):
     result = simple_precisedelta(delta)
     assert result == expected
+
+
+@pytest.mark.asyncio
+async def test_run_sslscan_leaves_the_event_loop_free():
+    # sslscan used to run on the event loop: nothing else moved until it was over
+    ticks = 0
+
+    async def heartbeat():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.05)
+            ticks += 1
+
+    task = asyncio.create_task(heartbeat())
+    try:
+        status = await run_sslscan([sys.executable, "-c", "import time; time.sleep(1)"])
+    finally:
+        task.cancel()
+
+    assert status == 0
+    assert ticks >= 5
+
+
+def _stalled_command(pid_file) -> list:
+    """A process writing its pid to `pid_file` then sleeping for a minute, as a stalled sslscan."""
+    code = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+    return [sys.executable, "-c", code]
+
+
+async def _wait_for_pid(pid_file) -> int:
+    deadline = monotonic() + 10
+    while monotonic() < deadline:
+        with contextlib.suppress(OSError, ValueError):
+            return int(pid_file.read_text())
+        await asyncio.sleep(0.05)
+    raise AssertionError("the process did not start")
+
+
+def _is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill(pid, 0) kills the process on Windows")
+async def test_run_sslscan_stops_a_stalled_process(tmp_path):
+    pid_file = tmp_path / "pid"
+    task = asyncio.create_task(run_sslscan(_stalled_command(pid_file), timeout=2))
+    pid = await _wait_for_pid(pid_file)
+
+    with pytest.raises(TimeoutError):
+        await task
+    # Killed and reaped, not left behind
+    assert not _is_running(pid)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill(pid, 0) kills the process on Windows")
+async def test_run_sslscan_stops_its_process_when_cancelled(tmp_path):
+    # What Ctrl+C or --max-attack-time do to the running module
+    pid_file = tmp_path / "pid"
+    task = asyncio.create_task(run_sslscan(_stalled_command(pid_file)))
+    pid = await _wait_for_pid(pid_file)
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not _is_running(pid)
+
+
+@pytest.mark.asyncio
+async def test_certificate_is_fetched_off_the_event_loop():
+    ticks = 0
+
+    async def heartbeat():
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.05)
+            ticks += 1
+
+    def slow_get_certificate(*_args, **_kwargs):
+        sleep(1)
+        raise ConnectionResetError()
+
+    crawler_configuration = CrawlerConfiguration(Request("https://slow.ssl/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleSsl(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
+        task = asyncio.create_task(heartbeat())
+        try:
+            with patch("wapitiCore.attack.mod_ssl.get_certificate", side_effect=slow_get_certificate), \
+                    pytest.raises(ConnectionResetError):
+                _ = [info async for info in module.process_cert_features("slow.ssl", 443)]
+        finally:
+            task.cancel()
+
+    assert ticks >= 5
+
+
+@pytest.mark.asyncio
+async def test_process_sslscan_gives_up_on_timeout():
+    xml_files = []
+
+    async def stalled_sslscan(command, **_kwargs):
+        xml_files.append(next(arg for arg in command if arg.startswith("--xml=")).split("=", 1)[1])
+        raise TimeoutError
+
+    crawler_configuration = CrawlerConfiguration(Request("https://stalling.ssl/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleSsl(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
+        with patch("wapitiCore.attack.mod_ssl.run_sslscan", side_effect=stalled_sslscan):
+            assert [info async for info in module.process_sslscan("stalling.ssl", 443)] == []
+
+    assert len(xml_files) == 1
+    assert not os.path.exists(xml_files[0])
+
+
+def test_get_certificate_gives_up_on_a_silent_server():
+    # The server accepts the connection (backlog) and never answers the TLS handshake
+    with socket.socket(socket.AF_INET) as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+
+        start = monotonic()
+        with pytest.raises(socket.timeout):
+            get_certificate("127.0.0.1", server.getsockname()[1], timeout=0.5)
+        assert monotonic() - start < 10
