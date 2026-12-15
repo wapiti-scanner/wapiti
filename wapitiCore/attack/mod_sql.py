@@ -75,10 +75,28 @@ def text_similarity(text_a: str, text_b: str) -> float:
 
 
 # From https://github.com/sqlmapproject/sqlmap/blob/master/data/xml/errors.xml
+def _gap(head: str, tail: str, gap: str = ".", at_least_one: bool = False, flags: int = 0) -> re.Pattern:
+    """Pattern for `head`, then some text made of `gap` characters, then `tail`.
+
+    Written as "head.*?tail", the search restarts from every `head` of a line (or of the body) and
+    reads up to its end each time: quadratic time on a response repeating `head` without `tail`.
+    Here the text between both can't hold another `head`, so each part of the response is read once.
+    What is found is the same: when a `head` is followed by a `tail`, so is the last `head` before
+    that `tail`.
+
+    With `at_least_one` the text can't be empty ("head.+tail"). The last `head` may then stand right
+    before `tail`: it is taken as the end of the text following the previous `head`.
+    """
+    text = f"(?:(?!{head}){gap})"
+    if at_least_one:
+        return re.compile(f"{head}(?:{text}+|{text}*{head}){tail}", flags)
+    return re.compile(f"{head}{text}*?{tail}", flags)
+
+
 DBMS_ERROR_PATTERNS = {
     "MySQL": [
-        re.compile(r"SQL syntax.*?MySQL"),
-        re.compile(r"Warning.*?\Wmysqli?_"),
+        _gap(r"SQL syntax", r"MySQL"),
+        _gap(r"Warning", r"\Wmysqli?_"),
         re.compile(r"MySQLSyntaxErrorException"),
         re.compile(r"valid MySQL result"),
         re.compile(r"check the manual that (corresponds to|fits) your MySQL server version"),
@@ -103,8 +121,8 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"unsupported nested scalar subselect")
     ],
     "PostgreSQL": [
-        re.compile(r"PostgreSQL.*?ERROR"),
-        re.compile(r"Warning.*?\Wpg_"),
+        _gap(r"PostgreSQL", r"ERROR"),
+        _gap(r"Warning", r"\Wpg_"),
         re.compile(r"valid PostgreSQL result"),
         re.compile(r"Npgsql\."),
         re.compile(r"PG::SyntaxError:"),
@@ -117,13 +135,13 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"PSQLException"),
     ],
     "Microsoft SQL Server": [
-        re.compile(r"Driver.*? SQL[\-\_\ ]*Server"),
-        re.compile(r"OLE DB.*? SQL Server"),
-        re.compile(r"\bSQL Server[^&lt;&quot;]+Driver"),
-        re.compile(r"Warning.*?\W(mssql|sqlsrv)_"),
-        re.compile(r"\bSQL Server[^&lt;&quot;]+[0-9a-fA-F]{8}"),
+        _gap(r"Driver", r" SQL[\-\_\ ]*Server"),
+        _gap(r"OLE DB", r" SQL Server"),
+        _gap(r"\bSQL Server", r"Driver", gap="[^&lt;&quot;]", at_least_one=True),
+        _gap(r"Warning", r"\W(mssql|sqlsrv)_"),
+        _gap(r"\bSQL Server", r"[0-9a-fA-F]{8}", gap="[^&lt;&quot;]", at_least_one=True),
         re.compile(r"System\.Data\.SqlClient\.SqlException"),
-        re.compile(r"(?s)Exception.*?\bRoadhouse\.Cms\."),
+        _gap(r"Exception", r"\bRoadhouse\.Cms\.", flags=re.DOTALL),
         re.compile(r"Microsoft SQL Native Client error '[0-9a-fA-F]{8}"),
         re.compile(r"\[SQL Server\]"),
         re.compile(r"ODBC SQL Server Driver"),
@@ -146,8 +164,8 @@ DBMS_ERROR_PATTERNS = {
     "Oracle": [
         re.compile(r"\bORA-\d{5}"),
         re.compile(r"Oracle error"),
-        re.compile(r"Oracle.*?Driver"),
-        re.compile(r"Warning.*?\W(oci|ora)_"),
+        _gap(r"Oracle", r"Driver"),
+        _gap(r"Warning", r"\W(oci|ora)_"),
         re.compile(r"quoted string not properly terminated"),
         re.compile(r"SQL command not properly ended"),
         re.compile(r"macromedia\.jdbc\.oracle"),
@@ -157,7 +175,7 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"OracleException"),
     ],
     "IBM DB2": [
-        re.compile(r"CLI Driver.*?DB2"),
+        _gap(r"CLI Driver", r"DB2"),
         re.compile(r"DB2 SQL error"),
         re.compile(r"\bdb2_\w+\("),
         re.compile(r"SQLCODE[=:\d, -]+SQLSTATE"),
@@ -168,8 +186,8 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"ibm_db_dbi\.ProgrammingError"),
     ],
     "Informix": [
-        re.compile(r"Warning.*?\Wifx_"),
-        re.compile(r"Exception.*?Informix"),
+        _gap(r"Warning", r"\Wifx_"),
+        _gap(r"Exception", r"Informix"),
         re.compile(r"Informix ODBC Driver"),
         re.compile(r"ODBC Informix driver"),
         re.compile(r"com\.informix\.jdbc"),
@@ -179,7 +197,7 @@ DBMS_ERROR_PATTERNS = {
     ],
     "Firebird": [
         re.compile(r"Dynamic SQL Error"),
-        re.compile(r"Warning.*?\Wibase_"),
+        _gap(r"Warning", r"\Wibase_"),
         re.compile(r"org\.firebirdsql\.jdbc"),
         re.compile(r"Pdo[./_\\]Firebird"),
 
@@ -188,7 +206,7 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"SQLite/JDBCDriver"),
         re.compile(r"SQLite\.Exception"),
         re.compile(r"(Microsoft|System)\.Data\.SQLite\.SQLiteException"),
-        re.compile(r"Warning.*?\W(sqlite_|SQLite3::)"),
+        _gap(r"Warning", r"\W(sqlite_|SQLite3::)"),
         re.compile(r"\[SQLITE_ERROR\]"),
         re.compile(r"Error: SQLITE_ERROR:"),  # OWASP Juice Shop
         re.compile(r"SQLite error \d+:"),
@@ -199,25 +217,25 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"SQLiteException"),
     ],
     "SAP MaxDB": [
-        re.compile(r"SQL error.*?POS([0-9]+)"),
-        re.compile(r"Warning.*?\Wmaxdb_"),
+        _gap(r"SQL error", r"POS([0-9]+)"),
+        _gap(r"Warning", r"\Wmaxdb_"),
         re.compile(r"DriverSapDB"),
-        re.compile(r"-3014.*?Invalid end of SQL statement"),
+        _gap(r"-3014", r"Invalid end of SQL statement"),
         re.compile(r"com\.sap\.dbtech\.jdbc"),
-        re.compile(r"\[-3008\].*?: Invalid keyword or missing delimiter"),
+        _gap(r"\[-3008\]", r": Invalid keyword or missing delimiter"),
     ],
     "Sybase": [
-        re.compile(r"Warning.*?\Wsybase_"),
+        _gap(r"Warning", r"\Wsybase_"),
         re.compile(r"Sybase message"),
-        re.compile(r"Sybase.*?Server message"),
+        _gap(r"Sybase", r"Server message"),
         re.compile(r"SybSQLException"),
         re.compile(r"Sybase\.Data\.AseClient"),
         re.compile(r"com\.sybase\.jdbc"),
     ],
     "Ingres": [
-        re.compile(r"Warning.*?\Wingres_"),
+        _gap(r"Warning", r"\Wingres_"),
         re.compile(r"Ingres SQLSTATE"),
-        re.compile(r"Ingres\W.*?Driver"),
+        _gap(r"Ingres\W", r"Driver"),
         re.compile(r"com\.ingres\.gcf\.jdbc"),
     ],
     "FrontBase": [
@@ -228,7 +246,7 @@ DBMS_ERROR_PATTERNS = {
     ],
     "HSQLDB": [
         re.compile(r"Unexpected end of command in statement \["),
-        re.compile(r"Unexpected token.*?in statement \["),
+        _gap(r"Unexpected token", r"in statement \["),
         re.compile(r"org\.hsqldb\.jdbc"),
     ],
     "H2": [
@@ -236,7 +254,10 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"\[42000-192\]"),
     ],
     "MonetDB": [
-        re.compile(r"![0-9]{5}![^\n]+(failed|unexpected|error|syntax|expected|violation|exception)"),
+        _gap(
+            r"![0-9]{5}!", r"(failed|unexpected|error|syntax|expected|violation|exception)",
+            gap=r"[^\n]", at_least_one=True
+        ),
         re.compile(r"\[MonetDB\]\[ODBC Driver"),
         re.compile(r"nl\.cwi\.monetdb\.jdbc"),
     ],
@@ -268,7 +289,7 @@ DBMS_ERROR_PATTERNS = {
     ],
     "MimerSQL": [
         re.compile(r"com\.mimer\.jdbc"),
-        re.compile(r"Syntax error,[^\n]+assumed to mean"),
+        _gap(r"Syntax error,", r"assumed to mean", gap=r"[^\n]", at_least_one=True),
     ],
     "CrateDB": [
         re.compile(r"io\.crate\.client\.jdbc"),
@@ -278,9 +299,9 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"A comparison operator is required here"),
     ],
     "CockroachDB": [
-        re.compile(r"ERROR: at or near.*?SQLSTATE: 42601"),
+        _gap(r"ERROR: at or near", r"SQLSTATE: 42601"),
         re.compile(r"node is not ready"),
-        re.compile(r"cockroach.*?error"),
+        _gap(r"cockroach", r"error"),
     ],
     "ClickHouse": [
         re.compile(r"DB::Exception:"),
@@ -289,18 +310,18 @@ DBMS_ERROR_PATTERNS = {
         re.compile(r"Syntax error: failed at position"),
     ],
     "Cassandra": [
-        re.compile(r"SyntaxException.*?line \d+:\d+"),
+        _gap(r"SyntaxException", r"line \d+:\d+"),
         re.compile(r"com\.datastax\.driver"),
         re.compile(r"InvalidQueryException"),
         re.compile(r"no viable alternative at input"),
     ],
     "TiDB": [
         re.compile(r"TiDB server"),
-        re.compile(r"ERROR \d+ \(HY000\).*?TiDB"),
+        _gap(r"ERROR \d+ \(HY000\)", r"TiDB"),
     ],
     "Redshift": [
         re.compile(r"com\.amazon\.redshift\.jdbc"),
-        re.compile(r"ERROR:.*?Redshift"),
+        _gap(r"ERROR:", r"Redshift"),
         re.compile(r"Amazon Invalid operation:"),
     ],
 }

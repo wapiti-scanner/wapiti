@@ -1,4 +1,5 @@
 import re
+import time
 from urllib.parse import parse_qs
 from tempfile import NamedTemporaryFile
 import sqlite3
@@ -12,7 +13,7 @@ from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.web import urlparse
-from wapitiCore.attack.mod_sql import ModuleSql
+from wapitiCore.attack.mod_sql import ModuleSql, find_pattern_in_response
 
 
 @pytest.mark.asyncio
@@ -458,3 +459,40 @@ async def test_no_false_positive_on_dynamic_page():
         assert not persister.add_payload.call_count
         # 1 error-based request + 2 baseline samples that differ => boolean detection skipped
         assert respx.calls.call_count == 3
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ("You have an error in your SQL syntax; check the manual that corresponds to your MySQL server", "MySQL"),
+        ("<b>Warning</b>:  mysql_fetch_array() expects parameter 1 to be resource", "MySQL"),
+        ("Warning: pg_query(): Query failed: ERROR:  syntax error at or near", "PostgreSQL"),
+        ("[Microsoft][ODBC SQL Server Driver][SQL Server]Incorrect syntax near", "Microsoft SQL Server"),
+        # A second "Warning" stands between the first one and the function name
+        ("Warning: something else. Warning: sqlite_query(): near", "SQLite"),
+        # The last "SQL Server" is right before "Driver": the text between both is the one following the first
+        ("SQL Server and SQL ServerDriver", "Microsoft SQL Server"),
+        ("Syntax error, Syntax error,assumed to mean", "MimerSQL"),
+        ("Exception in\nRoadhouse.Cms.Core", "Microsoft SQL Server"),
+        ("Warning: nothing about a database here", None),
+    ]
+)
+def test_find_pattern_in_response(body, expected):
+    found = find_pattern_in_response(body)
+    if expected is None:
+        assert not found
+    else:
+        assert found == f"SQL Injection (DBMS: {expected})"
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["SQL syntax Warning PostgreSQL CLI Sybase Exception SQL Server ", "!12345! ", "Syntax error, "]
+)
+def test_find_pattern_in_response_is_linear(unit):
+    """Each "Warning", "SQL Server"... of a line used to read the rest of that line: quadratic time."""
+    body = unit * (1024 * 1024 // len(unit))
+
+    start = time.perf_counter()
+    assert not find_pattern_in_response(body)
+    assert time.perf_counter() - start < 5

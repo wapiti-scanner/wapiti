@@ -510,3 +510,21 @@ def test_path_close_to_an_attack_target_is_reported(module, content, disclosed):
     assert infos(module, Request("http://test.com/"), content) == [
         f"Response contains potential system path: {disclosed}"
     ]
+
+
+def test_long_run_of_slashes_does_not_slow_the_search(module):
+    """Each "/" of a run without spaces used to read that run up to its end: quadratic time."""
+    request, response = create_mock_objects(("a" * 100 + ",/") * 10000 + " in /var/www/html/index.php on line 3")
+
+    start = time.perf_counter()
+    vulns = list(get_all_vulnerabilities(module, request, response))
+
+    assert time.perf_counter() - start < 5
+    assert [vuln.info for vuln in vulns if "/var/www/html/index.php" in vuln.info]
+
+
+def test_path_found_before_a_long_run(module):
+    # The search for a later directory name used to swallow the run, and the oversized match was dropped
+    request, response = create_mock_objects("Error in /var/www/html/index.php:" + "b" * 300 + "/etc/")
+    vulns = list(get_all_vulnerabilities(module, request, response))
+    assert [vuln.info for vuln in vulns if "/var/www/html/index.php" in vuln.info]
