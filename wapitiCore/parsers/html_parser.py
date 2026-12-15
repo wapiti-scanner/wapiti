@@ -324,8 +324,15 @@ class Html:
             self._fld = urlparse(url).netloc
 
         base_tag = self._soup.find("base", href=True)
+        base_parts = None
         if base_tag:
-            base_parts = urlparse(base_tag["href"])
+            try:
+                base_parts = urlparse(base_tag["href"])
+            except ValueError:
+                # Malformed URL such as "http://[": a browser ignores this base, so do we
+                pass
+
+        if base_parts is not None:
             current = urlparse(self._url)
             base_path = base_parts.path or "/"
             base_path = normpath(base_path.replace("\\", "/"))
