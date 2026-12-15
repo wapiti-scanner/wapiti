@@ -18,6 +18,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 from copy import deepcopy
+from itertools import chain
 import posixpath
 from urllib.parse import urlparse as _urlparse, urlunparse, unquote, quote, quote_plus, urljoin, ParseResult
 from typing import Optional, List, Tuple, Union, TYPE_CHECKING
@@ -95,21 +96,26 @@ def urlencode(query, safe='', quote_via=quote) -> str:
     return "&".join(pairs)
 
 
+# A name=value pair of a query string, or of a urlencoded body where ; is not a separator
+_QUERY_PAIR = re.compile(r"[^&;]+")
+_BODY_PAIR = re.compile(r"[^&]+")
+_PAIR_PATTERNS = {"&;": _QUERY_PAIR, "&": _BODY_PAIR}
+
+
 def parse_qsl(query_string: str, encoding: str = 'utf-8', errors: str = 'replace') -> List[Tuple[str, str]]:
     """Parse a percent-encoded query string into a list of (name, value) pairs.
 
     The pairs are split on '&' and ';', empty pairs are ignored and a name without an equal sign gets None
     as its value. encoding and errors specify how to decode the percent-encoded sequences."""
     result_list = []
-    for pair in (s2 for s1 in query_string.split('&') for s2 in s1.split(';')):
-        if not pair:
-            continue
-
+    for pair in _QUERY_PAIR.findall(query_string):
         name, equal_sign, value = pair.partition('=')
-        name = unquote(name.replace('+', ' '), encoding=encoding, errors=errors)
+        # Most names and values hold nothing to decode: it is only looked for, which is much faster
+        if "%" in name or "+" in name:
+            name = unquote(name.replace('+', ' '), encoding=encoding, errors=errors)
         if not equal_sign:
             value = None
-        elif value:
+        elif "%" in value or "+" in value:
             value = unquote(value.replace('+', ' '), encoding=encoding, errors=errors)
 
         result_list.append((name, value))
@@ -147,16 +153,16 @@ def parse_urlencoded_body(body: str) -> List[List[Optional[str]]]:
     The pairs are only split on '&' and a name without an equal sign gets None as its value.
     """
     params = []
-    for pair in body.split("&"):
-        if not pair:
-            continue
-
+    for pair in _BODY_PAIR.findall(body):
         name, equal_sign, value = pair.partition("=")
-        name = unquote(name.replace("+", " "), errors="replace")
-        if equal_sign:
-            params.append([name, unquote(value.replace("+", " "), errors="replace")])
-        else:
-            params.append([name, None])
+        if "%" in name or "+" in name:
+            name = unquote(name.replace("+", " "), errors="replace")
+        if not equal_sign:
+            value = None
+        elif "%" in value or "+" in value:
+            value = unquote(value.replace("+", " "), errors="replace")
+
+        params.append([name, value])
     return params
 
 
@@ -164,14 +170,8 @@ def _pair_spans(raw: str, separators: str) -> List[Tuple[int, int]]:
     """Positions (start, end) of the name=value pairs of a query string or of a urlencoded body.
 
     Empty pairs are skipped, so the spans come in the same order as the parameters of the decoded view."""
-    spans = []
-    start = 0
-    for position, char in enumerate(raw + separators[0]):
-        if char in separators:
-            if position > start:
-                spans.append((start, position))
-            start = position + 1
-    return spans
+    pattern = _PAIR_PATTERNS.get(separators) or re.compile(f"[^{re.escape(separators)}]+")
+    return [match.span() for match in pattern.finditer(raw)]
 
 
 def encode_payload(value: str, encoding: str = "standard", plus: bool = False) -> str:
@@ -289,6 +289,44 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     return absolute_url
 
 
+_IMMUTABLE_TYPES = frozenset((str, bytes, int, float, bool, type(None)))
+
+
+def _copy_value(value):
+    if type(value) in _IMMUTABLE_TYPES:  # pylint: disable=unidiomatic-typecheck
+        return value
+    if type(value) is list:  # pylint: disable=unidiomatic-typecheck
+        return [_copy_value(item) for item in value]
+    return deepcopy(value)
+
+
+def copy_params(params):
+    """Copy a list of parameters ([[name, value], ...]) so that the copy can be changed freely.
+
+    It gives what deepcopy() gives, much faster: deepcopy() spends most of its time finding out, for each
+    string, that it has nothing to copy. A form of 2000 fields took 13 s to mutate because of it.
+    Lists are copied at every level, strings and numbers are shared, anything else goes to deepcopy().
+    One difference: a list present several times is copied each time, where deepcopy() gives one copy
+    present several times. Parameters are then independent of each other, which is what is wanted here."""
+    if type(params) is not list:  # pylint: disable=unidiomatic-typecheck
+        return deepcopy(params)
+
+    # The usual case, names and values of a query string or of a form: lists holding nothing to copy
+    if set(map(type, params)) <= {list} and _IMMUTABLE_TYPES.issuperset(map(type, chain.from_iterable(params))):
+        return [param[:] for param in params]
+
+    return [_copy_value(param) for param in params]
+
+
+def _with_value(params: list, index: int, value) -> list:
+    """Give the list of parameters with a new value for one of them, the given list being left as it is."""
+    params = list(params)
+    param = list(params[index])
+    param[1] = value
+    params[index] = param
+    return params
+
+
 class Request:
     # pylint: disable=too-many-positional-arguments
     def __init__(
@@ -394,7 +432,7 @@ class Request:
         else:
             if isinstance(post_params, list):
                 # Non-empty list
-                self._post_params = deepcopy(post_params)
+                self._post_params = copy_params(post_params)
             elif isinstance(post_params, str):
                 if "urlencoded" in self.enctype:
                     self._raw_body = post_params
@@ -416,10 +454,8 @@ class Request:
         if not file_params:
             self._file_params = []
         else:
-            if isinstance(file_params, list):
-                self._file_params = deepcopy(file_params)
-            else:
-                self._file_params = file_params
+            # Whatever was given (a tuple of files...) the request gets its own copy
+            self._file_params = copy_params(file_params)
 
         # eg: get = [['id', '25'], ['color', 'green']]
         # Query string received as such (wire form): sent as is, the parameters being its decoded view
@@ -430,10 +466,7 @@ class Request:
                 self._raw_query = url_parts.query
                 self._get_params = [[k, v] for k, v in parse_qsl(url_parts.query)]
         else:
-            if isinstance(get_params, list):
-                self._get_params = deepcopy(get_params)
-            else:
-                self._get_params = get_params
+            self._get_params = copy_params(get_params)
 
         self._encoding = encoding
         self._referer = referer
@@ -456,15 +489,21 @@ class Request:
 
     def __hash__(self):
         if self._cached_hash is None:
-            get_kv = tuple(tuple(param) for param in self._get_params)
-            if isinstance(self._post_params, list):
-                post_kv = tuple(tuple(param) for param in self._post_params)
-            else:
-                post_kv = (self._enctype, self._post_params)
-            file_kv = tuple(tuple([param[0], param[1][0]]) for param in self._file_params)
-
-            self._cached_hash = hash((self._method, self._resource_path, get_kv, post_kv, file_kv))
+            self._cached_hash = self.hash_with_params(self._get_params, self._post_params, self._file_params)
         return self._cached_hash
+
+    def hash_with_params(self, get_params, post_params, file_params) -> int:
+        """Give the hash this request would have with these parameters, without building that request.
+
+        The mutators need it for each parameter of a request, to skip the ones already attacked."""
+        get_kv = tuple(map(tuple, get_params))
+        if isinstance(post_params, list):
+            post_kv = tuple(map(tuple, post_params))
+        else:
+            post_kv = (self._enctype, post_params)
+        file_kv = tuple((param[0], param[1][0]) for param in file_params)
+
+        return hash((self._method, self._resource_path, get_kv, post_kv, file_kv))
 
     def __eq__(self, other):
         if not isinstance(other, Request):
@@ -668,10 +707,12 @@ class Request:
             # Such a value can't be given through a list of parameters: go through the wire form
             query = self._encode_params(self._get_params)
 
+        # The lists given to the new request are copied by it: only the one that changes is copied here,
+        # and only its first level
         if query is None:
-            get_params = self.get_params
+            get_params = self._get_params
             if situation == "GET":
-                get_params[index][1] = value
+                get_params = _with_value(get_params, index, value)
         elif situation == "GET":
             query = _replace_pair_value(query, "&;", index, encode_payload(value, encoding))
 
@@ -680,9 +721,9 @@ class Request:
             post_params = encode_urlencoded_body(self._post_params)
 
         if post_params is None:
-            post_params = self.post_params
+            post_params = self._post_params
             if situation == "POST":
-                post_params[index][1] = value
+                post_params = _with_value(post_params, index, value)
         elif situation == "POST":
             post_params = _replace_pair_value(post_params, "&", index, encode_payload(value, encoding, plus=True))
 
@@ -693,9 +734,9 @@ class Request:
                 lossless = _replace_pair_value(lossless, "&", index, encode_payload(value, encoding, plus=True))
             post_params = lossless.encode("utf-8", "surrogateescape")
 
-        file_params = self.file_params
+        file_params = self._file_params
         if situation == "FILE":
-            file_params[index][1] = value
+            file_params = _with_value(file_params, index, value)
 
         return self._sibling(query, get_params, post_params, file_params)
 
@@ -815,21 +856,21 @@ class Request:
     def link_depth(self, value: int):
         self._link_depth = value
 
-    # To prevent errors, always return a deepcopy of the internal lists
+    # To prevent errors, always return a copy of the internal lists
     @property
     def get_params(self):
         # Return a list of lists containing two elements (parameter name and parameter value)
-        return deepcopy(self._get_params)
+        return copy_params(self._get_params)
 
     @property
     def post_params(self):
         if isinstance(self._post_params, list):
-            return deepcopy(self._post_params)
+            return copy_params(self._post_params)
         return self._post_params
 
     @property
     def file_params(self):
-        return deepcopy(self._file_params)
+        return copy_params(self._file_params)
 
     # Read-only access to internal params without deepcopy overhead.
     # WARNING: callers MUST NOT modify the returned data structures.
