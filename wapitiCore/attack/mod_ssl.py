@@ -398,7 +398,7 @@ class ModuleSsl(Attack):
         try:
             # crt.sh should be able to provide JSON output, but currently it doesn't work
             # moved to that simple check instead
-            response = await self.crawler.async_send(Request(f'https://crt.sh/?q={serial_number}'))
+            response = await self.send_to_third_party(Request(f'https://crt.sh/?q={serial_number}'))
             if response.status != 200:
                 return -1
             if "None found" in response.content:

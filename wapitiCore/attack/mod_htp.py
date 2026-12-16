@@ -256,7 +256,7 @@ class ModuleHtp(Attack):
     async def _fetch_json(self, url: str) -> dict:
         """Download a URL and return its parsed JSON body, raising IOError on any HTTP error."""
         # allow_offsite_redirects: release downloads redirect to GitHub's CDN, outside the scan scope
-        response: Response = await self.crawler.async_send(
+        response: Response = await self.send_to_third_party(
             Request(url), follow_redirects=True, allow_offsite_redirects=True, max_size=0
         )
 

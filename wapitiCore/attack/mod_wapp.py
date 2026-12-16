@@ -400,7 +400,7 @@ class ModuleWapp(Attack):
         request = Request(url)
         try:
             # Not the target: Wappalyzer data may be larger than the size limit of pages
-            response = await self.crawler.async_send(request, max_size=0)
+            response = await self.send_to_third_party(request, max_size=0)
         except RequestError:
             self.network_errors += 1
             raise
@@ -434,7 +434,7 @@ class ModuleWapp(Attack):
             request = Request(technologies_file_url)
 
             try:
-                response: Response = await self.crawler.async_send(request, headers=headers)
+                response: Response = await self.send_to_third_party(request, headers=headers)
             except RequestError:
                 self.network_errors += 1
                 raise
@@ -575,7 +575,7 @@ class ModuleWapp(Attack):
 
         # Create and send the request to get the latest release
         release_request = Request(release_url)
-        release_response = await self.crawler.async_send(release_request)
+        release_response = await self.send_to_third_party(release_request)
         self._nvd_release_data = release_response.json
         return self._nvd_release_data
 
@@ -607,7 +607,7 @@ class ModuleWapp(Attack):
         download_request = Request(download_url)
         try:
             # Not the target: GitHub release assets redirect to another host
-            download_response = await self.crawler.async_send(
+            download_response = await self.send_to_third_party(
                 download_request, follow_redirects=True, allow_offsite_redirects=True, max_size=0
             )
         except RequestError as exception:

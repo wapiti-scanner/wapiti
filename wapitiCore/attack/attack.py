@@ -359,6 +359,16 @@ class Attack(AttackProtocol):
         parts = urlparse(self.external_endpoint)
         return parts.netloc + parts.path
 
+    async def send_to_third_party(self, request: Request, **kwargs) -> Response:
+        """Send a request to a host which is not the target (databases, Wapiti endpoints, crt.sh...).
+
+        Unlike self.crawler, the client doesn't send the headers, cookies and HTTP credentials given
+        for the target. kwargs are those of AsyncCrawler.async_send.
+        """
+        configuration = self.crawler_configuration.for_third_party(request.url)
+        async with AsyncCrawler.with_configuration(configuration) as crawler:
+            return await crawler.async_send(request, **kwargs)
+
     async def must_attack(
         self,
         request: Request,  # pylint: disable=unused-argument

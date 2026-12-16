@@ -141,7 +141,7 @@ class ModuleSsrf(Attack):
         # When attacks are down we ask the endpoint for receive requests
         endpoint_request = Request(endpoint_url)
         try:
-            response = await self.crawler.async_send(endpoint_request)
+            response = await self.send_to_third_party(endpoint_request)
         except RequestError:
             self.network_errors += 1
             logging.error("[!] Unable to request endpoint URL '%s'", self.internal_endpoint)
