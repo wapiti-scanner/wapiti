@@ -6,6 +6,7 @@ import httpx
 import pytest
 import respx
 
+from wapitiCore.attack.attack import Attack
 from wapitiCore.attack.mod_ssrf import ModuleSsrf
 from wapitiCore.attack.mod_wapp import ModuleWapp
 from wapitiCore.net import Request
@@ -22,12 +23,20 @@ def target_configuration() -> CrawlerConfiguration:
     return CrawlerConfiguration(
         Request("http://perdu.com/"),
         timeout=7,
+        secure=True,
+        user_agent="Custom agent",
         proxy="http://127.0.0.1:8080/",
         http_credential=HttpCredential("admin", "s3cret"),
         headers={"X-Api-Key": "target-key", "Authorization": "Bearer target-token"},
         cookies=cookies,
         max_page_size=1234,
     )
+
+
+def without_proxy(configuration: CrawlerConfiguration) -> CrawlerConfiguration:
+    # respx intercepts requests at the transport level, but no proxy should be involved in these tests
+    configuration.proxy = None
+    return configuration
 
 
 def assert_no_target_secret(request: httpx.Request):
@@ -40,6 +49,8 @@ def test_third_party_configuration_keeps_network_settings_only():
     configuration = target_configuration().for_third_party("https://api.github.com/")
     assert configuration.base_request.url == "https://api.github.com/"
     assert configuration.timeout == 7
+    assert configuration.secure is True
+    assert configuration.user_agent == "Custom agent"
     assert configuration.proxy == "http://127.0.0.1:8080/"
     assert configuration.max_page_size == 1234
     assert configuration.http_credential is None
@@ -85,7 +96,28 @@ async def test_ssrf_endpoint_polling():
     assert target_route.calls.last.request.headers["cookie"] == "session=target-session"
 
 
-def without_proxy(configuration: CrawlerConfiguration) -> CrawlerConfiguration:
-    # respx intercepts requests at the transport level, but no proxy should be involved in these tests
-    configuration.proxy = None
-    return configuration
+@pytest.mark.asyncio
+@respx.mock
+async def test_send_to_third_party_keeps_extra_headers_and_follows_redirects():
+    respx.get("https://gitlab.example/technologies/a.json/raw").mock(
+        return_value=httpx.Response(302, headers={"Location": "https://cdn.example/a.json"})
+    )
+    cdn_route = respx.get("https://cdn.example/a.json").mock(return_value=httpx.Response(200, json={"a": 1}))
+    configuration = without_proxy(target_configuration())
+    async with AsyncCrawler.with_configuration(configuration) as crawler:
+        module = Attack(crawler, AsyncMock(), {}, configuration)
+        response = await module.send_to_third_party(
+            Request("https://gitlab.example/technologies/a.json/raw"),
+            headers={"PRIVATE_TOKEN": "gitlab-token"},
+            follow_redirects=True,
+            allow_offsite_redirects=True,
+        )
+
+    # The body is still readable once the client is closed
+    assert response.json == {"a": 1}
+    first_request = respx.calls[0].request
+    assert first_request.headers["private_token"] == "gitlab-token"
+    assert first_request.headers["user-agent"] == "Custom agent"
+    for call in respx.calls:
+        assert_no_target_secret(call.request)
+    assert cdn_route.call_count == 1
