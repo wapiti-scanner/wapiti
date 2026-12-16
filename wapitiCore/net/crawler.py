@@ -135,10 +135,26 @@ class ScopedAuth(httpx.Auth):
 class OperatorHeadersGuard:
     """Request hook keeping the headers given by the operator (-H, --jwt, --cookie-value...) for the scope.
 
-    On a host that may not receive them, a header still holding the operator's value is removed, or gets its
-    default value back when the crawler sends it anyway (User-Agent, Accept...). A value that a module gave for
-    this request is left alone. On an allowed host, the headers lost on the way (a redirect chain that went
-    through another host) are put back.
+    httpx calls it right before sending each request, every hop of a redirect included. The host of the request
+    decides: _restore on a host allowed by is_allowed (see secrets_receiver_check), _withhold elsewhere.
+
+    The hook can't tell where a header comes from, so it compares values:
+    - The operator headers are headers of the httpx client: async_send copies them into every request and lets
+      the headers given by a module for this request override them.
+    - httpx builds the request of a redirect from the headers of the previous request: a request to the target
+      that follows a hop through another host carries what the hook left on that hop.
+
+    _withhold, on a host that may not receive the secrets:
+    - only a header still holding the operator's value is touched: a value given by a module is kept;
+    - a header that the crawler sends anyway (User-Agent, Accept...) gets its default value back instead of
+      being removed;
+    - Cookie: httpx only fills the Cookie header from the jar when the request has none, so the operator's
+      header took the place of the cookies that the jar holds for this host. They are put back once it is
+      removed (an identity provider keeps its session during a login).
+
+    _restore, on an allowed host, puts back the headers lost on the way, as in target -> identity provider ->
+    target: a header that is missing or holds its default value gets the operator's value. The operator's Cookie
+    header replaces the cookies of the jar, as it always did on the target.
     """
 
     def __init__(self, operator_headers: dict, default_headers: dict, is_allowed: Callable[[str], bool]):
