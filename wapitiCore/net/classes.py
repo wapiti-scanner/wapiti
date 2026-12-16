@@ -76,11 +76,13 @@ class CrawlerConfiguration:
         """Configuration for requests to a host which is not the target (databases, endpoints, crash reports).
 
         The headers (-H, --jwt, --cookie-value), cookies and HTTP credentials of the scan are meant for the target:
-        they are left out. Network settings (proxy, timeout, certificate check, page size limit) are kept.
+        they are left out. Network settings (proxy, timeout, certificate check, page size limit) and the user agent
+        are kept.
         """
         return CrawlerConfiguration(
             Request(url),
             timeout=self.timeout,
+            user_agent=self.user_agent,
             secure=self.secure,
             proxy=self.proxy,
             max_page_size=self.max_page_size,
