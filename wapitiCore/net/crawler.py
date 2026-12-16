@@ -22,7 +22,7 @@
 from urllib.parse import urlunparse
 import warnings
 import functools
-from typing import Optional, TYPE_CHECKING
+from typing import Callable, Generator, Optional, TYPE_CHECKING
 import asyncio
 import ssl
 
@@ -35,7 +35,7 @@ from httpx_ntlm import HttpNtlmAuth
 from wapitiCore.net import web
 from wapitiCore.net.body import read_body
 from wapitiCore.net.classes import CrawlerConfiguration, MAX_PAGE_SIZE
-from wapitiCore.net.web import urlparse
+from wapitiCore.net.web import ascii_hostname, urlparse
 
 from wapitiCore.net.response import Response
 from wapitiCore.main.log import logging, log_orange
@@ -90,6 +90,67 @@ async def drop_cookies_from_request(request):
         del request.headers["cookie"]
     except KeyError:
         pass
+
+
+def secrets_receiver_check(configuration: CrawlerConfiguration) -> Callable[[str], bool]:
+    """Return a function telling whether a host may receive the secrets given for the target.
+
+    These secrets are the headers given by the operator (-H, --jwt) and the HTTP credentials. A host gets them
+    when it is in the scan scope (Scope.check_host: the target host, its domain with --scope domain, any host with
+    --scope punk), or without scope when it is the host of the base request.
+    """
+    scope = configuration.scope
+    if scope is not None:
+        return scope.check_host
+
+    base_host = (configuration.base_request.hostname or "").lower()
+    return lambda hostname: ascii_hostname(hostname.lower()) == base_host
+
+
+class ScopedAuth(httpx.Auth):
+    """HTTP authentication applied only to the hosts allowed to receive the credentials of the target.
+
+    A redirect followed out of the target, or a URL given by the operator outside the scope (--swagger),
+    is sent without credentials.
+    """
+
+    def __init__(self, auth: httpx.Auth, is_allowed: Callable[[str], bool]):
+        self._auth = auth
+        self._is_allowed = is_allowed
+        # Digest and NTLM read the 401 response to compute their answer
+        self.requires_request_body = auth.requires_request_body
+        self.requires_response_body = auth.requires_response_body
+
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
+        if self._is_allowed(request.url.host):
+            yield from self._auth.auth_flow(request)
+        else:
+            yield request
+
+
+def header_dropper(
+        operator_headers: dict,
+        default_headers: dict,
+        is_allowed: Callable[[str], bool],
+):
+    """Return a request hook removing the headers given by the operator from requests to hosts out of the scope.
+
+    A header that the crawler sends anyway (User-Agent, Accept...) gets its default value back instead.
+    """
+    defaults = {name.lower(): value for name, value in default_headers.items()}
+    names = {name.lower() for name in operator_headers}
+
+    async def drop_operator_headers(request: httpx.Request):
+        if is_allowed(request.url.host):
+            return
+
+        for name in names:
+            if name in defaults:
+                request.headers[name] = defaults[name]
+            else:
+                request.headers.pop(name, None)
+
+    return drop_operator_headers
 
 
 def _group_multipart_fields(params) -> dict:
@@ -152,6 +213,10 @@ class AsyncCrawler:
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8"
         }
 
+        if not configuration.compression:
+            headers["Accept-Encoding"] = "identity"
+
+        default_headers = dict(headers)
         headers.update(configuration.headers or {})
 
         if not configuration.compression:
@@ -186,6 +251,16 @@ class AsyncCrawler:
                     configuration.http_credential.password
                 )
 
+        may_receive_secrets = secrets_receiver_check(configuration)
+        if auth is not None:
+            auth = ScopedAuth(auth, may_receive_secrets)
+
+        request_hooks = []
+        if configuration.headers:
+            request_hooks.append(header_dropper(configuration.headers, default_headers, may_receive_secrets))
+        if configuration.drop_cookies:
+            request_hooks.append(drop_cookies_from_request)
+
         client = httpx.AsyncClient(
             auth=auth,
             headers=headers,
@@ -193,7 +268,7 @@ class AsyncCrawler:
             verify=ssl_context,
             proxy=cls._fix_proxy_url(configuration.proxy),
             timeout=configuration.timeout,
-            event_hooks={"request": [drop_cookies_from_request]} if configuration.drop_cookies else None,
+            event_hooks={"request": request_hooks} if request_hooks else None,
         )
 
         client.max_redirects = 5
