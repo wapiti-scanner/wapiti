@@ -1,4 +1,5 @@
-Unreleased
+18/12/2026
+    Wapiti 3.3.8
     Fixes: the intercepting proxy (--mitm-port, headless crawl) ignores a cookie whose Domain is a public suffix (com, co.uk, github.io...) or a single label (corp, local...), as browsers do: it was sent to every site under that suffix, also during the attack phase (#936)
     Fixes: the intercepting proxy keeps a cookie set with a Domain without leading dot (Domain=example.com by www.example.com), which it dropped, and sends it to the subdomains (#936)
     Auth: after a form login, the console shows the whole redirect chain when the login page (--form-url) leads to another host, and warns when the credentials are submitted to another host than the one of the login URL (an identity provider for instance); the reports give the URL the credentials were submitted to, and the following ones when the login request is redirected with its body (307, 308) (#938)
@@ -30,6 +31,8 @@ Unreleased
     Fixes: XML reports remain readable when response bodies, headers or other scan data contain characters forbidden by XML 1.0 (#911)
     Fixes: logout links found after a form login are excluded from the crawl as exact URLs: a "*" in such a link is no longer a wildcard and can no longer freeze the scan (#913)
     Fixes: a response declaring a charset that is not a text encoding (bz2, hex, rot13...) or UTF-16 without BOM no longer drops the page nor stops the attack modules: the charset is ignored, as a browser does (#914)
+    doc: a security policy (SECURITY.md) says how to report a vulnerability and which problems are ordinary issues (#929)
+    doc: the FAQ answers about installation, help, crawling and endpoints are up to date (#912)
 
 11/12/2026
     Wapiti 3.3.7
