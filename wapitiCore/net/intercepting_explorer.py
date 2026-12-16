@@ -39,7 +39,7 @@ from wapitiCore.net import Request
 from wapitiCore.net.web import urlparse
 from wapitiCore.net.cookies import mitm_jar_to_cookiejar
 from wapitiCore.net.response import Response
-from wapitiCore.net.crawler import AsyncCrawler
+from wapitiCore.net.crawler import AsyncCrawler, HeadersForHost
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.async_stickycookie import AsyncStickyCookie
 from wapitiCore.net.proxy import CertificateAuthority, Flow, InterceptingProxy, ProxyRequest
@@ -132,14 +132,14 @@ def mitm_to_wapiti_request(proxy_request: ProxyRequest) -> Optional[Request]:
 class MitmFlowToWapitiRequests:
     """Addon of the intercepting proxy turning what the browser does into Wapiti requests and responses."""
 
-    def __init__(self, data_queue: asyncio.Queue, headers: httpx.Headers, scope: Scope, drop_cookies: bool = False):
+    def __init__(self, data_queue: asyncio.Queue, headers: HeadersForHost, scope: Scope, drop_cookies: bool = False):
         self._queue = data_queue
         self._headers = headers
         self._drop_cookies = drop_cookies
         self._scope = scope
 
     async def request(self, flow: Flow):
-        for key, value in self._headers.items():
+        for key, value in self._headers(flow.request.host).items():
             # This will use our user-agent too.
             # Accept-Encoding is among those headers, so the browser can't ask for a compression we don't know.
             flow.request.headers[key] = value
@@ -210,7 +210,7 @@ def get_certificate_authority() -> CertificateAuthority:
 async def launch_proxy(
         port: int,
         data_queue: asyncio.Queue,
-        headers: httpx.Headers,
+        headers: HeadersForHost,
         cookies: CookieJar,
         scope: Scope,
         proxy: Optional[str] = None,
@@ -882,7 +882,7 @@ class InterceptingExplorer(Explorer):
             launch_proxy(
                 self._mitm_port,
                 self._queue,
-                self._crawler.headers,
+                self._crawler.headers_for_host,
                 self._cookies,
                 self._scope,
                 proxy=self._proxy,

@@ -12,6 +12,7 @@ from wapitiCore.net import Request
 from wapitiCore.net.async_stickycookie import AsyncStickyCookie, default_path
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.cookies import mitm_jar_to_cookiejar
+from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.intercepting_explorer import (
     mitm_to_wapiti_request, MitmFlowToWapitiRequests, launch_headless_explorer, launch_proxy, InterceptingExplorer
 )
@@ -39,7 +40,32 @@ def make_response(status_code: int, content: bytes = b"", headers: dict = None, 
 
 def make_addon(queue: asyncio.Queue = None, headers: dict = None, drop_cookies: bool = False):
     scope = Scope(Request("http://example.com/"), "folder")
-    return MitmFlowToWapitiRequests(queue or asyncio.Queue(), httpx.Headers(headers or {}), scope, drop_cookies)
+    return MitmFlowToWapitiRequests(
+        queue or asyncio.Queue(), lambda _: httpx.Headers(headers or {}), scope, drop_cookies
+    )
+
+
+@pytest.mark.asyncio
+async def test_addon_only_gives_the_operator_headers_to_the_scope():
+    scope = Scope(Request("http://example.com/"), "folder")
+    config = CrawlerConfiguration(
+        Request("http://example.com/"),
+        user_agent="Default agent",
+        headers={"User-Agent": "Operator agent", "X-Api-Key": "target-key"},
+    )
+    config.scope = scope
+    crawler = AsyncCrawler.with_configuration(config)
+    addon = MitmFlowToWapitiRequests(asyncio.Queue(), crawler.headers_for_host, scope)
+    target_flow = Flow(make_request("GET", "http://example.com/page"))
+    other_flow = Flow(make_request("GET", "https://cdn.other.example/lib.js"))
+    await addon.request(target_flow)
+    await addon.request(other_flow)
+
+    assert target_flow.request.headers["x-api-key"] == "target-key"
+    assert target_flow.request.headers["user-agent"] == "Operator agent"
+    assert "x-api-key" not in other_flow.request.headers
+    assert other_flow.request.headers["user-agent"] == "Default agent"
+    await crawler.close()
 
 
 class TestInterceptingExplorer:
@@ -453,7 +479,7 @@ class TestInterceptingExplorer:
             await probe.wait_closed()
 
             task = asyncio.create_task(
-                launch_proxy(proxy_port, queue, httpx.Headers({"User-Agent": "Wapiti"}), CookieJar(), scope)
+                launch_proxy(proxy_port, queue, lambda _: httpx.Headers({"User-Agent": "Wapiti"}), CookieJar(), scope)
             )
             try:
                 async with httpx.AsyncClient(proxy=f"http://127.0.0.1:{proxy_port}") as client:
@@ -488,7 +514,7 @@ class TestInterceptingExplorer:
                 scope = Scope(Request("http://example.com/"), "folder")
                 jar = await asyncio.wait_for(
                     launch_proxy(
-                        busy_port, asyncio.Queue(), httpx.Headers(), CookieJar(), scope, stop_event=stop_event
+                        busy_port, asyncio.Queue(), lambda _: httpx.Headers(), CookieJar(), scope, stop_event=stop_event
                     ),
                     timeout=5,
                 )
