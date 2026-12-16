@@ -71,3 +71,17 @@ class CrawlerConfiguration:
     scope: Optional["Scope"] = None
     # Bytes kept from a response body once decompressed (the rest is not read), 0 for no limit
     max_page_size: int = MAX_PAGE_SIZE
+
+    def for_third_party(self, url: str) -> "CrawlerConfiguration":
+        """Configuration for requests to a host which is not the target (databases, endpoints, crash reports).
+
+        The headers (-H, --jwt, --cookie-value), cookies and HTTP credentials of the scan are meant for the target:
+        they are left out. Network settings (proxy, timeout, certificate check, page size limit) are kept.
+        """
+        return CrawlerConfiguration(
+            Request(url),
+            timeout=self.timeout,
+            secure=self.secure,
+            proxy=self.proxy,
+            max_page_size=self.max_page_size,
+        )

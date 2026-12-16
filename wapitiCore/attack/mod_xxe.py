@@ -298,7 +298,7 @@ class ModuleXxe(Attack):
         await sleep(2)
         # When attacks are done, we ask the endpoint for received requests
         try:
-            response = await self.crawler.async_send(Request(endpoint_url))
+            response = await self.send_to_third_party(Request(endpoint_url))
         except RequestError:
             self.network_errors += 1
             logging.error("[!] Unable to request endpoint URL '%s'", self.internal_endpoint)

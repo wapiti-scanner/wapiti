@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: the wapp, htp, nikto, ssl, ssrf and xxe modules no longer send the headers (-H, --jwt, --cookie-value), cookies and HTTP credentials of the scan to the hosts that are not the target (databases on GitHub, --wapp-url, crt.sh, the Wapiti endpoint) (#931)
     Attack: preparing the requests of a form or of a URL with hundreds of parameters is 1.5 to 9 times faster (form of 2000 fields: 1.4 s instead of 13 s for the first payload) (#930)
     Report: in Markdown reports, the data coming from the scanned website (parameter names, messages, URLs) is written so that viewers show it as text: HTML tags, Markdown links, images, emphasis and attribute lists are no longer rendered, and requests are written as indented code blocks, that no line of a request can leave and that every viewer knows (#928)
     Fixes: when a module gives its payloads as a list, as the SQL module does, each parameter is now attacked with its own value: the following parameters of a request were given the value of the first one (#927)

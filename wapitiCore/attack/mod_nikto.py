@@ -88,7 +88,7 @@ class ModuleNikto(Attack):
         try:
             request = Request(self.NIKTO_DB_URL)
             # Not the target: the database is larger than the size limit of pages
-            response = await self.crawler.async_send(request, max_size=0)
+            response = await self.send_to_third_party(request, max_size=0)
 
             csv.register_dialect("nikto", quoting=csv.QUOTE_ALL, doublequote=False, escapechar="\\")
             reader = csv.reader(response.content.split("\n"), "nikto")
