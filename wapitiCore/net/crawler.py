@@ -92,6 +92,10 @@ async def drop_cookies_from_request(request):
         pass
 
 
+# Headers to send to a given host (AsyncCrawler.headers_for_host): those of the operator only go to the scope
+HeadersForHost = Callable[[str], httpx.Headers]
+
+
 def secrets_receiver_check(configuration: CrawlerConfiguration) -> Callable[[str], bool]:
     """Return a function telling whether a host may receive the secrets given for the target.
 
@@ -128,29 +132,64 @@ class ScopedAuth(httpx.Auth):
             yield request
 
 
-def header_dropper(
-        operator_headers: dict,
-        default_headers: dict,
-        is_allowed: Callable[[str], bool],
-):
-    """Return a request hook removing the headers given by the operator from requests to hosts out of the scope.
+class OperatorHeadersGuard:
+    """Request hook keeping the headers given by the operator (-H, --jwt, --cookie-value...) for the scope.
 
-    A header that the crawler sends anyway (User-Agent, Accept...) gets its default value back instead.
+    On a host that may not receive them, a header still holding the operator's value is removed, or gets its
+    default value back when the crawler sends it anyway (User-Agent, Accept...). A value that a module gave for
+    this request is left alone. On an allowed host, the headers lost on the way (a redirect chain that went
+    through another host) are put back.
     """
-    defaults = {name.lower(): value for name, value in default_headers.items()}
-    names = {name.lower() for name in operator_headers}
 
-    async def drop_operator_headers(request: httpx.Request):
-        if is_allowed(request.url.host):
-            return
+    def __init__(self, operator_headers: dict, default_headers: dict, is_allowed: Callable[[str], bool]):
+        # Lowercase name -> (name as given, value): the case of the names is kept on the wire
+        self._operator = {name.lower(): (name, value) for name, value in operator_headers.items()}
+        self._defaults = {name.lower(): (name, value) for name, value in default_headers.items()}
+        self.is_allowed = is_allowed
+        # Cookie jar of the client, set once the client exists
+        self.cookies: Optional[httpx.Cookies] = None
 
-        for name in names:
-            if name in defaults:
-                request.headers[name] = defaults[name]
+    def public_headers(self, headers: httpx.Headers) -> httpx.Headers:
+        """Return a copy of the given headers without those given by the operator."""
+        headers = httpx.Headers(headers)
+        for lower_name in self._operator:
+            if lower_name in self._defaults:
+                headers[self._defaults[lower_name][0]] = self._defaults[lower_name][1]
             else:
-                request.headers.pop(name, None)
+                headers.pop(lower_name, None)
+        return headers
 
-    return drop_operator_headers
+    async def __call__(self, request: httpx.Request):
+        if self.is_allowed(request.url.host):
+            self._restore(request)
+        else:
+            self._withhold(request)
+
+    def _restore(self, request: httpx.Request):
+        for lower_name, (name, value) in self._operator.items():
+            current = request.headers.get(lower_name)
+            if lower_name == "cookie":
+                # As always, the operator's Cookie header replaces the cookies of the jar on the target
+                if current != value:
+                    request.headers[name] = value
+            elif current is None or (lower_name in self._defaults and current == self._defaults[lower_name][1]):
+                request.headers[name] = value
+
+    def _withhold(self, request: httpx.Request):
+        for lower_name, (_, value) in self._operator.items():
+            if request.headers.get(lower_name) != value:
+                continue
+
+            if lower_name == "cookie":
+                # The header took the place of the cookies that the jar holds for this host
+                del request.headers[lower_name]
+                if self.cookies is not None:
+                    self.cookies.set_cookie_header(request)
+            elif lower_name in self._defaults:
+                default_name, default_value = self._defaults[lower_name]
+                request.headers[default_name] = default_value
+            else:
+                del request.headers[lower_name]
 
 
 def _group_multipart_fields(params) -> dict:
@@ -195,6 +234,8 @@ class AsyncCrawler:
         self._timeout = httpx.Timeout(timeout)
 
         self.is_logged_in = False
+        # Set by with_configuration when the operator gave headers
+        self.headers_guard: Optional[OperatorHeadersGuard] = None
         self.auth_url: str = self._base_request.url
 
     async def __aenter__(self):
@@ -256,8 +297,10 @@ class AsyncCrawler:
             auth = ScopedAuth(auth, may_receive_secrets)
 
         request_hooks = []
+        headers_guard = None
         if configuration.headers:
-            request_hooks.append(header_dropper(configuration.headers, default_headers, may_receive_secrets))
+            headers_guard = OperatorHeadersGuard(configuration.headers, default_headers, may_receive_secrets)
+            request_hooks.append(headers_guard)
         if configuration.drop_cookies:
             request_hooks.append(drop_cookies_from_request)
 
@@ -272,13 +315,17 @@ class AsyncCrawler:
         )
 
         client.max_redirects = 5
-        return cls(
+        crawler = cls(
             configuration.base_request,
             client,
             configuration.timeout,
             scope=configuration.scope,
             max_page_size=configuration.max_page_size,
         )
+        if headers_guard is not None:
+            headers_guard.cookies = client.cookies
+            crawler.headers_guard = headers_guard
+        return crawler
 
     @staticmethod
     def _fix_proxy_url(proxy: str) -> Optional[str]:
@@ -401,6 +448,13 @@ class AsyncCrawler:
     def headers(self) -> httpx.Headers:
         """Returns the headers kept on the HTTP client"""
         return self._client.headers
+
+    def headers_for_host(self, hostname: str) -> httpx.Headers:
+        """Returns the headers kept on the HTTP client, without those given by the operator if the host may not
+        receive them (see OperatorHeadersGuard)"""
+        if self.headers_guard is None or self.headers_guard.is_allowed(hostname):
+            return httpx.Headers(self._client.headers)
+        return self.headers_guard.public_headers(self._client.headers)
 
     @property
     def cookie_jar(self):

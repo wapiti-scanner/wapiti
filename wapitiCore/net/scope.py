@@ -90,7 +90,9 @@ class Scope:
             return True
 
         if self._scope == "domain":
-            return is_same_domain(f"https://{hostname}/", self._base_request)
+            # An IPv6 address (as httpx and mitmproxy give it) needs its brackets back in a URL
+            netloc = f"[{hostname}]" if ":" in hostname and not hostname.startswith("[") else hostname
+            return is_same_domain(f"https://{netloc}/", self._base_request)
 
         return ascii_hostname(hostname.lower()) == (self._base_request.hostname or "").lower()
 
