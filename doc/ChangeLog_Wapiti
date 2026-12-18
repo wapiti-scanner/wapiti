@@ -1,5 +1,5 @@
 Unreleased
-    Fixes: the network_device module no longer crashes on a Harbor endpoint answering JSON nested thousands of times or a JSON value that is not an object, nor does any module reading a JSON response (#935)
+    Fixes: the network_device module no longer crashes when a Harbor or UBIKA endpoint answers JSON nested thousands of times, a JSON value that is not the expected object, or a body that is not JSON; the wapp, htp and takeover modules handle the same answers from GitHub, --wapp-url or Shopify (#935)
     Fixes: the headers given with -H or --jwt and the HTTP credentials (--auth-user) are only sent to the hosts of the scan scope (the target host, its domain with --scope domain, any host with --scope punk): a redirect leaving the target, a --swagger URL on another host or a host loaded by the headless browser no longer receives them (#932)
     Fixes: the wapp, htp, nikto, ssl, ssrf and xxe modules no longer send the headers (-H, --jwt, --cookie-value), cookies and HTTP credentials of the scan to the hosts that are not the target (databases on GitHub, --wapp-url, crt.sh, the Wapiti endpoint) (#931)
     Attack: preparing the requests of a form or of a URL with hundreds of parameters is 1.5 to 9 times faster (form of 2000 fields: 1.4 s instead of 13 s for the first payload) (#930)

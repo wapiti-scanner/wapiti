@@ -193,13 +193,14 @@ class Response:
         try:
             return self._response.json()
         except (ValueError, RecursionError):
-            # RecursionError: lists or objects nested thousands of times. literal_eval has no such issue,
-            # Python's parser refuses more than 200 levels with a SyntaxError.
+            # RecursionError: lists or objects nested thousands of times
             pass
 
         try:
             return literal_eval(self.content)
-        except (ValueError, SyntaxError):
+        except (ValueError, SyntaxError, TypeError, RecursionError, MemoryError):
+            # The body comes from the target: thousands of unary operators give RecursionError or MemoryError
+            # (parser stack overflow), a list as a dictionary key or set item gives TypeError
             pass
 
         return None

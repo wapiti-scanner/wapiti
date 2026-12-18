@@ -22,3 +22,13 @@ def test_json_nested_thousands_of_times_is_none():
 def test_json_falls_back_to_python_literals():
     assert make_response(b"{'a': 1}").json == {"a": 1}
     assert make_response(b"not json").json is None
+
+
+def test_invalid_python_literals_are_none():
+    # Thousands of unary operators: RecursionError, then MemoryError (parser stack overflow) in literal_eval
+    assert make_response(b"-" * 3000 + b"1").json is None
+    assert make_response(b"-" * 200_000 + b"1").json is None
+    assert make_response(b"1" + b"+1" * 3000).json is None
+    # A list as a dictionary key or a set item: TypeError
+    assert make_response(b"{[1]: 2}").json is None
+    assert make_response(b"{[1]}").json is None

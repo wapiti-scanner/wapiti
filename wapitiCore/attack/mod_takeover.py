@@ -179,10 +179,14 @@ async def _check_shopify_availability(shop_name: str, client: httpx.AsyncClient)
             timeout=10.
         )
         data = response.json()
-        return data["status"] == "available"
     except httpx.RequestError:
         logging.warning("HTTP request to Shopify API failed")
         return False
+    except (ValueError, RecursionError):
+        # Not JSON: an error page, a rate limit...
+        logging.warning("Unexpected answer from the Shopify API")
+        return False
+    return isinstance(data, dict) and data.get("status") == "available"
 
 
 async def _check_nxdomain(domain: str) -> bool:

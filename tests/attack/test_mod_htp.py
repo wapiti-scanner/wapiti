@@ -573,6 +573,18 @@ async def test_fetch_json_non_200_raises():
             await module_htp._fetch_json("https://example.com/file.json")
 
 
+
+@pytest.mark.parametrize("content", ['["assets"]', '"x"', "[" * 200_000 + "]" * 200_000], ids=["list", "string", "nested"])
+@pytest.mark.asyncio
+@respx.mock
+async def test_fetch_json_not_an_object_raises(content):
+    respx.get("https://example.com/file.json").mock(return_value=httpx.Response(200, text=content))
+    persister, crawler_configuration = _make_module_htp()
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        with pytest.raises(IOError):
+            await module_htp._fetch_json("https://example.com/file.json")
+
 # A minimal HashThePlanet release: one technology, two versions, one static file and one non-static file
 RELEASE_API_URL = "https://api.github.com/repos/Cyberwatch/HashThePlanet/releases/latest"
 JQUERY_ASSET_URL = "https://github.com/Cyberwatch/HashThePlanet/releases/download/latest/jquery_hash_files.json"

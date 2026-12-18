@@ -88,7 +88,7 @@ SCRIPT = """
 def _is_valid_json(response):
     try:
         return json.loads(response.content)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         return False
 
 
@@ -443,6 +443,8 @@ class ModuleWapp(Attack):
                 raise ValueError(f"{technologies_base_url} is not a valid URL for a wapp database")
 
             # Merging all technologies in one object
+            if not isinstance(response.json, dict):
+                raise ValueError(f"{technologies_base_url} is not a valid URL for a wapp database")
             technologies.update(response.json)
 
         # Saving technologies
@@ -576,7 +578,9 @@ class ModuleWapp(Attack):
         # Create and send the request to get the latest release
         release_request = Request(release_url)
         release_response = await self.send_to_third_party(release_request)
-        self._nvd_release_data = release_response.json
+        # An error page of the API, or no JSON object at all: no asset will be found
+        data = release_response.json
+        self._nvd_release_data = data if isinstance(data, dict) else {}
         return self._nvd_release_data
 
     async def download_latest_release_asset(self, software_name: str, dest_folder: str) -> bool:
