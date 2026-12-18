@@ -150,5 +150,7 @@ class TXTReportGenerator(ReportGenerator):
             return
         txt_report_file.write(f"Login field: {auth_form_dict['login_field']}\n")
         txt_report_file.write(f"Password field: {auth_form_dict['password_field']}\n")
+        if auth_form_dict.get("submitted_to"):
+            txt_report_file.write(f"Credentials submitted to: {auth_form_dict['submitted_to']}\n")
         txt_report_file.write("\n")
         txt_report_file.write(separator)

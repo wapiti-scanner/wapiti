@@ -6,7 +6,8 @@
             "logged_in": true,
             "form": {
                 "login_field": "username",
-                "password_field": "password"
+                "password_field": "password",
+                "submitted_to": "http://crawler_auth/url/auth_url.php"
             }
         },
         "crawled_pages": [

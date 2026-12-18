@@ -180,6 +180,9 @@ async def async_fetch_login_page(
                     allow_offsite_redirects=True,
                 )
                 crawler_configuration.cookies = crawler.cookie_jar
+                chain = [str(hop.url) for hop in response.history] + [response.url]
+                if len(chain) > 1 and urlparse(response.url).hostname != urlparse(url).hostname:
+                    log_orange("[!] The login page redirected to another host: {}", " -> ".join(chain))
                 return response.content, response.url
             except ConnectionError:
                 logging.error("[!] Connection error with URL %s", url)
@@ -217,6 +220,14 @@ async def async_submit_login_form(
         return False, {}, []
 
     if login_form:
+        if urlparse(login_form.url).hostname != urlparse(form_credential.url).hostname:
+            # Legitimate with an external identity provider, but the operator must know where the credentials go
+            log_orange(
+                "[!] The credentials are submitted to {}, which is not the host of the login URL {}",
+                login_form.url,
+                form_credential.url,
+            )
+
         if urlparse(page_url).scheme == "https" and urlparse(login_form.url).scheme == "http":
             # The colored log helpers format with str.format, hence the {} placeholders
             log_orange("[!] The login form submits the credentials over plain HTTP to {}", login_form.url)
@@ -229,6 +240,8 @@ async def async_submit_login_form(
             form_credential.password,
             password_field_idx,
         )
+        # Shown in the reports: where the credentials really went
+        form["submitted_to"] = login_form.url
 
         async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
             login_response = await crawler.async_send(
@@ -267,14 +280,6 @@ async def async_try_form_login(
     page_source, page_url = await async_fetch_login_page(crawler_configuration, form_credential.url, headless_mode)
     if not page_source:
         return False, {}, []
-
-    if urlparse(page_url).hostname != urlparse(form_credential.url).hostname:
-        # Legitimate with an external identity provider, but the operator must know where the credentials go
-        log_orange(
-            "[!] Login page {} redirected to {}, credentials will be submitted to that host",
-            form_credential.url,
-            page_url
-        )
 
     return await async_submit_login_form(page_source, crawler_configuration, form_credential, page_url, scope)
 

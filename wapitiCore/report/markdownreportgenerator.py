@@ -160,4 +160,6 @@ class MarkdownReportGenerator(ReportGenerator):
             return
         md_report_file.write(f"* Login field: {as_text(auth_form_dict['login_field'])}\n")
         md_report_file.write(f"* Password field: {as_text(auth_form_dict['password_field'])}\n")
+        if auth_form_dict.get("submitted_to"):
+            md_report_file.write(f"* Credentials submitted to: {as_text(auth_form_dict['submitted_to'])}\n")
         md_report_file.write("\n---\n\n")

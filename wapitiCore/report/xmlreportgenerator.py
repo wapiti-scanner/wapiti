@@ -309,6 +309,10 @@ class XMLReportGenerator(JSONReportGenerator):
                 form_password_field_node = self._xml_doc.createElement("password_field")
                 form_password_field_node.appendChild(self._create_text_node(auth_form_dict["password_field"]))
                 form_node.appendChild(form_password_field_node)
+                if auth_form_dict.get("submitted_to"):
+                    form_submitted_to_node = self._xml_doc.createElement("submitted_to")
+                    form_submitted_to_node.appendChild(self._create_text_node(auth_form_dict["submitted_to"]))
+                    form_node.appendChild(form_submitted_to_node)
                 auth_node.appendChild(form_node)
             else:
                 form_node.setAttributeNS("http://www.w3.org/2001/XMLSchema-instance", "xsi:nil", "true")
