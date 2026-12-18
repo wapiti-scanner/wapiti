@@ -18,6 +18,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import logging as std_logging
+import re
 import sys
 
 # --- Custom Log Levels ---
@@ -39,6 +40,20 @@ COLORS = {
 }
 
 
+# Control characters a terminal may interpret: ESC starts the sequences that change the window title, write to the
+# clipboard (OSC 52) or move the cursor over what was printed, a lone CR goes back to the start of the line...
+# Tab, LF and the CR of a CRLF are kept.
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)")
+
+
+def escape_control_chars(text: str) -> str:
+    """Write the control characters of text as \\xNN so that a terminal shows them instead of running them.
+
+    Scanned websites choose much of what Wapiti prints (URLs, parameter names, extracts of responses).
+    """
+    return CONTROL_CHARS.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
+
+
 class ColoredFormatter(std_logging.Formatter):
     """
     Custom formatter to add colors to logs.
@@ -49,8 +64,9 @@ class ColoredFormatter(std_logging.Formatter):
         self.colorize = colorize
 
     def format(self, record):
-        # The message is already formatted by the base class.
-        message = super().format(record)
+        # The message is already formatted by the base class. Its control characters are escaped before
+        # adding the colors, which are the only escape sequences the terminal must receive.
+        message = escape_control_chars(super().format(record))
         if not self.colorize:
             return message
 
