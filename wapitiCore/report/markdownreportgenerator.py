@@ -17,10 +17,9 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import re
-from typing import TextIO
 
 from wapitiCore.net.request_repr import http_repr, curl_repr
-from wapitiCore.report.reportgenerator import ReportGenerator
+from wapitiCore.report.reportgenerator import EscapingWriter, ReportGenerator
 
 
 # Characters starting HTML or active Markdown: links and images, code spans, emphasis (it eats the * and _
@@ -60,7 +59,8 @@ class MarkdownReportGenerator(ReportGenerator):
         Create a Markdown file encoded as UTF-8 with a report of the vulnerabilities which have been logged with
         the methods add_vulnerability and add_anomaly.
         """
-        with open(output_path, mode="w", encoding="UTF-8", newline="") as md_report_file:
+        with open(output_path, mode="w", encoding="UTF-8", newline="") as report_file:
+            md_report_file = EscapingWriter(report_file)
             md_report_file.write(f"# {self._infos['version']} - wapiti-scanner.github.io\n\n")
             md_report_file.write(f"## Report for {as_text(self._infos['target'])}\n")
             md_report_file.write(f"* Date of the scan : {self._infos['date']}\n")
@@ -143,7 +143,7 @@ class MarkdownReportGenerator(ReportGenerator):
                         md_report_file.write("\n---\n\n")
             md_report_file.write("\n")
 
-    def _write_auth_info(self, md_report_file: TextIO):
+    def _write_auth_info(self, md_report_file: EscapingWriter):
         """
         Write the authentication section explaining what method, fields, url were used and also if it has been
         successful

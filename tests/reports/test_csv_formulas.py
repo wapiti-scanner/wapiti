@@ -43,7 +43,8 @@ def test_formula_in_parameter_name_is_written_as_text(tmp_path, parameter):
     assert len(rows) == 3
     for row in rows:
         cells = dict(zip(header, row))
-        assert cells["parameter"] == "'" + parameter
+        # A carriage return is also written as \x0d, like other control characters (TXT, CSV and Markdown reports)
+        assert cells["parameter"] == "'" + parameter.replace("\r", "\\x0d")
         assert cells["description"] == "'=HYPERLINK(\"http://evil/\")"
         # No cell is left starting with a character opening a formula
         assert not [cell for cell in row if cell.startswith(("=", "+", "-", "@", "\t", "\r"))]

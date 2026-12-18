@@ -64,3 +64,24 @@ def test_log_formatter_escapes_messages_but_keeps_its_colors():
 
     output = stream.getvalue()
     assert output == COLORS["RED"] + "Found " + escape_control_chars(CLIPBOARD) + COLORS["ENDC"] + "\n"
+
+
+def test_csv_and_markdown_reports_escape_target_data(tmp_path):
+    from wapitiCore.report.csvreportgenerator import CSVReportGenerator
+    from wapitiCore.report.markdownreportgenerator import MarkdownReportGenerator
+
+    for generator, name in ((CSVReportGenerator(), "report.csv"), (MarkdownReportGenerator(), "report.md")):
+        generator.set_report_info("http://perdu.com/", "folder", gmtime(), "WAPITI_VERSION", None, [], 0, 0)
+        generator.add_vulnerability_type("Stack Trace Disclosure", "description", "solution")
+        generator.add_vulnerability(
+            module="stacktrace_disclosure", category="Stack Trace Disclosure", level=1,
+            request=Request("http://perdu.com/upload", post_params=[[CLIPBOARD, TITLE]]),
+            parameter=CLIPBOARD, info=f"Fatal error: {TITLE} \x9b2J", wstg=["WSTG-ERRH-02"]
+        )
+        path = tmp_path / name
+        generator.generate_report(str(path))
+        content = path.read_bytes()
+        assert b"\x1b" not in content, name
+        assert b"\x07" not in content, name
+        assert "\x9b".encode() not in content, name
+        assert "\\x1b" in content.decode("utf-8"), name
