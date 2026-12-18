@@ -599,6 +599,45 @@ class TestInterceptingExplorer:
         assert not addon.jar
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "url, domain, sent_to, not_sent_to",
+        [
+            ("http://localhost:8080/", "localhost", "http://localhost:8080/", "http://other.localhost:8080/"),
+            ("http://app.localhost/", "app.localhost", "http://x.app.localhost/", "http://other.localhost/"),
+            ("http://nas.local/", "nas.local", "http://nas.local/", "http://printer.local/"),
+            ("http://www.app.lan/", "app.lan", "http://api.app.lan/", "http://other.lan/"),
+            ("http://app.corp.internal/", "corp.internal", "http://wiki.corp.internal/", "http://evil.internal/"),
+        ],
+    )
+    async def test_sticky_cookies_local_hostnames(self, url, domain, sent_to, not_sent_to):
+        # Names of the local network, missing from the public suffix list: the site gets its own domain
+        addon = AsyncStickyCookie(CookieJar())
+        flow = Flow(make_request("GET", url))
+        flow.response = make_response(200, b"", {"Set-Cookie": f"a=1; Domain={domain}; Path=/"})
+        await addon.response(flow)
+
+        flow = Flow(make_request("GET", sent_to))
+        await addon.request(flow)
+        assert flow.request.headers["cookie"] == "a=1"
+        flow = Flow(make_request("GET", not_sent_to))
+        await addon.request(flow)
+        assert "cookie" not in flow.request.headers
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("url, domain", [
+        ("http://app.localhost/", "localhost"),
+        ("http://www.app.lan/", "lan"),
+        ("http://app.corp.internal/", "internal"),
+    ])
+    async def test_sticky_cookies_local_top_level_names(self, url, domain):
+        # A single label shared by the whole local network is refused, like a public suffix
+        addon = AsyncStickyCookie(CookieJar())
+        flow = Flow(make_request("GET", url))
+        flow.response = make_response(200, b"", {"Set-Cookie": f"a=1; Domain={domain}; Path=/"})
+        await addon.response(flow)
+        assert not addon.jar
+
+    @pytest.mark.asyncio
     async def test_launch_proxy_records_what_goes_through(self, tmp_path):
         queue = asyncio.Queue()
         scope = Scope(Request("http://127.0.0.1/"), "domain")
