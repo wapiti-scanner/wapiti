@@ -455,6 +455,45 @@ class TestInterceptingExplorer:
         ]
 
     @pytest.mark.asyncio
+    async def test_sticky_cookies_ignore_public_suffixes(self):
+        addon = AsyncStickyCookie(CookieJar())
+
+        flow = Flow(make_request("GET", "http://evil-shop.co.uk/"))
+        flow.response = ProxyResponse(
+            200,
+            httpx.Headers([
+                ("Set-Cookie", "mark=1; Domain=.com; Path=/"),
+                ("Set-Cookie", "sid=2; Domain=.CO.UK; Path=/"),
+                ("Set-Cookie", "page=3; Domain=github.io; Path=/"),
+                ("Set-Cookie", "kept=4; Domain=.evil-shop.co.uk; Path=/"),
+            ]),
+        )
+        await addon.response(flow)
+        assert dict(addon.jar) == {(".evil-shop.co.uk", 80, "/"): {"kept": "4"}}
+
+        for url in ("http://www.victimshop.co.uk/checkout", "http://www.mybank.com/login"):
+            flow = Flow(make_request("GET", url))
+            await addon.request(flow)
+            assert "cookie" not in flow.request.headers
+
+        cookies = list(mitm_jar_to_cookiejar(addon.jar))
+        assert [(cookie.name, cookie.domain) for cookie in cookies] == [("kept", ".evil-shop.co.uk")]
+
+    @pytest.mark.asyncio
+    async def test_sticky_cookies_public_suffix_of_the_host_itself(self):
+        # A site whose host is a public suffix (RFC 6265 section 5.3 step 5): the cookie is only for that host
+        addon = AsyncStickyCookie(CookieJar())
+
+        flow = Flow(make_request("GET", "https://github.io/"))
+        flow.response = make_response(200, b"", {"Set-Cookie": "a=1; Domain=github.io; Path=/"})
+        await addon.response(flow)
+        assert dict(addon.jar) == {("github.io", 443, "/"): {"a": "1"}}
+
+        flow = Flow(make_request("GET", "https://devl00p.github.io/"))
+        await addon.request(flow)
+        assert "cookie" not in flow.request.headers
+
+    @pytest.mark.asyncio
     async def test_launch_proxy_records_what_goes_through(self, tmp_path):
         queue = asyncio.Queue()
         scope = Scope(Request("http://127.0.0.1/"), "domain")
