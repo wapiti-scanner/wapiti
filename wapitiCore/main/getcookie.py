@@ -101,7 +101,7 @@ def describe_form(form: HtmlForm) -> str:
 def ask_field_value(field: HtmlFormField) -> Any:
     """Ask the operator for the value of field, returns None to leave the field out."""
     if field.tag_type == "file":
-        path = input(f"{field.name} (path of the file to send, empty to leave it out) : ")
+        path = input(escape_control_chars(f"{field.name} (path of the file to send, empty to leave it out) : "))
         if not path:
             return None
         with open(path, "rb") as file_data:
@@ -114,7 +114,8 @@ def ask_field_value(field: HtmlFormField) -> Any:
         choices = f" [{' | '.join(field.value)}]"
     prompt = f"{field.name}{choices} ({default}) : " if default else f"{field.name}{choices} : "
     ask = getpass if field.tag_type == "password" else input
-    return ask(prompt) or default
+    # Names, default values and choices come from the page: their control characters must not reach the terminal
+    return ask(escape_control_chars(prompt)) or default
 
 
 def form_to_request(form: HtmlForm, values: Dict[str, Any]) -> Request:
@@ -176,7 +177,7 @@ async def interactive_login(
     print('')
     print("Choose the form you want to use or enter 'q' to leave :")
     for i, form in enumerate(forms):
-        # The form comes from the page: its control characters must not reach the terminal
+        # The forms come from the page: their control characters must not reach the terminal
         print(f"{i}) {escape_control_chars(describe_form(form))}")
 
     print('')
@@ -190,7 +191,7 @@ async def interactive_login(
 
     print('')
     print("Please enter values for the following form (empty answer keeps the value in brackets): ")
-    print(f"url = {form.action}")
+    print(f"url = {escape_control_chars(form.action)}")
 
     values = {}
     for field in form.fields:
@@ -223,7 +224,7 @@ def save_cookies(filename: str, server: str, cookie_jar: Optional[CookieJar]):
     # Names only: the values are session secrets, they have no place on the terminal
     names = sorted({cookie.name for cookie in cookies})
     if names:
-        print(f"Cookies saved in {filename}: {', '.join(names)}")
+        print(escape_control_chars(f"Cookies saved in {filename}: {', '.join(names)}"))
     else:
         logging.warning("No cookie was received, %s holds no cookie for %s", filename, server)
 
@@ -322,7 +323,7 @@ async def login_with_form_credential(
         # wapiti excludes them by itself after a form login, a scan using the cookie file must be told
         print("Logout URLs found, exclude them from the scan with -x so the session is kept:")
         for url in disconnect_urls:
-            print(f"    {url}")
+            print(f"    {escape_control_chars(url)}")
 
 
 async def getcookie_main(arguments):

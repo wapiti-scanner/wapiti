@@ -24,10 +24,27 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import time
+from typing import TextIO
 
 from httpx import Response
 
+from wapitiCore.main.log import escape_control_chars
 from wapitiCore.net.response import detail_response
+
+
+class EscapingWriter:  # pylint: disable=too-few-public-methods
+    """Writes to a text file with the control characters escaped.
+
+    TXT, Markdown and CSV reports are often read in a terminal, with cat or less -R: the escape sequences that the
+    scanned website put in a URL, a parameter name or an extract of a response must not reach the terminal (window
+    title, clipboard...).
+    """
+
+    def __init__(self, file: TextIO):
+        self._file = file
+
+    def write(self, text: str) -> int:
+        return self._file.write(escape_control_chars(text))
 
 
 class ReportGenerator:

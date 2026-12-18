@@ -23,7 +23,7 @@ import csv
 
 from httpx import Response
 
-from wapitiCore.report.reportgenerator import ReportGenerator
+from wapitiCore.report.reportgenerator import EscapingWriter, ReportGenerator
 
 
 # A spreadsheet takes a cell starting with one of these for a formula (the last two shift the content
@@ -59,7 +59,7 @@ class CSVReportGenerator(ReportGenerator):
         with open(output_path, 'w', newline='', encoding="utf-8") as csv_fd:
             # Quotes are doubled (RFC 4180), the only convention spreadsheets know. Written as \" a quote
             # closed the cell for them, and what followed it became new cells: formulas among them.
-            writer = csv.writer(csv_fd, quoting=csv.QUOTE_NONNUMERIC)
+            writer = csv.writer(EscapingWriter(csv_fd), quoting=csv.QUOTE_NONNUMERIC)
             writer.writerow([
                 "category",
                 "level",

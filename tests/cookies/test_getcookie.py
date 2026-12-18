@@ -530,3 +530,31 @@ async def test_getcookie_browser_login_invalid_url(tmp_path):
 
     assert exc_info.value.code == 2
     login_mock.assert_not_called()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_escapes_what_the_page_chose(tmp_path, capsys):
+    """Field names, default values, the form action and logout links are printed with their control characters
+    escaped: they come from the page and must not reach the terminal as escape sequences."""
+    title = "\x1b]0;pwn\x07"
+    page = (
+        f"<form action='/login?a={title}' method='post'>"
+        f"<input name='user{title}' value='def{title}'><input type='password' name='pass'>"
+        "</form>"
+    )
+    url = "https://forms.wapiti.test/"
+    respx.get(url).mock(return_value=httpx.Response(200, content=page.encode()))
+    respx.route(host="forms.wapiti.test").mock(
+        return_value=httpx.Response(200, content=f"<a href='/logout?x={title}'>Logout</a>".encode())
+    )
+    with patch("builtins.input", side_effect=["0", "bob"]) as mocked_input, \
+            patch("wapitiCore.main.getcookie.getpass", return_value="x"):
+        await getcookie_main(["-u", url, "-c", str(tmp_path / "cookies.json")])
+
+    prompts = "".join(str(call.args[0]) for call in mocked_input.call_args_list if call.args)
+    output = capsys.readouterr().out
+    assert "\x1b" not in prompts and "\x07" not in prompts
+    assert "\x1b" not in output and "\x07" not in output
+    assert "\\x1b]0;pwn\\x07" in prompts
+    assert "\\x1b]0;pwn\\x07" in output

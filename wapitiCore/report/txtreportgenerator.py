@@ -17,11 +17,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
-from typing import TextIO
-
-from wapitiCore.main.log import escape_control_chars
 from wapitiCore.net.request_repr import http_repr, curl_repr
-from wapitiCore.report.reportgenerator import ReportGenerator
+from wapitiCore.report.reportgenerator import EscapingWriter, ReportGenerator
 
 NB_COLUMNS = 80
 
@@ -37,20 +34,6 @@ def title(row: str) -> str:
 
 
 separator = ("*" * NB_COLUMNS) + "\n"
-
-
-class EscapingWriter:  # pylint: disable=too-few-public-methods
-    """Writes to a text file with the control characters escaped.
-
-    A TXT report is often read in a terminal, with cat or less -R: the escape sequences that the scanned website put
-    in a URL, a parameter name or an extract of a response must not reach the terminal (window title, clipboard...).
-    """
-
-    def __init__(self, file: TextIO):
-        self._file = file
-
-    def write(self, text: str) -> int:
-        return self._file.write(escape_control_chars(text))
 
 
 class TXTReportGenerator(ReportGenerator):
