@@ -10,7 +10,7 @@ import dns.resolver
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler
-from wapitiCore.attack.mod_takeover import ModuleTakeover, TakeoverChecker
+from wapitiCore.attack.mod_takeover import ModuleTakeover, TakeoverChecker, _check_shopify_availability
 
 
 CNAME_TEMPLATE = """id 5395
@@ -198,3 +198,23 @@ async def test_myshopify_true_positive():
 
     takeover = TakeoverChecker()
     assert await takeover.check("victim.com", "falsepositive.myshopify.com")
+
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(429, text="<html>Too many requests</html>"),
+        httpx.Response(200, json=["available"]),
+        httpx.Response(200, json={"other": "available"}),
+    ],
+    ids=["html", "list", "no_status"],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_shopify_unexpected_answer(response):
+    respx.get(url__startswith="https://app.shopify.com/services/signup/check_availability.json").mock(
+        return_value=response
+    )
+    async with httpx.AsyncClient() as client:
+        assert await _check_shopify_availability("myshop", client) is False

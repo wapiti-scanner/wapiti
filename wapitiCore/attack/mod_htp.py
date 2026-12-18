@@ -264,7 +264,7 @@ class ModuleHtp(Attack):
             raise IOError(f"Failed to download {url}: HTTP {response.status}")
 
         content = response.json
-        if content is None:
+        if not isinstance(content, dict):
             raise IOError(f"Failed to parse JSON from {url}")
 
         return content

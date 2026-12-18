@@ -62,7 +62,13 @@ class ModuleUbika(NetworkDeviceCommon):
             raise
 
         if response.is_success:
-            version = response.json.get("result", {}).get("product", {}).get("version", '')
+            # The response may hold any JSON value, or none: each level is checked
+            version = None
+            data = response.json
+            result = data.get("result") if isinstance(data, dict) else None
+            product = result.get("product") if isinstance(result, dict) else None
+            if isinstance(product, dict):
+                version = product.get("version")
             if version:
                 versions.append(version)
         return versions

@@ -799,6 +799,51 @@ async def test_detect_harbor_with_json_error():
 @pytest.mark.parametrize(
     "content",
     [
+        "[" * 200_000 + "]" * 200_000,
+        "",
+        "<html>",
+        '["6.5.6"]',
+        '{"result": []}',
+        '{"result": null}',
+        '{"result": {"product": "6.5.6"}}',
+        # Invalid JSON read as Python literals: RecursionError, MemoryError, TypeError
+        "-" * 3000 + "1",
+        "-" * 200_000 + "1",
+        "{[1]: 2}",
+    ],
+    ids=["nested", "empty", "html", "list", "result_list", "result_null", "product_string", "unary", "unary_long",
+         "unhashable"],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_ubika_with_unexpected_version_response(content):
+    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, content="<html><body>Hello</body></html>"))
+    respx.get("http://perdu.com/app/monitor/").mock(
+        return_value=httpx.Response(200, content="<html><head><title>UBIKA WAAP GATEWAY</title></head></html>")
+    )
+    respx.get("http://perdu.com/app/monitor/api/info/product").mock(return_value=httpx.Response(200, content=content))
+    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+
+    persister = AsyncMock()
+    request = Request("http://perdu.com/")
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        options = {"timeout": 10, "level": 2, "tasks": 20}
+        module = ModuleNetworkDevice(crawler, persister, options, crawler_configuration)
+
+        await module.attack(request)
+
+        assert persister.add_payload.call_count == 1
+        assert persister.add_payload.call_args_list[0][1]["info"] == (
+            '{"name": "UBIKA WAAP", "versions": [], "categories": ["Network Equipment"], "groups": ["Content"]}'
+        )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
         # Nested thousands of times: RecursionError in the JSON decoder
         "[" * 200_000 + "]" * 200_000,
         # Valid JSON, but not an object
