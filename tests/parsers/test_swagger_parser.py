@@ -242,3 +242,26 @@ async def test_openapi3():
                "https://fake.openapi.fr:8080/v1/pets",
                "https://fake.openapi.fr:8080/v1/pets/1"
            } == {x.url for x in await swagger.get_requests()}
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_swagger_url_larger_than_the_limit(monkeypatch):
+    # The URL may be served by the scanned target: its body is not read past MAX_SWAGGER_SIZE
+    monkeypatch.setattr("wapitiCore.parsers.swagger.MAX_SWAGGER_SIZE", 1024)
+    url = "http://petstore.swagger.io/v2/swagger.json"
+    crawler_configuration = CrawlerConfiguration(Request("https://petstore.swagger.io/"), timeout=1)
+    swagger = Swagger(
+        swagger_url=url,
+        base_url="https://petstore.swagger.io/",
+        crawler_configuration=crawler_configuration
+    )
+
+    test_path = Path(__file__).parent / "data" / "petstore_20250320.json"
+    with test_path.open(encoding="utf-8") as file_obj:
+        content = file_obj.read()
+    assert len(content) > 1024
+    respx.get(url).mock(return_value=httpx.Response(200, text=content))
+
+    with pytest.raises(RuntimeError, match="swagger file is larger than"):
+        await swagger.get_requests()
