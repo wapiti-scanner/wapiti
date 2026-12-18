@@ -133,8 +133,12 @@ class Swagger:
                         "give its path to --swagger"
                     )
                 with TemporaryDirectory() as temp_dir:
-                    temp_path = Path(temp_dir) / Path(urlparse(self._swagger_url).path).name
-                    with temp_path.open("w") as file_obj:
+                    # The parser knows the format from the file extension, which the URL may lack (/openapi, /)
+                    suffix = Path(urlparse(self._swagger_url).path).suffix.lower()
+                    if suffix not in (".json", ".yaml", ".yml"):
+                        suffix = ".json" if response.content.lstrip().startswith(("{", "[")) else ".yaml"
+                    temp_path = Path(temp_dir) / f"swagger{suffix}"
+                    with temp_path.open("w", encoding="utf-8") as file_obj:
                         file_obj.write(response.content)
 
                     parsed_swagger = parse(str(temp_path))
