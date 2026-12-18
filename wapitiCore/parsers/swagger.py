@@ -32,6 +32,10 @@ from wapitiCore.net.web import urlparse
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.crawler import AsyncCrawler
 
+# Largest Swagger file downloaded from a URL, once decompressed. The URL may be served by the scanned target, which
+# could otherwise send an endless body to be kept in memory. Real API descriptions stay below a few MiB.
+MAX_SWAGGER_SIZE = 50 * 1024 * 1024
+
 default_string_values = {
     "date": "2024-01-01",
     "date-time": "2023-03-03T20:35:34.32",
@@ -116,10 +120,18 @@ class Swagger:
             async with AsyncCrawler.with_configuration(self._crawler_configuration) as crawler:
                 # URL given by the operator: follow it wherever it goes
                 response = await crawler.async_get(
-                    Request(self._swagger_url), follow_redirects=True, allow_offsite_redirects=True, max_size=0
+                    Request(self._swagger_url),
+                    follow_redirects=True,
+                    allow_offsite_redirects=True,
+                    max_size=MAX_SWAGGER_SIZE,
                 )
                 if not 200 <= response.status < 300:
                     raise RuntimeError(f"Got an unexpected status code for the given swagger URL: {response.status}")
+                if response.is_truncated:
+                    raise RuntimeError(
+                        f"The swagger file is larger than {MAX_SWAGGER_SIZE // (1024 * 1024)} MiB, download it and "
+                        "give its path to --swagger"
+                    )
                 with TemporaryDirectory() as temp_dir:
                     temp_path = Path(temp_dir) / Path(urlparse(self._swagger_url).path).name
                     with temp_path.open("w") as file_obj:
