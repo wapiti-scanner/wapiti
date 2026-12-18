@@ -91,7 +91,9 @@ class TestAuth:
         )
 
         assert is_logged_in is True
-        assert form == {'login_field': 'username', 'password_field': 'password'}
+        assert form == {
+            'login_field': 'username', 'password_field': 'password', 'submitted_to': 'http://wapiti.test/login'
+        }
         assert any("/logout" in url for url in disconnect_urls)
         assert any(c.name == "sessionid" for c in crawler_configuration.cookies)
 
@@ -115,7 +117,9 @@ class TestAuth:
         )
 
         assert is_logged_in is False
-        assert form == {'login_field': 'username', 'password_field': 'password'}
+        assert form == {
+            'login_field': 'username', 'password_field': 'password', 'submitted_to': 'http://wapiti.test/login'
+        }
         assert not disconnect_urls
 
     @respx.mock
@@ -152,7 +156,9 @@ class TestAuth:
         )
 
         assert is_logged_in is True
-        assert form == {'login_field': 'username', 'password_field': 'password'}
+        assert form == {
+            'login_field': 'username', 'password_field': 'password', 'submitted_to': 'http://wapiti.test/login'
+        }
         assert any("/logout" in url for url in disconnect_urls)
         assert any(c.name == "sessionid" for c in crawler_configuration.cookies)
 
@@ -358,7 +364,7 @@ async def test_form_login_external_page_posting_into_scope():
     )
 
     assert is_logged_in is True
-    assert form == {"login_field": "username", "password_field": "password"}
+    assert form == {"login_field": "username", "password_field": "password", "submitted_to": "http://wapiti.test/auth"}
     assert auth_route.called
 
 
@@ -388,6 +394,9 @@ async def test_form_login_follows_redirect_to_identity_provider():
     crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
     form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="password")
     respx.get("http://wapiti.test/login").mock(
+        return_value=httpx.Response(302, headers={"Location": "http://wapiti.test/sso"})
+    )
+    respx.get("http://wapiti.test/sso").mock(
         return_value=httpx.Response(302, headers={"Location": "http://idp.test/realms/app/login"})
     )
     respx.get("http://idp.test/realms/app/login").mock(
@@ -399,14 +408,41 @@ async def test_form_login_follows_redirect_to_identity_provider():
     wrong_route = respx.post("http://wapiti.test/realms/app/authenticate").mock(return_value=httpx.Response(404))
 
     with patch("wapitiCore.net.auth.log_orange") as mock_log_orange:
-        is_logged_in, _, _ = await async_try_form_login(crawler_configuration, form_creds)
+        is_logged_in, form, _ = await async_try_form_login(crawler_configuration, form_creds)
 
     assert is_logged_in is True
     assert idp_route.called
     assert not wrong_route.called
-    # The operator is told where the credentials went, with a properly formatted message
-    message, *args = mock_log_orange.call_args.args
-    assert "http://idp.test/realms/app/login" in message.format(*args)
+    # The operator is told about the whole redirect chain and where the credentials went,
+    # with properly formatted messages
+    messages = [call.args[0].format(*call.args[1:]) for call in mock_log_orange.call_args_list]
+    assert messages == [
+        "[!] The login page redirected to another host: "
+        "http://wapiti.test/login -> http://wapiti.test/sso -> http://idp.test/realms/app/login",
+        "[!] The credentials are submitted to http://idp.test/realms/app/authenticate, "
+        "which is not the host of the login URL http://wapiti.test/login",
+    ]
+    # And the reports show it
+    assert form["submitted_to"] == "http://idp.test/realms/app/authenticate"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_form_login_redirect_on_the_same_host_is_not_reported():
+    crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="password")
+    respx.get("http://wapiti.test/login").mock(
+        return_value=httpx.Response(302, headers={"Location": "http://wapiti.test/auth/login"})
+    )
+    respx.get("http://wapiti.test/auth/login").mock(return_value=httpx.Response(200, text=LOGIN_PAGE_HTML))
+    respx.post("http://wapiti.test/login").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+
+    with patch("wapitiCore.net.auth.log_orange") as mock_log_orange:
+        is_logged_in, form, _ = await async_try_form_login(crawler_configuration, form_creds)
+
+    assert is_logged_in is True
+    assert not mock_log_orange.called
+    assert form["submitted_to"] == "http://wapiti.test/login"
 
 
 @pytest.mark.asyncio

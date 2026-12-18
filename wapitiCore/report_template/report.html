@@ -22,6 +22,9 @@
             % if auth_form_dict != None and len(auth_form_dict) > 0:
             Login field: ${auth_form_dict["login_field"]}<br>
             Password field: ${auth_form_dict["password_field"]}<br>
+            % if auth_form_dict.get("submitted_to"):
+            Credentials submitted to: ${auth_form_dict["submitted_to"]}<br>
+            % endif
             % endif
         </p>
         <hr />
