@@ -2,7 +2,7 @@ import asyncio
 import gzip
 import json
 from collections import deque
-from http.cookiejar import CookieJar
+from http.cookiejar import Cookie, CookieJar
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
@@ -464,7 +464,6 @@ class TestInterceptingExplorer:
             httpx.Headers([
                 ("Set-Cookie", "mark=1; Domain=.com; Path=/"),
                 ("Set-Cookie", "sid=2; Domain=.CO.UK; Path=/"),
-                ("Set-Cookie", "page=3; Domain=github.io; Path=/"),
                 ("Set-Cookie", "kept=4; Domain=.evil-shop.co.uk; Path=/"),
             ]),
         )
@@ -478,6 +477,60 @@ class TestInterceptingExplorer:
 
         cookies = list(mitm_jar_to_cookiejar(addon.jar))
         assert [(cookie.name, cookie.domain) for cookie in cookies] == [("kept", ".evil-shop.co.uk")]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "host, domain",
+        [
+            ("evil.github.io", "github.io"),  # private section of the public suffix list
+            ("evil.corp", ".corp"),  # unknown single-label top-level domain
+            ("evil.local", "local"),
+        ],
+    )
+    async def test_sticky_cookies_ignore_other_suffixes(self, host, domain):
+        addon = AsyncStickyCookie(CookieJar())
+        flow = Flow(make_request("GET", f"http://{host}/"))
+        flow.response = make_response(200, b"", {"Set-Cookie": f"mark=1; Domain={domain}; Path=/"})
+        await addon.response(flow)
+        assert not addon.jar
+
+    @pytest.mark.asyncio
+    async def test_sticky_cookies_domain_without_leading_dot(self):
+        # Domain=example.com is Domain=.example.com: it was dropped when set by www.example.com
+        addon = AsyncStickyCookie(CookieJar())
+        flow = Flow(make_request("GET", "http://www.example.com/"))
+        flow.response = make_response(200, b"", {"Set-Cookie": "a=1; Domain=Example.com; Path=/"})
+        await addon.response(flow)
+        assert dict(addon.jar) == {(".example.com", 80, "/"): {"a": "1"}}
+
+        for url in ("http://example.com/", "http://shop.example.com/"):
+            flow = Flow(make_request("GET", url))
+            await addon.request(flow)
+            assert flow.request.headers["cookie"] == "a=1"
+
+        flow = Flow(make_request("GET", "http://notexample.com/"))
+        await addon.request(flow)
+        assert "cookie" not in flow.request.headers
+
+    @pytest.mark.asyncio
+    async def test_sticky_cookies_dotless_host(self):
+        addon = AsyncStickyCookie(CookieJar())
+        flow = Flow(make_request("GET", "http://intranet/"))
+        flow.response = make_response(200, b"", {"Set-Cookie": "a=1; Domain=intranet; Path=/"})
+        await addon.response(flow)
+        assert dict(addon.jar) == {("intranet", 80, "/"): {"a": "1"}}
+
+    def test_sticky_cookies_initial_jar_without_public_suffixes(self):
+        # The jar of a login done by httpx may hold a cookie for .co.uk
+        jar = CookieJar()
+        for name, domain in (("mark", ".co.uk"), ("kept", ".evil-shop.co.uk")):
+            jar.set_cookie(Cookie(
+                version=0, name=name, value="1", port=None, port_specified=False, domain=domain,
+                domain_specified=True, domain_initial_dot=True, path="/", path_specified=True, secure=False,
+                expires=None, discard=True, comment=None, comment_url=None, rest={},
+            ))
+        addon = AsyncStickyCookie(jar)
+        assert dict(addon.jar) == {("evil-shop.co.uk", 0, "/"): {"kept": "1"}}
 
     @pytest.mark.asyncio
     async def test_sticky_cookies_public_suffix_of_the_host_itself(self):

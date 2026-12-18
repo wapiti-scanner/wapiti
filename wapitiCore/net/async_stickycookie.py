@@ -23,25 +23,40 @@ def default_path(target: str) -> str:
     return path[:path.rindex("/")]
 
 
+def is_public_suffix(domain: str, host: str) -> bool:
+    """Tell whether a cookie of domain would be shared by unrelated sites, host being the one that set it.
+
+    That is a public suffix (com, co.uk, github.io...) or a single label (corp, local, internal...: browsers treat
+    any unknown top-level domain as a public suffix), unless it is the host itself: RFC 6265 section 5.3 step 5 then
+    keeps the cookie for that host, and dotless hosts (localhost, intranet) keep their cookies.
+    """
+    domain = domain.strip(".").lower()
+    if domain == host.strip(".").lower():
+        return False
+    return "." not in domain or is_tld(domain)
+
+
 def ckey(attrs: Dict[str, str], f: Flow) -> Optional[TOrigin]:
     """
         Returns a (domain, port, path) tuple, or None when the cookie must be ignored.
 
-        A Domain attribute naming a public suffix (com, co.uk, github.io...) would have the cookie sent to every
-        site under it: like browsers (RFC 6265 section 5.3 step 5), the cookie is ignored, unless the suffix is the
-        host itself, then the cookie is only for that host.
+        The domain is the host for a cookie without Domain attribute, the attribute with a leading dot otherwise: the
+        cookie is then also sent to the subdomains (domain_match). A cookie for a public suffix is ignored, as
+        browsers do, see is_public_suffix.
     """
     domain = f.request.host
     path = attrs.get("path", "")
     if not path.startswith("/"):
         path = default_path(f.request.target)
-    if "domain" in attrs:
-        attribute = attrs["domain"].strip(".").lower()
-        if is_tld(attribute):
-            if attribute != f.request.host.lower():
-                return None
-        else:
-            domain = attrs["domain"]
+    attribute = attrs.get("domain", "").strip(".").lower()
+    if attribute:
+        if is_public_suffix(attribute, f.request.host):
+            return None
+        if "." in attribute and not is_tld(attribute):
+            # Domain=example.com is Domain=.example.com (RFC 6265): without the dot, domain_match never sent it to
+            # the subdomains, and the cookie set by www.example.com was even dropped.
+            # A public suffix or dotless host naming itself keeps a cookie for the host only.
+            domain = "." + attribute
     return domain, f.request.port, path
 
 
@@ -59,6 +74,9 @@ class AsyncStickyCookie:
         self.jar: Dict[TOrigin, Dict[str, str]] = collections.defaultdict(dict)
         for cookie in cookie_jar:
             domain = cookie.domain.strip(".")
+            # The jar given at start may come from the login, whose client accepts a cookie for .co.uk
+            if cookie.domain.startswith(".") and is_public_suffix(domain, ""):
+                continue
             # Port is not always specified in real cases
             port = 0 if not cookie.port else int(cookie.port)
             self.jar[(domain, port, cookie.path)][cookie.name] = cookie.value
