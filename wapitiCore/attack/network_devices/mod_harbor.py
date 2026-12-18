@@ -64,11 +64,13 @@ class ModuleHarbor(NetworkDeviceCommon):
         try:
             # Parse the JSON content
             data = json.loads(response_content)
-            # Extract the harbor_version value
-            if data.get("harbor_version"):
-                self.version.append(data.get("harbor_version"))
-        except (json.JSONDecodeError, KeyError) as json_error:
+        except (ValueError, RecursionError) as json_error:
+            # RecursionError: lists or objects nested thousands of times
             raise ValueError("The URL doesn't contain a valid JSON.") from json_error
+
+        # Extract the harbor_version value, the response may hold any JSON value
+        if isinstance(data, dict) and data.get("harbor_version"):
+            self.version.append(data["harbor_version"])
 
     async def attack(self, request: Request, response: Optional[Response] = None):
         self.finished = True

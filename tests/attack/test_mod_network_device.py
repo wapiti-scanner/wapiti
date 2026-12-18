@@ -796,6 +796,43 @@ async def test_detect_harbor_with_json_error():
         assert persister.add_payload.call_args_list[0][1]["module"] == "network_device"
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        # Nested thousands of times: RecursionError in the JSON decoder
+        "[" * 200_000 + "]" * 200_000,
+        # Valid JSON, but not an object
+        '["v2.10"]',
+        '"v2.10"',
+    ],
+    ids=["nested", "list", "string"],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_detect_harbor_with_unexpected_json(content):
+    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, content="<html><body>Hello</body></html>"))
+    respx.get("http://perdu.com/api/v2.0/systeminfo").mock(
+        return_value=httpx.Response(200, headers={"Content-Type": "application/json"}, content=content)
+    )
+    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+
+    persister = AsyncMock()
+    request = Request("http://perdu.com/")
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        options = {"timeout": 10, "level": 2, "tasks": 20}
+        module = ModuleNetworkDevice(crawler, persister, options, crawler_configuration)
+
+        await module.attack(request)
+
+        assert persister.add_payload.call_count == 1
+        assert persister.add_payload.call_args_list[0][1]["info"] == (
+            '{"name": "Harbor", "versions": [], "categories": ["Network Equipment"], "groups": ["Content"]}'
+        )
+
+
 @pytest.mark.asyncio
 @respx.mock
 async def test_detect_harbor_raise_on_request_error():
