@@ -341,8 +341,10 @@ async def wapiti_main():
                     wap.add_start_url(request)
                 else:
                     nb_out += 1
-        except (ValueError, FileNotFoundError, RuntimeError) as exception:
-            raise InvalidOptionValue("--swagger", f"Could not parse swagger file: {exception}") from exception
+        except (ValueError, OSError, RuntimeError, RequestError) as exception:
+            # OSError: file not found, unreadable... RequestError: connection error, too many redirects...
+            logging.error(InvalidOptionValue("--swagger", f"Could not use the swagger file: {exception}"))
+            sys.exit(2)
 
         if nb_out > 0:
             logging.warning("[!] %s out of scope requests from the Swagger file are not added.", nb_out)

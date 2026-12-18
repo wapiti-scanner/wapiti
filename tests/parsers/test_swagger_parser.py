@@ -265,3 +265,26 @@ async def test_swagger_url_larger_than_the_limit(monkeypatch):
 
     with pytest.raises(RuntimeError, match="swagger file is larger than"):
         await swagger.get_requests()
+
+
+
+@pytest.mark.parametrize(
+    "url, data_file",
+    [
+        ("http://petstore.swagger.io/openapi", "petstore_20250320.json"),
+        ("http://petstore.swagger.io/", "petstore_20250320.json"),
+        ("http://petstore.swagger.io/api/spec", "petstore_20250320.yaml"),
+    ],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_swagger_url_without_extension(url, data_file):
+    # The format is guessed from the content: the parser needs a file extension
+    crawler_configuration = CrawlerConfiguration(Request("https://petstore.swagger.io/"), timeout=1)
+    swagger = Swagger(swagger_url=url, base_url="https://petstore.swagger.io/", crawler_configuration=crawler_configuration)
+
+    test_path = Path(__file__).parent / "data" / data_file
+    respx.get(url).mock(return_value=httpx.Response(200, text=test_path.read_text(encoding="utf-8")))
+
+    requests = await swagger.get_requests()
+    assert "https://petstore.swagger.io/v2/store/inventory" in {request.url for request in requests}

@@ -286,8 +286,10 @@ async def test_swagger_invalid_url():
     ]
 
     with mock.patch.object(sys, "argv", testargs):
-        with pytest.raises(InvalidOptionValue):
+        # A clean error message, not a traceback
+        with pytest.raises(SystemExit) as exit_info:
             await wapiti_main()
+        assert exit_info.value.code == 2
 
 
 @pytest.mark.asyncio
