@@ -1,5 +1,6 @@
 Unreleased
     Fixes: a Swagger file given by URL (--swagger) is no longer read past 50 MiB: a larger or endless body stops with an error asking to give the path of a downloaded copy, instead of filling the memory (#934)
+    Fixes: a Swagger file of a few KB can no longer hang the scan (schemas referencing the next one twice, YAML anchors used twice at each level) nor crash it (values or references nested thousands of times), thanks to wapiti-swagger 0.2.1, now required (#934)
     Fixes: an error with the --swagger file (download, format, size) ends with a clear message instead of a traceback, and a Swagger URL without .json or .yaml extension (/openapi, /) is no longer refused (#934)
     Report: the control characters coming from the scanned website (escape sequences that change the window title or write to the clipboard of a terminal, lone carriage returns...) are written as \xNN in TXT, Markdown and CSV reports, on the console and in what wapiti-getcookie prints or asks, so that a terminal shows them instead of running them (#937)
     Fixes: the network_device module no longer crashes when a Harbor or UBIKA endpoint answers JSON nested thousands of times, a JSON value that is not the expected object, or a body that is not JSON; the wapp, htp and takeover modules handle the same answers from GitHub, --wapp-url or Shopify (#935)
