@@ -159,6 +159,9 @@ async def async_fetch_login_page(
                     await page.wait_for_timeout(100)
                     page_source = await page.content()
                     page_url = page.url
+                    if urlparse(page_url).hostname != urlparse(url).hostname:
+                        # The browser does not give the hops in between
+                        log_orange("[!] The login page redirected to another host: {} -> {}", url, page_url)
                     crawler_configuration.cookies = headless_cookies_to_cookiejar(await context.cookies())
                     return page_source, page_url
                 finally:
@@ -181,7 +184,8 @@ async def async_fetch_login_page(
                 )
                 crawler_configuration.cookies = crawler.cookie_jar
                 chain = [str(hop.url) for hop in response.history] + [response.url]
-                if len(chain) > 1 and urlparse(response.url).hostname != urlparse(url).hostname:
+                # Any host met on the way counts, even if the chain comes back to the first one
+                if any(urlparse(hop).hostname != urlparse(url).hostname for hop in chain):
                     log_orange("[!] The login page redirected to another host: {}", " -> ".join(chain))
                 return response.content, response.url
             except ConnectionError:
@@ -240,14 +244,24 @@ async def async_submit_login_form(
             form_credential.password,
             password_field_idx,
         )
-        # Shown in the reports: where the credentials really went
-        form["submitted_to"] = login_form.url
+        # Shown in the reports: where the credentials really went. The query string of a GET form is replaced
+        # by its fields, whose values in login_form are the defaults of the page, not the ones sent.
+        receivers = [login_form.url if login_form.method == "POST" else login_form.path]
 
         async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
             login_response = await crawler.async_send(
                 login_request,
                 follow_redirects=True
             )
+
+            # A 307 or 308 redirect sends the request again with its body, so the credentials too
+            hops = login_response.history + [login_response]
+            for hop, next_hop in zip(hops, hops[1:]):
+                if hop.status in (307, 308):
+                    receivers.append(next_hop.url)
+            if len(receivers) > 1:
+                log_orange("[!] The login request was redirected with its body: {}", " -> ".join(receivers))
+            form["submitted_to"] = " -> ".join(receivers)
 
             html = Html(login_response.content, login_response.url)
 

@@ -372,3 +372,32 @@ def test_level_to_css_class():
     assert level_to_css_class(LOW_LEVEL) == "severity-low"
     assert level_to_css_class(INFO_LEVEL) == "severity-info"
     assert level_to_css_class(999) == ""
+
+
+@pytest.mark.parametrize("report_format", ["txt", "md", "json", "xml", "html", "csv"])
+def test_reports_show_where_the_credentials_were_submitted(report_format):
+    report_gen = GENERATORS[report_format]()
+    auth = {
+        "url": "http://perdu.com/login",
+        "logged_in": True,
+        "form": {"login_field": "user", "password_field": "pass", "submitted_to": "https://idp.example/authenticate"},
+    }
+    report_gen.set_report_info("http://perdu.com", "folder", gmtime(0), "WAPITI_VERSION", auth, None, 1, 0)
+    for vul in vulnerabilities:
+        report_gen.add_vulnerability_type(
+            vul.name(), vul.description(), vul.solution(), flatten_references(vul.references()), vul.wstg_code()
+        )
+    # CSV only has rows for findings, each with the authentication
+    report_gen.add_vulnerability(
+        category="Content Security Policy Configuration", level=1, request=Request("http://perdu.com/"),
+        response=None, parameter="", info="No CSP", module="csp", wstg=["WSTG-CONF-12"]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        output = temp_dir if report_format == "html" else os.path.join(temp_dir, f"report.{report_format}")
+        report_gen.generate_report(output)
+        path = report_gen.final_path if report_format == "html" else output
+        with open(path, encoding="utf-8") as report_fd:
+            content = report_fd.read()
+
+    assert "https://idp.example/authenticate" in content

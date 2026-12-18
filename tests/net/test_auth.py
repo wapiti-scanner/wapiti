@@ -657,3 +657,97 @@ def test_enter_pressed(is_tty, readable, expected):
         assert _enter_pressed() is expected
 
     assert stdin.readline.called is expected
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_form_login_chain_leaving_the_host_and_coming_back():
+    crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="password")
+    respx.get("http://wapiti.test/login").mock(
+        return_value=httpx.Response(302, headers={"Location": "http://idp.test/check"})
+    )
+    respx.get("http://idp.test/check").mock(
+        return_value=httpx.Response(302, headers={"Location": "http://wapiti.test/login2"})
+    )
+    respx.get("http://wapiti.test/login2").mock(return_value=httpx.Response(200, text=LOGIN_PAGE_HTML))
+    respx.post("http://wapiti.test/login").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+
+    with patch("wapitiCore.net.auth.log_orange") as mock_log_orange:
+        await async_try_form_login(crawler_configuration, form_creds)
+
+    messages = [call.args[0].format(*call.args[1:]) for call in mock_log_orange.call_args_list]
+    assert messages == [
+        "[!] The login page redirected to another host: "
+        "http://wapiti.test/login -> http://idp.test/check -> http://wapiti.test/login2",
+    ]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_form_login_get_form_submitted_to_has_no_default_values():
+    crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="s3cret")
+    respx.get("http://wapiti.test/login").mock(return_value=httpx.Response(200, text="""
+<html><body><form action="/do" method="get">
+  <input type="text" name="username" value="defuser"><input type="password" name="password">
+</form></body></html>"""))
+    route = respx.get(url__startswith="http://wapiti.test/do").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+
+    _, form, _ = await async_try_form_login(crawler_configuration, form_creds)
+
+    assert "username=admin" in str(route.calls.last.request.url)
+    assert form["submitted_to"] == "http://wapiti.test/do"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_form_login_post_redirected_with_its_body():
+    # 307 and 308 send the request again with its body: the credentials too
+    crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="password")
+    respx.get("http://wapiti.test/login").mock(return_value=httpx.Response(200, text=LOGIN_PAGE_HTML))
+    respx.post("http://wapiti.test/login").mock(
+        return_value=httpx.Response(308, headers={"Location": "http://wapiti.test/login2"})
+    )
+    second = respx.post("http://wapiti.test/login2").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+
+    with patch("wapitiCore.net.auth.log_orange") as mock_log_orange:
+        is_logged_in, form, _ = await async_try_form_login(crawler_configuration, form_creds)
+
+    assert is_logged_in is True
+    assert b"password=password" in second.calls.last.request.content
+    assert form["submitted_to"] == "http://wapiti.test/login -> http://wapiti.test/login2"
+    messages = [call.args[0].format(*call.args[1:]) for call in mock_log_orange.call_args_list]
+    assert messages == [
+        "[!] The login request was redirected with its body: http://wapiti.test/login -> http://wapiti.test/login2"
+    ]
+
+
+@pytest.mark.asyncio
+@respx.mock
+@patch("wapitiCore.net.auth.async_playwright")
+async def test_headless_login_page_redirected_to_another_host(mock_async_playwright):
+    crawler_configuration = CrawlerConfiguration(Request("http://wapiti.test/"))
+    form_creds = FormCredential(url="http://wapiti.test/login", username="admin", password="password")
+    mock_page = AsyncMock()
+    mock_page.content.return_value = login_page_posting_to("http://wapiti.test/auth")
+    mock_page.url = "http://idp.test/login"
+    mock_context = AsyncMock()
+    mock_context.new_page.return_value = mock_page
+    mock_context.cookies.return_value = []
+    mock_browser = AsyncMock()
+    mock_browser.new_context.return_value = mock_context
+    mock_playwright = AsyncMock()
+    mock_playwright.firefox.launch.return_value = mock_browser
+    mock_async_playwright.return_value.__aenter__.return_value = mock_playwright
+    respx.post("http://wapiti.test/auth").mock(return_value=httpx.Response(200, text=LOGGED_IN_HTML))
+
+    with patch("wapitiCore.net.auth.log_orange") as mock_log_orange:
+        await async_try_form_login(
+            crawler_configuration, form_creds, headless_mode="hidden",
+            scope=Scope(Request("http://wapiti.test/"), "folder"),
+        )
+
+    messages = [call.args[0].format(*call.args[1:]) for call in mock_log_orange.call_args_list]
+    assert messages == ["[!] The login page redirected to another host: http://wapiti.test/login -> http://idp.test/login"]
