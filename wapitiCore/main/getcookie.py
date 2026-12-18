@@ -36,7 +36,7 @@ from wapitiCore.net import Request
 from wapitiCore.net.auth import (async_fetch_login_page, async_try_form_login, authenticate_in_browser,
                                  authenticate_with_side_file, load_form_script, login_with_raw_data)
 from wapitiCore.net.web import urlparse
-from wapitiCore.main.log import logging, configure as configure_logging
+from wapitiCore.main.log import escape_control_chars, logging, configure as configure_logging
 from wapitiCore.parsers.commandline import (add_authentication_arguments, form_credential_from_args,
                                             http_credential_from_args, raw_credential_from_args)
 
@@ -176,7 +176,8 @@ async def interactive_login(
     print('')
     print("Choose the form you want to use or enter 'q' to leave :")
     for i, form in enumerate(forms):
-        print(f"{i}) {describe_form(form)}")
+        # The form comes from the page: its control characters must not reach the terminal
+        print(f"{i}) {escape_control_chars(describe_form(form))}")
 
     print('')
     while True:

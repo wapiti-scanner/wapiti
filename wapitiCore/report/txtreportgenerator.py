@@ -19,6 +19,7 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 from typing import TextIO
 
+from wapitiCore.main.log import escape_control_chars
 from wapitiCore.net.request_repr import http_repr, curl_repr
 from wapitiCore.report.reportgenerator import ReportGenerator
 
@@ -38,6 +39,20 @@ def title(row: str) -> str:
 separator = ("*" * NB_COLUMNS) + "\n"
 
 
+class EscapingWriter:  # pylint: disable=too-few-public-methods
+    """Writes to a text file with the control characters escaped.
+
+    A TXT report is often read in a terminal, with cat or less -R: the escape sequences that the scanned website put
+    in a URL, a parameter name or an extract of a response must not reach the terminal (window title, clipboard...).
+    """
+
+    def __init__(self, file: TextIO):
+        self._file = file
+
+    def write(self, text: str) -> int:
+        return self._file.write(escape_control_chars(text))
+
+
 class TXTReportGenerator(ReportGenerator):
     """
     This class generates a Wapiti report in TXT format.
@@ -48,7 +63,8 @@ class TXTReportGenerator(ReportGenerator):
         Create a TXT file encoded as UTF-8 with a report of the vulnerabilities which have been logged with
         the methods add_vulnerability and add_anomaly.
         """
-        with open(output_path, mode="w", encoding="UTF-8", newline="") as txt_report_file:
+        with open(output_path, mode="w", encoding="UTF-8", newline="") as report_file:
+            txt_report_file = EscapingWriter(report_file)
             try:
                 txt_report_file.write(separator)
                 txt_report_file.write(center(f"{self._infos['version']} - wapiti-scanner.github.io\n"))
@@ -132,9 +148,9 @@ class TXTReportGenerator(ReportGenerator):
                         txt_report_file.write(separator)
 
             finally:
-                txt_report_file.close()
+                report_file.close()
 
-    def _write_auth_info(self, txt_report_file: TextIO):
+    def _write_auth_info(self, txt_report_file: EscapingWriter):
         """
         Write the authentication section explaining what method, fields, url were used and also if it has been
         successful
