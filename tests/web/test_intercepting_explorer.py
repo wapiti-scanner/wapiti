@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from wapitiCore.net import Request
-from wapitiCore.net.async_stickycookie import AsyncStickyCookie, default_path
+from wapitiCore.net.async_stickycookie import AsyncStickyCookie, default_path, is_public_suffix
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.cookies import mitm_jar_to_cookiejar
 from wapitiCore.net.crawler import AsyncCrawler
@@ -545,6 +545,58 @@ class TestInterceptingExplorer:
         flow = Flow(make_request("GET", "https://devl00p.github.io/"))
         await addon.request(flow)
         assert "cookie" not in flow.request.headers
+
+    @pytest.mark.parametrize(
+        "domain, host, expected",
+        [
+            ("co.uk", "shop.co.uk", True),
+            ("github.io", "evil.github.io", True),
+            ("corp", "evil.corp", True),  # no dot
+            ("example.com", "www.example.com", False),
+            ("github.io", "github.io", False),  # the host itself
+            ("co.uk", "", True),  # initial jar: no host
+            # IP addresses: mitmproxy gives the IPv6 host without brackets
+            ("192.168.1.10", "192.168.1.10", False),
+            ("10.0.0.1", "192.168.1.10", False),  # left to domain_match, which refuses another address
+            ("::1", "::1", False),
+            ("::2", "::1", True),  # no dot
+        ],
+    )
+    def test_is_public_suffix(self, domain, host, expected):
+        assert is_public_suffix(domain, host) is expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "url, domain, other_url",
+        [
+            ("http://192.168.1.10/", "192.168.1.10", "http://10.0.0.1/"),
+            ("http://[::1]:8080/", "::1", "http://[::2]:8080/"),
+        ],
+    )
+    async def test_sticky_cookies_ip_host(self, url, domain, other_url):
+        addon = AsyncStickyCookie(CookieJar())
+        for set_cookie in ("a=1; Path=/", f"b=2; Domain={domain}; Path=/"):
+            flow = Flow(make_request("GET", url))
+            flow.response = make_response(200, b"", {"Set-Cookie": set_cookie})
+            await addon.response(flow)
+
+        flow = Flow(make_request("GET", url))
+        await addon.request(flow)
+        assert sorted(flow.request.headers["cookie"].split("; ")) == ["a=1", "b=2"]
+
+        flow = Flow(make_request("GET", other_url))
+        await addon.request(flow)
+        assert "cookie" not in flow.request.headers
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("domain", ["10.0.0.1", "1.10", "168.1.10"])
+    async def test_sticky_cookies_ip_host_other_domain(self, domain):
+        # 1.10 is a string suffix of 192.168.1.10, but an address only matches itself
+        addon = AsyncStickyCookie(CookieJar())
+        flow = Flow(make_request("GET", "http://192.168.1.10/"))
+        flow.response = make_response(200, b"", {"Set-Cookie": f"a=1; Domain={domain}; Path=/"})
+        await addon.response(flow)
+        assert not addon.jar
 
     @pytest.mark.asyncio
     async def test_launch_proxy_records_what_goes_through(self, tmp_path):
