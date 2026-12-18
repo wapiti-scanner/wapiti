@@ -1,7 +1,9 @@
 # Based on the original mitmproxy stickycookie addon
 import collections
 from http import cookiejar
-from typing import List, Tuple, Dict
+from typing import List, Optional, Tuple, Dict
+
+from tld import is_tld
 
 from wapitiCore.net.jsoncookie import cookie_domain
 from wapitiCore.net.proxy.flow import Flow, is_expired_cookie
@@ -21,16 +23,25 @@ def default_path(target: str) -> str:
     return path[:path.rindex("/")]
 
 
-def ckey(attrs: Dict[str, str], f: Flow) -> TOrigin:
+def ckey(attrs: Dict[str, str], f: Flow) -> Optional[TOrigin]:
     """
-        Returns a (domain, port, path) tuple.
+        Returns a (domain, port, path) tuple, or None when the cookie must be ignored.
+
+        A Domain attribute naming a public suffix (com, co.uk, github.io...) would have the cookie sent to every
+        site under it: like browsers (RFC 6265 section 5.3 step 5), the cookie is ignored, unless the suffix is the
+        host itself, then the cookie is only for that host.
     """
     domain = f.request.host
     path = attrs.get("path", "")
     if not path.startswith("/"):
         path = default_path(f.request.target)
     if "domain" in attrs:
-        domain = attrs["domain"]
+        attribute = attrs["domain"].strip(".").lower()
+        if is_tld(attribute):
+            if attribute != f.request.host.lower():
+                return None
+        else:
+            domain = attrs["domain"]
     return domain, f.request.port, path
 
 
@@ -57,7 +68,7 @@ class AsyncStickyCookie:
             # valid RFC 822/1123 datetime specifications for expiry. Sigh.
             dom_port_path = ckey(attrs, flow)
 
-            if domain_match(flow.request.host, dom_port_path[0]):
+            if dom_port_path and domain_match(flow.request.host, dom_port_path[0]):
                 if is_expired_cookie(attrs):
                     # Remove the cookie from jar
                     self.jar[dom_port_path].pop(name, None)
