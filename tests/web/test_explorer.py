@@ -388,3 +388,36 @@ async def test_explorer_extract_links_from_js():
         # http://host.perdu.com is out of scope since by default scope is folder
         assert len(results) == 12
         assert Request("http://perdu.com/secret/path", "GET", link_depth=1) in results
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("action", ["javascript:void(0)", "mailto:contact@perdu.com", "http://perdu.com:abc/form"])
+async def test_explorer_keeps_the_page_when_a_form_action_cannot_be_requested(action):
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), drop_cookies=True)
+    # The domain scope raises on an empty URL: a form must not end up with one
+    scope = Scope(Request("http://perdu.com/"), "domain")
+    explorer = Explorer(crawler_configuration, scope, Event())
+
+    respx.get("http://perdu.com/").mock(
+        return_value=httpx.Response(
+            200,
+            text=f"""<html><body>
+            <a href="/about.html"></a>
+            <form method="POST" action="{action}"><input name="field" value="hello"/></form>
+            <form method="POST" action="/valid_form.php"><input name="field" value="hello"/></form>
+            """
+        )
+    )
+
+    request = Request("http://perdu.com/")
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        response = await crawler.async_send(request)
+        results = list(explorer.extract_links(response, request))
+
+    # The action of a valid form is also crawled with GET
+    assert sorted((result.method, result.url) for result in results) == [
+        ("GET", "http://perdu.com/about.html"),
+        ("GET", "http://perdu.com/valid_form.php"),
+        ("POST", "http://perdu.com/valid_form.php"),
+    ]
