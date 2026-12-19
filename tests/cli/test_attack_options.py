@@ -157,3 +157,17 @@ def test_build_attack_options_with_internal_endpoint_not_accessible_raises():
     with pytest.raises(InvalidOptionValue) as exc_info:
         build_attack_options_from_args(args)
     assert str(exc_info.value) == "Invalid argument for option --internal-endpoint : http://192.0.2.1/private/"
+
+
+@pytest.mark.parametrize("option", ["endpoint", "external_endpoint", "internal_endpoint"])
+@pytest.mark.parametrize("url", ["http://127.0.0.1:abc/", "http://127.0.0.1:99999/", "http://[::1]:abc/"])
+def test_build_attack_options_with_malformed_endpoint_port_raises(option, url):
+    """An endpoint with a malformed port is refused before the scan starts."""
+    args = Namespace(
+        level=1, timeout=5, tasks=1, headless=False, excluded_urls=[], max_attack_time=30,
+        update=False, wapp_url=None, wapp_dir=None, cms=None, modules=[], skipped_parameters=[],
+        dns_endpoint=None, **{option: url},
+    )
+    with pytest.raises(InvalidOptionValue) as exc_info:
+        build_attack_options_from_args(args)
+    assert "--" + option.replace("_", "-") in str(exc_info.value)
