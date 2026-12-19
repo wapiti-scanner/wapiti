@@ -1,5 +1,6 @@
 Unreleased
     Modules: csp reads the policy of a <meta http-equiv="Content-Security-Policy"> tag when the response has no CSP header, instead of reporting that CSP is not set (static sites); frame-ancestors is still reported there since browsers ignore it in a <meta> tag (#941)
+    Fixes: a URL with a malformed port (http://perdu.com:99999/, or http://localhost:${port}/api in a JS file) no longer crashes the crawl or drops the whole page with its links: the malformed URL itself is ignored (#940)
 
 18/12/2026
     Wapiti 3.3.8

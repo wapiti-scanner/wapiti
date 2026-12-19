@@ -328,9 +328,12 @@ class Html:
         if base_tag:
             try:
                 base_parts = urlparse(base_tag["href"])
+                # Reading the port raises on a malformed one (http://perdu.com:abc/):
+                # a browser ignores such a base, so do we
+                _ = base_parts.port
             except ValueError:
                 # Malformed URL such as "http://[": a browser ignores this base, so do we
-                pass
+                base_parts = None
 
         if base_parts is not None:
             current = urlparse(self._url)
@@ -400,7 +403,7 @@ class Html:
 
         @rtype: list
         """
-        return [self._make_absolute(script_url) for script_url in self._scripts()]
+        return [url for script_url in self._scripts() if (url := self._make_absolute(script_url))]
 
     def iter_frames(self) -> Iterator[str]:
         """Returns the absolute URLs of frames loaded in the webpage."""
