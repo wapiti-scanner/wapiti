@@ -1,3 +1,4 @@
+from wapitiCore.net.jsparser_angular import JsParserAngular
 from wapitiCore.parsers.html_parser import Html, extract_js_redirections
 
 
@@ -82,3 +83,11 @@ def test_location_calls_false_positives():
         "window.open('/a' + suffix, 'name');",
     ):
         assert not extract_js_redirections(script)
+
+
+def test_js_parser_angular_malformed_port():
+    # A JS file holding a template URL such as http://localhost:${port}/api must
+    # not make the parser raise: the routes of the file are still extracted
+    data = 'var api = "http://localhost:${port}/api"; var routes = [{path: "home"}];'
+    links = JsParserAngular("http://perdu.com/app.js", data).get_links()
+    assert "http://perdu.com/home" in links

@@ -8,6 +8,7 @@ from wapitiCore.net.crawler import Response
 from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net import Request
 from wapitiCore.net.scope import Scope, literal_translate, wildcard_translate
+from wapitiCore.net.web import make_absolute, urlparse
 
 
 @respx.mock
@@ -213,3 +214,25 @@ def test_literal_translate_is_not_slowed_down_by_wildcards():
     assert not regex.match("http://perdu.com/logout" + "aa" * 30)
     assert regex.match(hostile_url)
     assert monotonic() - start < 1
+
+
+@pytest.mark.parametrize(
+    "url, netloc, hostname",
+    [
+        ("http://perdu.com:99999/x", "perdu.com:99999", "perdu.com"),
+        ("http://perdu.com:abc/x", "perdu.com:abc", "perdu.com"),
+        ("http://user:pw@perdu.com:80x/x", "user:pw@perdu.com:80x", "perdu.com"),
+        ("http://[::1]:99999/x", "[::1]:99999", "::1"),
+    ],
+)
+def test_urlparse_keeps_a_malformed_port(url, netloc, hostname):
+    # A malformed port in a URL found on a target must not make parsing fail:
+    # the hostname stays readable and the port is kept as written.
+    parts = urlparse(url)
+    assert parts.netloc == netloc
+    assert parts.hostname == hostname
+    # Such a URL cannot be requested, so it is dropped when made absolute
+    assert make_absolute("http://perdu.com/", url) == ""
+    # And checking it against a scope does not raise
+    assert Scope(Request("http://perdu.com/"), "subdomain").check(url) is (hostname == "perdu.com")
+    assert Scope(Request("http://perdu.com/"), "domain").check(url) is (hostname == "perdu.com")

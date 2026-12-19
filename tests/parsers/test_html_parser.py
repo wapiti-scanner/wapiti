@@ -296,7 +296,18 @@ def test_malformed_base_href_is_ignored():
     assert page.links == ["http://perdu.com/blog/page.html"]
 
 
-@pytest.mark.parametrize("src", ["http://[", "//[/x.js", "http://[::1"])
+def test_base_href_with_malformed_port_is_ignored():
+    # A browser ignores a base whose port is malformed: relative links keep
+    # resolving against the page URL instead of the bad base
+    page = Html(
+        '<html><head><base href="http://perdu.com:abc/dir/"></head><body><a href="rel.html">link</a></body></html>',
+        "http://perdu.com/"
+    )
+    assert page.base_url is None
+    assert page.links == ["http://perdu.com/rel.html"]
+
+
+@pytest.mark.parametrize("src", ["http://[", "//[/x.js", "http://[::1", "//cdn.x:abc/j.js"])
 def test_malformed_script_src_is_ignored(src):
     # urlparse() raises ValueError on these, which crashed the modules reading the scripts (wapp, checkpoint)
     page = Html(

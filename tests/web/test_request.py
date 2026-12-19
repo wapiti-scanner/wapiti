@@ -438,3 +438,19 @@ def test_attacking_a_bytes_body_keeps_the_other_bytes():
     binary = Request("http://perdu.com/?q=1", method="POST", post_params=b"\xff\xfe", enctype="application/x-bin")
     assert binary.with_param("GET", 0, "z").body_bytes == b"\xff\xfe"
     assert binary.with_body("{}").body_bytes == b"{}"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://perdu.com:99999/x",
+        "http://perdu.com:abc/x",
+        "http://perdu.com: 80/x",
+        "http://perdu.com:\u0668\u0660/x",
+    ],
+)
+def test_request_rejects_a_malformed_port(url):
+    # Such a URL cannot be requested: Request must not build an object whose
+    # url keeps the malformed port while port falls back to the default
+    with pytest.raises(ValueError):
+        Request(url)

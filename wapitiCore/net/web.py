@@ -60,25 +60,28 @@ def ascii_hostname(hostname: str) -> str:
 def urlparse(url: str) -> ParseResult:
     """Parse a URL, with a hostname in lowercase and in its ASCII form."""
     url_parts = _urlparse(url)
-
     netloc = ""
     if url_parts.username is not None:
         netloc += url_parts.username
-
         if url_parts.password is not None:
             netloc += f":{url_parts.password}"
-
         netloc += "@"
-
     if url_parts.hostname is not None:
-        if ":" in url_parts.hostname:  # IPv6 address — restore brackets
-            netloc += f"[{url_parts.hostname}]"
-        else:
-            netloc += ascii_hostname(url_parts.hostname)
-
-    if url_parts.port is not None:
-        netloc += f":{url_parts.port}"
-
+        # IPv6 addresses get their brackets back
+        netloc += f"[{url_parts.hostname}]" if ":" in url_parts.hostname else ascii_hostname(url_parts.hostname)
+    try:
+        port = url_parts.port
+    except ValueError:
+        # Malformed port (out of range or not a number) in a URL found on a target: keep it as
+        # written, as the standard library does, so callers can still read the hostname.
+        hostport = url_parts.netloc.rpartition("@")[2]
+        if hostport.startswith("["):
+            netloc += hostport.partition("]")[2]
+        elif ":" in hostport:
+            netloc += f":{hostport.partition(':')[2]}"
+    else:
+        if port is not None:
+            netloc += f":{port}"
     return url_parts._replace(netloc=netloc)
 
 
@@ -228,7 +231,8 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
         # urlparse tries to convert port in base10. an error is raised if port is not digits
         port = parts.port
     except ValueError:
-        port = None
+        # A URL with a malformed port cannot be requested: drop it
+        return ""
 
     if (
             (parts.scheme == "http" and port == 80) or
@@ -361,11 +365,8 @@ class Request:
             referer : The URL from which the current Request was found.
         """
         url_parts = urlparse(path)
-        try:
-            # urlparse tries to convert port in base10. an error is raised if port is not digits
-            port = url_parts.port
-        except ValueError:
-            port = None
+        # Raises ValueError on a malformed port: such a URL cannot be requested
+        port = url_parts.port
 
         if (
                 (url_parts.scheme == "http" and port == 80) or
