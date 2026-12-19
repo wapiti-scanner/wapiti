@@ -67,8 +67,9 @@ def is_valid_endpoint(url_type, url: str):
     """Verify if the url provided has the right format"""
     try:
         parts = urlparse(url)
+        _ = parts.port
     except ValueError:
-        logging.error('ValueError')
+        logging.error("Error: %s has an invalid port number: %s", url_type, url)
         return False
 
     if parts.params or parts.query or parts.fragment:
