@@ -265,3 +265,32 @@ def test_get_form_has_no_enctype():
 
     assert request.method == "GET"
     assert not request.is_multipart
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["javascript:void(0)", "mailto:contact@perdu.com", "ftp://perdu.com/", "http://perdu.com:abc/login"],
+)
+def test_form_whose_action_cannot_be_requested_gives_no_request(action):
+    body = (
+        f'<html><body><form action="{action}" method="POST">{USER_FIELD}{PASSWORD_FIELD}'
+        '<button formaction="/other">Go</button></form></body></html>'
+    )
+    page = Html(body, LOGIN_URL)
+
+    form = next(page.iter_forms())
+    # The form is still listed (a passive module checks the page it is on), it just cannot be submitted to its action
+    assert form.action == ""
+    assert [request.url for request in form.to_requests()] == ["http://perdu.com/other"]
+    assert page.find_login_form() == (None, 0, 0)
+
+
+def test_login_form_with_an_unusable_action_does_not_hide_the_next_one():
+    body = (
+        f'<html><body><form action="javascript:login()">{USER_FIELD}{PASSWORD_FIELD}</form>'
+        f'<form action="/login" method="POST">{USER_FIELD}{PASSWORD_FIELD}</form></body></html>'
+    )
+    login_form, _, _ = Html(body, LOGIN_URL).find_login_form()
+
+    assert login_form.url == "http://perdu.com/login"
+    assert login_form.method == "POST"

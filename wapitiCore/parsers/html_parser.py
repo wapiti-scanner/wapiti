@@ -257,6 +257,8 @@ class HtmlForm:
         target_urls: Set[str] = {self.action}
         for fa_url in self.form_actions:
             target_urls.add(fa_url if fa_url else self.action)
+        # An action that cannot be requested (javascript:, mailto:, malformed port...) is resolved to ""
+        target_urls.discard("")
 
         # This map will store the chosen value for each field name
         final_field_values: Dict[str, Any] = {}
@@ -827,6 +829,10 @@ class Html:
             # ensure login form
             if len(username_field_idx) == 1 and len(password_field_idx) == 1:
                 url = self._make_absolute(form.attrs.get("action", "").strip() or self._url)
+                if not url:
+                    # The action cannot be requested (javascript:, mailto:, malformed port...)
+                    continue
+
                 method = form.attrs.get("method", "GET").strip().upper()
                 enctype = form_enctype(form.attrs.get("enctype"), method)
                 post_params = []
