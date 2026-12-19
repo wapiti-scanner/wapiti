@@ -9,6 +9,7 @@ from wapitiCore.attack.modules.passive.mod_csp import (
     MSG_CSP_MISSING,
     MSG_CSP_UNSAFE,
     MSG_CSP_UNKNOWN,
+    MSG_CSP_META_IGNORED,
     csp_posture,
 )
 from wapitiCore.definitions.csp import CspFinding
@@ -384,3 +385,83 @@ def test_module_csp_reports_distinct_policies_that_share_tokens(module):
         },
     )
     assert list(module.analyze(request_c, response_c)) == []
+
+
+GOOD_POLICY_WITHOUT_FRAME_ANCESTORS = (
+    "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+)
+
+
+def _html_with_meta(http_equiv: str, policy: str, in_body: bool = False) -> str:
+    meta = f'<meta http-equiv="{http_equiv}" content="{policy}">'
+    if in_body:
+        return f"<html><head><title>t</title></head><body>{meta}<p>hello</p></body></html>"
+    return f"<html><head>{meta}<title>t</title></head><body><p>hello</p></body></html>"
+
+
+def _analyze_html(module, html: str, headers: dict = None):
+    request, response = create_mock_objects(
+        "http://example.com",
+        response_headers=headers or {"Content-Type": "text/html"},
+        response_content=html,
+    )
+    return list(module.analyze(request, response))
+
+
+def test_module_csp_reads_policy_from_meta_tag(module):
+    html = _html_with_meta("Content-Security-Policy", GOOD_POLICY_WITHOUT_FRAME_ANCESTORS)
+    vulns = _analyze_html(module, html)
+    # Only frame-ancestors is reported: it cannot be enforced from a <meta> tag
+    assert [vuln.info for vuln in vulns] == [MSG_CSP_META_IGNORED.format("frame-ancestors", "http://example.com")]
+    assert vulns[0].severity == MEDIUM_LEVEL
+
+
+def test_module_csp_meta_tag_ignores_frame_ancestors(module):
+    # Browsers ignore frame-ancestors in a <meta> tag: the page is still frameable
+    html = _html_with_meta(
+        "content-security-policy",
+        GOOD_POLICY_WITHOUT_FRAME_ANCESTORS + "; frame-ancestors 'none'",
+    )
+    vulns = _analyze_html(module, html)
+    assert [vuln.info for vuln in vulns] == [MSG_CSP_META_IGNORED.format("frame-ancestors", "http://example.com")]
+
+
+def test_module_csp_meta_tag_weak_policy(module):
+    html = _html_with_meta("Content-Security-Policy", "script-src 'unsafe-inline'")
+    infos = [vuln.info for vuln in _analyze_html(module, html)]
+    assert MSG_CSP_UNSAFE.format("script-src", "http://example.com") in infos
+    assert MSG_NO_CSP.format("http://example.com") not in infos
+
+
+@pytest.mark.parametrize(
+    "http_equiv,in_body",
+    [
+        # Report-Only cannot be delivered through a <meta> tag
+        ("Content-Security-Policy-Report-Only", False),
+        # Prefixed legacy names are not honored in a <meta> tag
+        ("X-Content-Security-Policy", False),
+        # A CSP <meta> tag outside of the <head> is ignored
+        ("Content-Security-Policy", True),
+    ],
+)
+def test_module_csp_unenforced_meta_tags(module, http_equiv, in_body):
+    html = _html_with_meta(http_equiv, GOOD_POLICY_WITHOUT_FRAME_ANCESTORS, in_body=in_body)
+    vulns = _analyze_html(module, html)
+    assert [vuln.info for vuln in vulns] == [MSG_NO_CSP.format("http://example.com")]
+
+
+def test_module_csp_header_takes_precedence_over_meta_tag(module):
+    html = _html_with_meta("Content-Security-Policy", "script-src 'unsafe-inline'")
+    headers = {
+        "Content-Type": "text/html",
+        "Content-Security-Policy": GOOD_POLICY_WITHOUT_FRAME_ANCESTORS + "; frame-ancestors 'none'",
+    }
+    assert not _analyze_html(module, html, headers)
+
+
+def test_module_csp_meta_and_header_postures_are_distinct(module):
+    policy = GOOD_POLICY_WITHOUT_FRAME_ANCESTORS + "; frame-ancestors 'none'"
+    headers = {"Content-Type": "text/html", "Content-Security-Policy": policy}
+    assert not _analyze_html(module, "<html></html>", headers)
+    # The same policy in a <meta> tag does not protect against framing
+    assert _analyze_html(module, _html_with_meta("Content-Security-Policy", policy))

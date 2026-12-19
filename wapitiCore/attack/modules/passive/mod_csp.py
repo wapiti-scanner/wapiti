@@ -26,9 +26,12 @@ from wapitiCore.net import Request, Response
 from wapitiCore.net.csp_utils import (
     csp_header_to_dict,
     CSP_CHECK_LISTS,
+    CSP_META_IGNORED_DIRECTIVES,
     check_policy_values,
     find_unknown_directives,
+    get_enforced_csp_meta,
 )
+from wapitiCore.parsers.html_parser import Html
 from wapitiCore.definitions.csp import CspFinding
 from wapitiCore.main.log import log_red
 from wapitiCore.language.vulnerability import LOW_LEVEL, MEDIUM_LEVEL
@@ -37,6 +40,10 @@ MSG_NO_CSP = "CSP is not set for URL: {0}"
 MSG_CSP_MISSING = "CSP attribute \"{0}\" is missing for URL: {1}"
 MSG_CSP_UNSAFE = "CSP \"{0}\" value is not safe for URL: {1}"
 MSG_CSP_UNKNOWN = "CSP directive \"{0}\" is unknown or misspelled for URL: {1}"
+MSG_CSP_META_IGNORED = (
+    "CSP attribute \"{0}\" is missing for URL: {1} "
+    "(the policy is set by a <meta> tag, where browsers ignore this directive: send it as an HTTP header)"
+)
 
 # Nonces and hashes rotate on every response; they must not turn one policy into a
 # distinct posture per page, otherwise every crawled page would re-report the same
@@ -79,9 +86,18 @@ class ModuleCsp(PassiveModule):
             return
 
         csp_header_value = response.headers.get("Content-Security-Policy")
+        from_meta = False
+        if not csp_header_value:
+            # Static sites often deliver their policy through <meta http-equiv="Content-Security-Policy">
+            csp_header_value = get_enforced_csp_meta(Html(response.content, request.url))
+            from_meta = bool(csp_header_value)
+
         # Distinct CSP configurations across the site are distinct postures: each is
         # reported once (LIMIT), instead of only the first crawled page (was per-netloc).
         posture = csp_posture(csp_header_value or "")
+        if from_meta:
+            # The same policy has a different effect in a <meta> tag (some directives are ignored)
+            posture = "meta:" + posture
 
         if not csp_header_value:
             identifier = (request.netloc, "CSP", "Missing", posture)
@@ -97,6 +113,9 @@ class ModuleCsp(PassiveModule):
                 )
         else:
             csp_dict = csp_header_to_dict(csp_header_value)
+            if from_meta:
+                for directive in CSP_META_IGNORED_DIRECTIVES:
+                    csp_dict.pop(directive, None)
 
             for directive in find_unknown_directives(csp_dict):
                 identifier = (request.netloc, directive, "Unknown", posture)
@@ -118,7 +137,10 @@ class ModuleCsp(PassiveModule):
                 severity = LOW_LEVEL  # Default severity
 
                 if result == -1:  # Policy is missing
-                    info = MSG_CSP_MISSING.format(policy_name, request.url)
+                    if from_meta and policy_name in CSP_META_IGNORED_DIRECTIVES:
+                        info = MSG_CSP_META_IGNORED.format(policy_name, request.url)
+                    else:
+                        info = MSG_CSP_MISSING.format(policy_name, request.url)
                     if policy_name in ["script-src", "object-src", "base-uri", "frame-ancestors"]:
                         severity = MEDIUM_LEVEL
                 elif result == 0:

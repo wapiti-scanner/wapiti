@@ -66,6 +66,10 @@ CSP_DIRECTIVES = {
 
 CSP_HEADERS = {"content-security-policy", "x-content-security-policy", "x-webkit-csp"}
 
+# Directives that browsers ignore when the policy is delivered through a <meta> tag.
+# https://www.w3.org/TR/CSP3/#meta-element
+CSP_META_IGNORED_DIRECTIVES = {"frame-ancestors", "report-uri", "sandbox"}
+
 
 def has_csp_header(response: Response):
     headers = {header.lower() for header in response.headers}
@@ -95,6 +99,24 @@ def get_csp_meta(page: Html) -> str:
         for header in CSP_HEADERS:
             if meta_http["http-equiv"].lower().strip() == header:
                 return meta_http["content"]
+
+    return ""
+
+
+def get_enforced_csp_meta(page: Html) -> str:
+    """Return the policy of the first <meta http-equiv="Content-Security-Policy"> tag a browser would enforce.
+
+    Only the standard name is honored in a <meta> tag (no Report-Only, no X- prefixed variant),
+    and a tag placed in the <body> is ignored by browsers.
+    """
+    for meta_http in page.soup.find_all("meta", attrs={"http-equiv": True, "content": True}):
+        if meta_http["http-equiv"].lower().strip() != "content-security-policy":
+            continue
+
+        if meta_http.find_parent("body") is not None:
+            continue
+
+        return meta_http["content"]
 
     return ""
 
