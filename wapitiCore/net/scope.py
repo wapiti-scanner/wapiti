@@ -74,7 +74,20 @@ class Scope:
             checked = urlparse(url).hostname == self._base_request.hostname
 
         elif self._scope == "folder":
-            checked = url.startswith(self._base_request.path)
+            base_path = self._base_request.path
+            # The base URL is a folder prefix, not a plain string prefix:
+            # http://perdu.com must not match http://perdu.com.evil.com/ or
+            # http://perdu.com@evil.com/, and .../subdir must not match
+            # .../subdir2/ or .../subdir-evil/. The character following the
+            # prefix has to end the host/path segment (or the base already
+            # ends with a slash, or the URL is the base itself).
+            checked = url == base_path or (
+                url.startswith(base_path)
+                and (
+                    base_path.endswith("/")
+                    or url[len(base_path)] in "/?#;"
+                )
+            )
 
         elif self._scope == "page":
             checked = url.split("?")[0] == self._base_request.path
