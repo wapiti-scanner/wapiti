@@ -236,3 +236,39 @@ def test_urlparse_keeps_a_malformed_port(url, netloc, hostname):
     # And checking it against a scope does not raise
     assert Scope(Request("http://perdu.com/"), "subdomain").check(url) is (hostname == "perdu.com")
     assert Scope(Request("http://perdu.com/"), "domain").check(url) is (hostname == "perdu.com")
+
+
+@pytest.mark.parametrize(
+    "base_url, url, expected",
+    [
+        # A base URL without a trailing slash is still a folder: the
+        # prefix must end on a host/path segment boundary.
+        ("http://perdu.com", "http://perdu.com/", True),
+        ("http://perdu.com", "http://perdu.com/page.html", True),
+        ("http://perdu.com", "http://perdu.com?k=v", True),
+        ("http://perdu.com", "http://perdu.com.evil.com/x", False),
+        ("http://perdu.com", "http://perdu.com@evil.com/x", False),
+        ("http://perdu.com/subdir", "http://perdu.com/subdir", True),
+        ("http://perdu.com/subdir", "http://perdu.com/subdir/", True),
+        ("http://perdu.com/subdir", "http://perdu.com/subdir/page.html", True),
+        ("http://perdu.com/subdir", "http://perdu.com/subdir?k=v", True),
+        ("http://perdu.com/subdir", "http://perdu.com/subdir2/page.html", False),
+        ("http://perdu.com/subdir", "http://perdu.com/subdir-evil/page.html", False),
+        ("http://perdu.com/subdir/", "http://perdu.com/subdir/page.html", True),
+        ("http://perdu.com/subdir/", "http://perdu.com/subdir2/page.html", False),
+        # Fragment and path parameters end the segment too
+        ("http://perdu.com/subdir", "http://perdu.com/subdir#top", True),
+        ("http://perdu.com/subdir", "http://perdu.com/subdir;jsessionid=42", True),
+        # A port is not a prefix of a longer port
+        ("http://perdu.com:808", "http://perdu.com:808/page.html", True),
+        ("http://perdu.com:808", "http://perdu.com:8080/page.html", False),
+        # A base URL with a filename keeps its query strings and extra path, not its lookalikes
+        ("http://perdu.com/app/index.php", "http://perdu.com/app/index.php?k=v", True),
+        ("http://perdu.com/app/index.php", "http://perdu.com/app/index.php/extra", True),
+        ("http://perdu.com/app/index.php", "http://perdu.com/app/index.php5", False),
+        ("http://perdu.com/app/index.php", "http://perdu.com/app/other.php", False),
+    ],
+)
+def test_folder_scope_prefix_ends_on_a_segment_boundary(base_url, url, expected):
+    assert Scope(Request(base_url), "folder").check(url) is expected
+    assert Scope(Request(base_url), "folder").check(Request(url)) is expected
