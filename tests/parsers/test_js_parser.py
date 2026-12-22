@@ -102,6 +102,9 @@ def test_js_escaped_slashes():
         (r'location="\/\/other.url\/";', "http://other.url/"),
         (r'location="https:\/\/other.url\/";', "https://other.url/"),
         (r'location="/\\other.url/";', "http://other.url/"),
+        (r'location.replace("\/dir\/page.php");', "http://base.url/dir/page.php"),
+        (r'window.location.assign("https:\/\/other.url\/");', "https://other.url/"),
+        (r'location.replace("/\\other.url/");', "http://other.url/"),
     ]
     for script, expected in cases:
         page = Html(f"<script>{script}</script>", "http://base.url/a/b")
