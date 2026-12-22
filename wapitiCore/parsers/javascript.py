@@ -31,4 +31,5 @@ def extract_js_redirections(text: str) -> List[str]:
         redirections.add(search.group(2))
     for search in re.finditer(RE_WINDOW_OPEN, text):
         redirections.add(search.group(2))
-    return list(redirections)
+    # In a JS string "\/" is a plain slash (json_encode writes URLs that way) and "\\" a backslash
+    return [re.sub(r"\\([/\\])", r"\1", url) for url in redirections]
