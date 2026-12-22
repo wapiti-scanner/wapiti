@@ -91,3 +91,18 @@ def test_js_parser_angular_malformed_port():
     data = 'var api = "http://localhost:${port}/api"; var routes = [{path: "home"}];'
     links = JsParserAngular("http://perdu.com/app.js", data).get_links()
     assert "http://perdu.com/home" in links
+
+
+def test_js_escaped_slashes():
+    # json_encode writes every slash as \/ in a JS string: unescaping must
+    # happen before the URL is resolved, or the first directory is taken
+    # for a host
+    cases = [
+        (r'location="\/dir\/page.php";', "http://base.url/dir/page.php"),
+        (r'location="\/\/other.url\/";', "http://other.url/"),
+        (r'location="https:\/\/other.url\/";', "https://other.url/"),
+        (r'location="/\\other.url/";', "http://other.url/"),
+    ]
+    for script, expected in cases:
+        page = Html(f"<script>{script}</script>", "http://base.url/a/b")
+        assert page.js_redirections == [expected]
