@@ -10,9 +10,10 @@ RE_JS_REDIR_TEMPLATE = re.compile(
     r"\b(window\.|document\.|top\.|self\.|parent\.)?location(\.href)?\s*=\s*`([^`$\\]+)`\s*(;|}|$)"
 )
 
-# location.replace("/x") and location.assign("/x")
+# location.replace("/x") and location.assign("/x"). The only escapes accepted are "\/" and "\\", unescaped below
 RE_JS_LOCATION_CALL = re.compile(
-    r"\b(?:(?:window|document|top|self|parent)\.)?location\.(?:replace|assign)\(\s*(\"|'|`)([^'\"`$\\]+)\1\s*\)"
+    r"\b(?:(?:window|document|top|self|parent)\.)?location\.(?:replace|assign)"
+    r"\(\s*(\"|'|`)((?:[^'\"`$\\]|\\[/\\])+)\1\s*\)"
 )
 
 # The URL may be followed by the target and features arguments: window.open("/x", "_blank")
