@@ -215,6 +215,9 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     if not url:
         return ""
 
+    # Browsers treat a backslash as a slash before the query/fragment: \\other.url/x leaves the base host
+    url = re.sub(r"^[^?#]*", lambda match: match.group().replace("\\", "/"), url, count=1)
+
     current_url_parts = urlparse(base)
     scheme = current_url_parts.scheme
     domain = current_url_parts.netloc
@@ -278,8 +281,6 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
             absolute_url = base + url
         else:
             absolute_url = base
-    elif url == "":
-        absolute_url = base
     else:
         # relative path to file, subdirectory or parent directory
         current_directory = path if path.endswith("/") else path.rsplit("/", 1)[0] + "/"

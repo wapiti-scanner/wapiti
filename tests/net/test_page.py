@@ -31,6 +31,15 @@ def test_make_absolute():
         ("http://base.url", "https://secure.com:443", "https://secure.com/"),
         ("http://base.url", "https://mismatch.com:80", "https://mismatch.com:80/"),
         ("http://base.url", "http://mismatch.com:443", "http://mismatch.com:443/"),
+        # Browsers treat a backslash as a slash in an http(s) URL, so these
+        # leave the base host instead of naming a path on it
+        ("http://base.url/dir/page", r"\\other.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", r"\/other.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", r"/\other.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", r"http:\\other.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", r"https:/\other.url/x", "https://other.url/x"),
+        # ... but a backslash in the query string is kept as it is
+        ("http://base.url/dir/page", r"other?a=b\c", r"http://base.url/dir/other?a=b\c"),
     ]
 
     for base_url, relative_url, expected in test_cases:
