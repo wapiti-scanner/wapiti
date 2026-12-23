@@ -127,6 +127,58 @@ class TestModuleCookieFlags(unittest.TestCase):
         self.assertTrue(secure2)
         self.assertFalse(httponly2)
 
+    def test_get_cookies_flag_attributes_with_values(self):
+        """Secure/HttpOnly are set by the attribute name alone (RFC 6265bis):
+        a value after "=" is ignored by browsers, even "false", and
+        whitespace around the name and "=" is trimmed."""
+        for header in [
+            "session_id=abc123; Secure=true; HttpOnly=true",
+            "session_id=abc123; Secure = true; HttpOnly = 1",
+            "session_id=abc123; secure=false; httponly=false",
+        ]:
+            _, response = create_mock_objects(headers={"Set-Cookie": [header]})
+            cookies = _get_cookies_from_response(response)
+            self.assertEqual(len(cookies), 1, header)
+            _, _, secure, httponly = cookies[0]
+            self.assertTrue(secure, header)
+            self.assertTrue(httponly, header)
+
+    def test_get_cookies_flag_lookalike_attributes_do_not_count(self):
+        """An attribute whose name merely starts with Secure/HttpOnly is a
+        different, unknown attribute and must not set the flag."""
+        _, response = create_mock_objects(
+            headers={"Set-Cookie": ["session_id=abc123; Securex; HttpOnlyx=1"]}
+        )
+        cookies = _get_cookies_from_response(response)
+        self.assertEqual(len(cookies), 1)
+        _, _, secure, httponly = cookies[0]
+        self.assertFalse(secure)
+        self.assertFalse(httponly)
+
+    def test_get_cookies_flag_with_oversized_value_does_not_count(self):
+        """An attribute is ignored when its value is over 1024 bytes."""
+        for size, expected in [(1024, True), (1025, False)]:
+            value = "x" * size
+            _, response = create_mock_objects(
+                headers={"Set-Cookie": [f"session_id=abc123; Secure={value}; HttpOnly={value}"]}
+            )
+            cookies = _get_cookies_from_response(response)
+            self.assertEqual(cookies, [("session_id", "example.com", expected, expected)])
+
+    def test_get_cookies_name_and_domain_are_normalized(self):
+        """Whitespace around the cookie name is trimmed, and the Domain
+        value is trimmed, lowercased and stripped of one leading dot, as
+        browsers store it, so the same cookie de-duplicates."""
+        _, response = create_mock_objects(
+            headers={
+                "Set-Cookie": [
+                    " session_id = abc123; Secure; HttpOnly; Domain=.Example.COM"
+                ]
+            }
+        )
+        cookies = _get_cookies_from_response(response)
+        self.assertEqual(cookies, [("session_id", "example.com", True, True)])
+
     # === Tests for the analyze method ===
 
     def test_analyze_no_cookies_no_finding(self):
