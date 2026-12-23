@@ -140,12 +140,19 @@ async def test_request_line_is_sent_byte_for_byte():
             # A query string given as such is sent as is, broken encoding included
             await crawler.async_send(Request(f"{root}/c?x=a+b&y=%ZZ&&z=%C0%AE;id&w='"))
             await crawler.async_send(Request(f"{root}/d", get_params=[["x", "a+b"], ["flag", None]]))
+            # Backslashes, double slashes, encoded NUL byte and line break
+            await crawler.async_send(Request(f"{root}/e\\..\\..\\win.ini?f=..\\..\\win.ini"))
+            await crawler.async_send(Request(f"{root}//evil.com/%2f..//f"))
+            await crawler.async_send(Request(f"{root}/g%00.php?x=%00&y=%0d%0aX:1"))
 
         assert server.request_lines == [
             b"GET /cgi-bin/../.%2e/./etc/passwd?q=a%20b&r=a%2Bb HTTP/1.1",
             b"POST /a/./b?x=a%20b HTTP/1.1",
             b"GET /c?x=a+b&y=%ZZ&&z=%C0%AE;id&w=' HTTP/1.1",
             b"GET /d?x=a%2Bb&flag HTTP/1.1",
+            b"GET /e\\..\\..\\win.ini?f=..\\..\\win.ini HTTP/1.1",
+            b"GET //evil.com/%2f..//f HTTP/1.1",
+            b"GET /g%00.php?x=%00&y=%0d%0aX:1 HTTP/1.1",
         ]
 
 

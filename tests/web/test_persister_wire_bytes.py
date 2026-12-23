@@ -53,6 +53,12 @@ CASES = {
         b"/cgi-bin/../.%2e/./etc/passwd;x=1?a=b",
         b"",
     ),
+    "get_backslashes_double_slashes_and_nul": (
+        lambda: Request("http://perdu.com//a\\..\\b//c%00.php?f=..\\..\\win.ini&x=%00&y=%0d%0aX:1"),
+        "GET",
+        b"//a\\..\\b//c%00.php?f=..\\..\\win.ini&x=%00&y=%0d%0aX:1",
+        b"",
+    ),
     "get_unsafe_path": (
         lambda: Request("http://perdu.com/caf\u00e9 <b>/${x}"),
         "GET",
