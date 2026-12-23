@@ -64,6 +64,20 @@ CSP_DIRECTIVES = {
     "referrer", "reflected-xss", "disown-opener", "plugin-types",
 }
 
+# A nonce or a hash as defined by the CSP grammar, once lowercased. A malformed one (an empty nonce, a template
+# placeholder left as is...) is ignored by browsers.
+NONCE_OR_HASH_REGEX = re.compile(r"^'(?:nonce|sha(?:256|384|512))-[a-z0-9+/_-]+={0,2}'$")
+
+# Directives deciding which scripts can run, with the values making each of them unsafe.
+# script-src-elem governs the <script> elements and script-src-attr the inline event handlers, each overriding
+# script-src when present. Only the values that mean something in the directive are listed: 'unsafe-eval' is only
+# read from script-src, and scheme or host sources mean nothing in script-src-attr.
+CSP_SCRIPT_DIRECTIVES = {
+    "script-src": CSP_CHECK_LISTS["script-src"],
+    "script-src-elem": ["'unsafe-inline'", "data:", "http:", "https:", "*"],
+    "script-src-attr": ["'unsafe-inline'"],
+}
+
 CSP_HEADERS = {"content-security-policy", "x-content-security-policy", "x-webkit-csp"}
 
 # Directives that browsers ignore when the policy is delivered through a <meta> tag.
@@ -169,6 +183,42 @@ def csp_header_to_dict(header):
     return csp_dict
 
 
+def ignore_neutralized_values(values, for_scripts=False):
+    """Return the lowercase values of a source list without the ones browsers ignore because of the other values.
+
+    - 'unsafe-inline' is ignored next to a nonce or a hash (it is there for browsers only supporting CSP 1)
+    - for scripts, 'strict-dynamic' disables 'unsafe-inline' as well as the scheme and host sources
+
+    https://www.w3.org/TR/CSP3/#allow-all-inline
+    https://www.w3.org/TR/CSP3/#strict-dynamic-usage
+    """
+    values = [value.lower() for value in values]
+    ignored = set()
+    if any(NONCE_OR_HASH_REGEX.match(value) for value in values):
+        ignored = {"'unsafe-inline'"}
+    if for_scripts and "'strict-dynamic'" in values:
+        ignored = {"'unsafe-inline'", "data:", "http:", "https:", "*"}
+
+    return [value for value in values if value not in ignored]
+
+
+def find_unsafe_script_directives(csp_dict):
+    """Return the names of the directives allowing unsafe scripts.
+
+    script-src is evaluated from default-src when it is omitted, as browsers do."""
+    unsafe_directives = []
+    for directive, unsafe_values in CSP_SCRIPT_DIRECTIVES.items():
+        values = csp_dict.get(directive)
+        if values is None and directive == "script-src":
+            values = csp_dict.get("default-src")
+
+        effective_values = ignore_neutralized_values(values or [], for_scripts=True)
+        if any(unsafe_value in effective_values for unsafe_value in unsafe_values):
+            unsafe_directives.append(directive)
+
+    return unsafe_directives
+
+
 def check_policy_values(policy_name, csp_dict):
     """
     This function return the status of the tested element in the CSP as an int. Possible values:
@@ -191,24 +241,11 @@ def check_policy_values(policy_name, csp_dict):
     policy_values = [value.lower() for value in policy_values]
 
     if policy_name == "script-src":
-        # script-src-elem governs <script> elements and script-src-attr inline
-        # event handlers, each overriding script-src (their fallback) when
-        # present: a safe script-src does not make the policy safe when one of
-        # them re-allows what script-src forbids. Only the values that mean
-        # something in the overriding directive count: 'unsafe-eval' is read
-        # from script-src, not script-src-elem, and a scheme or host source
-        # means nothing in script-src-attr.
-        overriding = {
-            "script-src-elem": {"'unsafe-inline'", "data:", "http:", "https:", "*"},
-            "script-src-attr": {"'unsafe-inline'"},
-        }
-        for directive, unsafe_values in overriding.items():
-            values = [value.lower() for value in csp_dict.get(directive, [])]
-            if unsafe_values.intersection(values):
-                return 0
+        return 0 if find_unsafe_script_directives(csp_dict) else 1
 
-    # If the tested element is default-src or script-src, we must ensure that none of this unsafe values are present
-    if policy_name in ["default-src", "script-src"]:
+    # If the tested element is default-src, we must ensure that none of this unsafe values are present
+    if policy_name == "default-src":
+        policy_values = ignore_neutralized_values(policy_values)
         if any(unsafe_value in policy_values for unsafe_value in CSP_CHECK_LISTS[policy_name]):
             return 0
     # If the tested element is none of the previous list, we must ensure that one of this safe values is present
