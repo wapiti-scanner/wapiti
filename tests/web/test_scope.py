@@ -272,3 +272,52 @@ def test_urlparse_keeps_a_malformed_port(url, netloc, hostname):
 def test_folder_scope_prefix_ends_on_a_segment_boundary(base_url, url, expected):
     assert Scope(Request(base_url), "folder").check(url) is expected
     assert Scope(Request(base_url), "folder").check(Request(url)) is expected
+
+
+def test_scope_ignores_the_default_port_and_the_case_of_the_host():
+    # A raw string checked against the scope is not normalized the way a
+    # Request is: the headless explorer passes the Location header as is,
+    # so a redirect written with the default port or an upper-case host
+    # must still match the (already normalized) base request.
+    for base_url, url in [
+        ("http://perdu.com:80/subdir/", "http://perdu.com/subdir/page.html"),
+        ("http://perdu.com/subdir/", "http://perdu.com:80/subdir/page.html"),
+        ("https://perdu.com:443/subdir/", "https://perdu.com/subdir/page.html"),
+        ("https://perdu.com/subdir/", "https://perdu.com:443/subdir/page.html"),
+        # The scheme and the hostname are case-insensitive, in a string as
+        # in a Request
+        ("http://perdu.com/subdir/", "HTTP://PERDU.COM/subdir/page.html"),
+    ]:
+        scope = Scope(Request(base_url), "folder")
+        assert scope.check(url), (base_url, url)
+        assert scope.check(Request(url)), (base_url, url)
+
+    # A non-default port is another origin, and the segment boundary of the
+    # folder prefix still applies once the default port is dropped from
+    # the string being checked
+    scope = Scope(Request("http://perdu.com:8080/subdir/"), "folder")
+    assert not scope.check("http://perdu.com/subdir/page.html")
+    assert scope.check("http://perdu.com:8080/subdir/page.html")
+    scope = Scope(Request("http://perdu.com:80/subdir"), "folder")
+    assert not scope.check("http://perdu.com/subdir2/page.html")
+    assert not scope.check("http://perdu.com.evil.com/subdir/page.html")
+
+    # The page and url scopes compare strings too
+    scope = Scope(Request("http://perdu.com:80/subdir/page.html"), "page")
+    assert scope.check("http://perdu.com/subdir/page.html?k=v")
+    scope = Scope(Request("http://perdu.com:80/subdir/page.html?k=v"), "url")
+    assert scope.check("http://perdu.com/subdir/page.html?k=v")
+    assert not scope.check("http://perdu.com/subdir/page.html?k=other")
+
+
+@pytest.mark.parametrize("scope", ["punk", "domain", "subdomain", "folder", "page", "url"])
+@pytest.mark.parametrize("url", ["http://[bad]/x", "http://[::1/x"])
+def test_scope_check_malformed_ipv6_host_is_out_of_scope(scope, url):
+    # A malformed IPv6 host (as a target can send in a Location header)
+    # must not raise: it is simply out of scope, for every scope.
+    assert Scope(Request("http://perdu.com/"), scope).check(url) is False
+
+
+@pytest.mark.parametrize("url", ["about:blank", "javascript:void(0)", "data:text/html,x"])
+def test_domain_scope_url_without_a_domain_is_out_of_scope(url):
+    assert Scope(Request("http://perdu.com/"), "domain").check(url) is False
