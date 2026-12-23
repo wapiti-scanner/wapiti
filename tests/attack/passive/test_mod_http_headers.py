@@ -324,3 +324,88 @@ def test_hsts_zero_warning_is_meaningful(module):
     assert [v.info for v in vulns] == [INVALID_HSTS]
     assert "not found" not in vulns[0].info
     assert "max-age" in vulns[0].info
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-Frame-Options": "SAMEORIGIN", "X-Content-Type-Options": "NoSniff"},
+        {"X-Frame-Options": " deny ", "X-Content-Type-Options": " nosniff "},
+        # Repeated headers are joined with a comma and browsers split on
+        # commas: duplicates are honoured, and for X-Frame-Options several
+        # different values block framing when one is DENY/SAMEORIGIN.
+        {"X-Frame-Options": "SAMEORIGIN, SAMEORIGIN", "X-Content-Type-Options": "nosniff, nosniff"},
+        {"X-Frame-Options": "SAMEORIGIN, DENY", "X-Content-Type-Options": "nosniff"},
+        {"X-Frame-Options": "ALLOWALL, INVALID", "X-Content-Type-Options": "nosniff"},
+        # The same thing with headers that are really repeated
+        [
+            ("X-Frame-Options", "SAMEORIGIN"),
+            ("X-Frame-Options", "SAMEORIGIN"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Content-Type-Options", "nosniff"),
+        ],
+    ],
+)
+def test_x_headers_exact_values_accepted(module, headers):
+    """The recognised X-Frame-Options / X-Content-Type-Options values, in any
+    case and with surrounding whitespace, must not produce a finding."""
+    req, resp = create_mock_objects(URL_HTTP, headers)
+    assert not list(module.analyze(req, resp))
+
+
+@pytest.mark.parametrize(
+    "headers,expected_infos,expected_classes",
+    [
+        # Substring lookalikes are not the directive: browsers ignore a value
+        # that is not exactly DENY/SAMEORIGIN resp. nosniff, so the page is
+        # unprotected and the invalid value must be reported.
+        (
+            {"X-Frame-Options": "DENY-ALL", "X-Content-Type-Options": "nosniff"},
+            [INVALID_XFRAME_OPTIONS],
+            [ClickjackingFinding],
+        ),
+        (
+            {"X-Frame-Options": "SAMEORIGIN; DENY", "X-Content-Type-Options": "nosniff"},
+            [INVALID_XFRAME_OPTIONS],
+            [ClickjackingFinding],
+        ),
+        (
+            {"X-Frame-Options": "INVALID, OTHER", "X-Content-Type-Options": "nosniff"},
+            [INVALID_XFRAME_OPTIONS],
+            [ClickjackingFinding],
+        ),
+        (
+            {"X-Frame-Options": "ALLOWALL", "X-Content-Type-Options": "nosniff"},
+            [INVALID_XFRAME_OPTIONS],
+            [ClickjackingFinding],
+        ),
+        (
+            {"X-Frame-Options": "ALLOW-FROM https://deny.example.com", "X-Content-Type-Options": "nosniff"},
+            [INVALID_XFRAME_OPTIONS],
+            [ClickjackingFinding],
+        ),
+        (
+            {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniffx"},
+            [INVALID_XCONTENT_TYPE],
+            [MimeTypeConfusionFinding],
+        ),
+        (
+            {"X-Frame-Options": "DENY", "X-Content-Type-Options": "x-nosniff"},
+            [INVALID_XCONTENT_TYPE],
+            [MimeTypeConfusionFinding],
+        ),
+        (
+            # Only the first X-Content-Type-Options value counts.
+            {"X-Frame-Options": "DENY", "X-Content-Type-Options": "no, nosniff"},
+            [INVALID_XCONTENT_TYPE],
+            [MimeTypeConfusionFinding],
+        ),
+    ],
+)
+def test_x_headers_substring_lookalikes_rejected(
+    module, headers, expected_infos, expected_classes
+):
+    req, resp = create_mock_objects(URL_HTTP, headers)
+    vulns = list(module.analyze(req, resp))
+    assert [v.info for v in vulns] == expected_infos
+    assert [v.finding_class for v in vulns] == expected_classes

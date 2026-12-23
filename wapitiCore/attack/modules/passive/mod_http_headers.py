@@ -41,13 +41,40 @@ INVALID_XFRAME_OPTIONS = "X-Frame-Options has an invalid value ('deny' or 'sameo
 HeaderValidator = Callable[[Response, str], bool]
 
 
-def _contains_any(check_list: List[str]) -> HeaderValidator:
-    """Build a validator accepting a header value containing one of the expected tokens."""
+def _split_header_values(response: Response, header_name: str) -> List[str]:
+    """Split a header value the way browsers do.
 
-    def validator(response: Response, header_name: str) -> bool:
-        return any(token in response.headers[header_name].lower() for token in check_list)
+    Repeated headers arrive joined with a comma (httpx does this), and
+    browsers split on commas, trimming spaces/tabs and matching
+    case-insensitively.
+    """
+    return [value.strip(" \t").lower() for value in response.headers[header_name].split(",")]
 
-    return validator
+
+def _x_content_type_options_is_valid(response: Response, header_name: str) -> bool:
+    """Fetch "determine nosniff": valid iff the first value is ``nosniff``.
+
+    A substring lookalike such as ``nosniffx`` is ignored by browsers, so
+    it must be reported as an invalid value rather than accepted, while
+    a repeated ``nosniff, nosniff`` (application + reverse proxy) is
+    honoured.
+    """
+    values = _split_header_values(response, header_name)
+    return bool(values) and values[0] == "nosniff"
+
+
+def _x_frame_options_is_valid(response: Response, header_name: str) -> bool:
+    """HTML standard X-Frame-Options handling, after removing duplicates.
+
+    A single value must be ``deny`` or ``sameorigin`` (a lookalike such
+    as ``DENY-ALL`` is ignored by browsers and leaves the page
+    unprotected). Several different values block framing if one of them
+    is ``deny``, ``sameorigin`` or ``allowall``, so those are accepted.
+    """
+    values = set(_split_header_values(response, header_name))
+    if len(values) == 1:
+        return values.pop() in ("deny", "sameorigin")
+    return bool(values & {"deny", "sameorigin", "allowall"})
 
 
 def _is_valid_hsts(response: Response, header_name: str) -> bool:
@@ -86,17 +113,14 @@ class ModuleHttpHeaders(PassiveModule):
     """
     name = "http_headers"
 
-    check_list_xframe = ["deny", "sameorigin"]
-    check_list_xcontent = ["nosniff"]
-
     headers_to_check = {
         "X-Frame-Options": {
-            "validator": _contains_any(check_list_xframe),
+            "validator": _x_frame_options_is_valid,
             "info": {"error": XFRAME_OPTIONS_NOT_SET, "warning": INVALID_XFRAME_OPTIONS},
             "finding": ClickjackingFinding,
         },
         "X-Content-Type-Options": {
-            "validator": _contains_any(check_list_xcontent),
+            "validator": _x_content_type_options_is_valid,
             "info": {"error": XCONTENT_TYPE_NOT_SET, "warning": INVALID_XCONTENT_TYPE},
             "finding": MimeTypeConfusionFinding,
         },
