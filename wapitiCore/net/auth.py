@@ -87,7 +87,12 @@ async def check_http_auth(crawler_configuration: CrawlerConfiguration) -> bool:
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         response = await crawler.async_get(crawler_configuration.base_request)
 
-        if response.status in (401, 403, 404):
+        # Credentials taken from the base URL itself must not abort a scan that
+        # used to run: only a 401 says they were refused, a 403/404 base URL
+        # is the target answering as it always did
+        credential = crawler_configuration.http_credential
+        failure_statuses = (401,) if credential is not None and credential.from_url else (401, 403, 404)
+        if response.status in failure_statuses:
             return False
         return True
 
@@ -147,7 +152,10 @@ async def async_fetch_login_page(
                         "devtools.jsonview.enabled": False,
                     }
                 )
-                context = await browser.new_context(ignore_https_errors=True)
+                context = await browser.new_context(
+                    ignore_https_errors=True,
+                    http_credentials=crawler_configuration.browser_http_credentials(),
+                )
                 page = await context.new_page()
 
                 try:
@@ -390,7 +398,10 @@ async def authenticate_with_side_file(
                     "devtools.jsonview.enabled": False,
                 }
             )
-            context = await browser.new_context(ignore_https_errors=True)
+            context = await browser.new_context(
+                ignore_https_errors=True,
+                http_credentials=crawler_configuration.browser_http_credentials(),
+            )
             page = await context.new_page()
 
             try:
@@ -495,7 +506,10 @@ async def authenticate_in_browser(
                 }
             )
             try:
-                context = await browser.new_context(ignore_https_errors=True)
+                context = await browser.new_context(
+                    ignore_https_errors=True,
+                    http_credentials=crawler_configuration.browser_http_credentials(),
+                )
                 page = await context.new_page()
                 try:
                     await page.goto(

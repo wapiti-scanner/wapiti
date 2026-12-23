@@ -75,8 +75,9 @@ async def fetch_source_files(url: str, crawler_configuration: CrawlerConfigurati
                 }
             )
             context = await browser.new_context(
-                ignore_https_errors=True, 
-                user_agent=crawler_configuration.user_agent
+                ignore_https_errors=True,
+                user_agent=crawler_configuration.user_agent,
+                http_credentials=crawler_configuration.browser_http_credentials()
             )
             page = await context.new_page()
 

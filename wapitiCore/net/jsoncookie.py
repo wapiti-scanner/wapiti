@@ -91,9 +91,12 @@ class JsonCookie:
     def _domain_key(domain: str) -> str:
         """Key of the cookies of domain in the JSON dictionary.
 
-        Domain comes from a urlparse().netloc so we must take care of the optional port number.
+        Domain comes from a urlparse().netloc so we must take care of the optional port number
+        and of the optional userinfo (user:password@host): cookies are stored under the host,
+        so keeping the userinfo would give a key that is never found back on read.
         IP addresses are kept as is (with the '.local' suffix for IPv6 ones), hostnames get a leading dot.
         """
+        domain = domain.rpartition("@")[2]
         search_ip = IP_REGEX.match(domain)
         if search_ip:
             # IPv4 (ex: '127.0.0.1') or IPv6 (ex: '[::1]') address
@@ -110,7 +113,7 @@ class JsonCookie:
             return cookie_jar
 
         domain_key = self._domain_key(domain)
-        if IP_REGEX.match(domain):
+        if IP_REGEX.match(domain.rpartition("@")[2]):
             candidates = [domain_key]
         else:
             exploded = domain_key.split(".")

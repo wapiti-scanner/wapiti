@@ -40,7 +40,7 @@ from wapitiCore.controller.wapiti import Wapiti
 from wapitiCore.main.banners import print_banner, print_easter_eggs
 from wapitiCore.net.web import is_valid_url, urlparse
 from wapitiCore.parsers.commandline import (parse_args, http_credential_from_args, form_credential_from_args,
-                                            raw_credential_from_args)
+                                            raw_credential_from_args, url_without_credentials)
 from wapitiCore.main.log import logging, log_blue
 from wapitiCore.net.auth import (async_try_form_login, load_form_script, check_http_auth, login_with_raw_data,
                                  authenticate_with_side_file, authenticate_in_browser)
@@ -168,7 +168,8 @@ def validate_basic_args(args: Namespace):
         logging.error("Number of concurrent tasks must be 1 or above!")
         sys.exit(2)
 
-    url = fix_url_path(args.base_url)
+    # Credentials in the base URL become the HTTP credentials, the URL keeps only the host
+    url = url_without_credentials(fix_url_path(args.base_url), args)
     parts = urlparse(url)
     if not parts.scheme or not parts.netloc:
         logging.error("Invalid base URL was specified, please give a complete URL with protocol scheme.")
@@ -376,6 +377,12 @@ async def wapiti_main():
         if "mitm_port" in args:
             wap.set_intercepting_proxy_port(args.mitm_port)
 
+        # HTTP credentials first: --side-file and --browser-login open a
+        # browser on the target and need them in the configuration.
+        http_credential = http_credential_from_args(args)
+        if http_credential:
+            wap.set_http_credentials(http_credential)
+
         if "side_file" in args:
             wap.crawler_configuration.cookies = await authenticate_with_side_file(
                 wap.crawler_configuration, args.side_file, args.headless
@@ -402,10 +409,6 @@ async def wapiti_main():
 
         if args.drop_set_cookie:
             wap.set_drop_cookies()
-
-        http_credential = http_credential_from_args(args)
-        if http_credential:
-            wap.set_http_credentials(http_credential)
 
         form_credential = form_credential_from_args(args)
         raw_credential = raw_credential_from_args(args)

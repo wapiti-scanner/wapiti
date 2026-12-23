@@ -1,12 +1,16 @@
+from http.cookiejar import Cookie, CookieJar
 from tempfile import NamedTemporaryFile
 import json
+import urllib.request
+from urllib.parse import urlparse
 from unittest.mock import patch
 
 import pytest
 import respx
 import httpx
 
-from wapitiCore.main.getcookie import args_to_crawlerconfiguration, build_parser, getcookie_main
+from wapitiCore.main.getcookie import args_to_crawlerconfiguration, build_parser, getcookie_main, save_cookies
+from wapitiCore.net.jsoncookie import JsonCookie
 from wapitiCore.net.cookies import headless_cookies_to_cookiejar
 
 
@@ -558,3 +562,51 @@ async def test_getcookie_escapes_what_the_page_chose(tmp_path, capsys):
     assert "\x1b" not in output and "\x07" not in output
     assert "\\x1b]0;pwn\\x07" in prompts
     assert "\\x1b]0;pwn\\x07" in output
+
+
+def test_getcookie_url_credentials_cookie_saved_loaded_and_sent(tmp_path):
+    """Credentials in the URL become the HTTP credentials, not part of the cookie host.
+
+    The cookie saved by wapiti-getcookie must be found again by wapiti and sent in the
+    Cookie header, and the password must not end up in the cookie file.
+    """
+    cookie_file = tmp_path / "cookies.json"
+    args = build_parser().parse_args(
+        ["-u", "http://user:pw@www.example.com:8080/", "-c", str(cookie_file)]
+    )
+    configuration = args_to_crawlerconfiguration(args)
+
+    assert args.url == "http://www.example.com:8080/"
+    assert configuration.base_request.url == "http://www.example.com:8080/"
+    assert configuration.http_credential.username == "user"
+    assert configuration.http_credential.password == "pw"
+
+    cookie_jar = CookieJar()
+    cookie_jar.set_cookie(Cookie(
+        version=0, name="sid", value="abc", port=None, port_specified=False,
+        domain="www.example.com", domain_specified=True, domain_initial_dot=False,
+        path="/", path_specified=True, secure=False, expires=None, discard=True,
+        comment=None, comment_url=None, rest={}, rfc2109=False,
+    ))
+    save_cookies(str(cookie_file), urlparse(args.url).netloc, cookie_jar)
+
+    assert "pw" not in cookie_file.read_text(encoding="utf-8")
+    json_cookie = JsonCookie()
+    json_cookie.load(str(cookie_file))
+    assert list(json_cookie.cookiedict) == [".www.example.com"]
+
+    request = urllib.request.Request(args.url)
+    json_cookie.cookiejar(urlparse(args.url).netloc).add_cookie_header(request)
+    assert request.get_header("Cookie") == "sid=abc"
+
+
+def test_getcookie_explicit_auth_user_wins_over_url_credentials(tmp_path):
+    args = build_parser().parse_args([
+        "-u", "http://user:pw@www.example.com/", "-c", str(tmp_path / "cookies.json"),
+        "--auth-user", "alice", "--auth-password", "secret",
+    ])
+    configuration = args_to_crawlerconfiguration(args)
+
+    assert args.url == "http://www.example.com/"
+    assert configuration.http_credential.username == "alice"
+    assert configuration.http_credential.password == "secret"

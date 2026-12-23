@@ -506,7 +506,10 @@ class ModuleWapp(Attack):
                         "devtools.jsonview.enabled": False,
                     }
                 )
-                context = await browser.new_context(ignore_https_errors=True)
+                context = await browser.new_context(
+                    ignore_https_errors=True,
+                    http_credentials=self.crawler_configuration.browser_http_credentials()
+                )
                 page = await context.new_page()
 
                 try:
