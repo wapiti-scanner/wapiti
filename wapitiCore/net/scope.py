@@ -28,6 +28,27 @@ from wapitiCore.net import Request
 from wapitiCore.net.web import ascii_hostname, urlparse
 
 
+def _canonical_url(url: str) -> str:
+    """The form of a URL that scope comparisons are made on.
+
+    A Request is already normalized (scheme and hostname lowercased, default
+    port dropped), but a raw string checked against the scope is not: the
+    headless explorer passes the Location header as is, so a redirect to
+    http://host:80/app/x or http://HOST/app/x used to be treated as out of
+    scope and blanked. Putting the string in the same form (scheme/host
+    case, IDNA form, no default port) makes both spellings give the same
+    answer. The path and the query are left exactly as they are."""
+    parts = urlparse(url)
+    try:
+        port = parts.port
+    except ValueError:
+        # Malformed port: kept as written, such a URL matches nothing else
+        return urlunparse(parts)
+    if (parts.scheme, port) in (("http", 80), ("https", 443)):
+        parts = parts._replace(netloc=parts.netloc.rsplit(":", 1)[0])
+    return urlunparse(parts)
+
+
 def is_same_domain(url: str, request: Request) -> bool:
     url_parts = urlparse(url)
     try:
@@ -55,25 +76,34 @@ class Scope:
         if not resource:
             return False
 
-        if isinstance(resource, Request):
-            url = resource.url
-        else:
-            url = resource
-            if not url.isascii():
-                # Same form of the hostname as the base request (an internationalized name may be written two ways)
-                url = urlunparse(urlparse(url))
+        # Both writings of the same URL (case of the scheme/host, IDNA form,
+        # explicit default port) must give the same answer, whether the
+        # resource is a Request or a plain string such as a Location header
+        # or the login URL given by the operator. A string that cannot be
+        # parsed at all (a malformed IPv6 host in a Location header, say)
+        # is out of scope rather than an exception for the caller: the
+        # target must not be able to break the check with a bad redirect.
+        try:
+            url = _canonical_url(resource.url if isinstance(resource, Request) else resource)
+        except ValueError:
+            return False
 
         if self._scope == "punk":
             # Life is short
             checked = True
 
         elif self._scope == "domain":
-            checked = is_same_domain(url, self._base_request)
+            try:
+                checked = is_same_domain(url, self._base_request)
+            except ValueError:
+                # No registrable domain to compare (about:blank, javascript:...)
+                return False
 
         elif self._scope == "subdomain":
             checked = urlparse(url).hostname == self._base_request.hostname
 
         elif self._scope == "folder":
+            # The base request is already normalized, no canonical form needed
             base_path = self._base_request.path
             # The base URL is a folder prefix, not a plain string prefix:
             # http://perdu.com must not match http://perdu.com.evil.com/ or

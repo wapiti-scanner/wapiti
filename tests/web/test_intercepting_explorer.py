@@ -346,6 +346,43 @@ class TestInterceptingExplorer:
         assert flow.response.media_type == "text/plain"
 
     @pytest.mark.parametrize(
+        "location",
+        ["http://example.com:80/elsewhere", "http://EXAMPLE.COM/elsewhere"],
+    )
+    @pytest.mark.asyncio
+    async def test_mitm_flow_addon_in_scope_redirection_as_written(self, flow, location):
+        # The Location header is checked as written: the default port or
+        # an upper-case host still names the scope, so the redirect is
+        # neither blanked nor dropped.
+        queue = asyncio.Queue()
+        addon = make_addon(queue)
+
+        flow.response = make_response(
+            302, b"<a href='/elsewhere'>moved</a>", {"Content-Type": "text/html", "Location": location}
+        )
+        await addon.response(flow)
+
+        __, response = queue.get_nowait()
+        assert response.status == 302
+        assert flow.response.status_code == 302
+        assert flow.response.headers["location"] == location
+
+    @pytest.mark.parametrize("location", ["http://[bad]/x", "http://[::1/x"])
+    @pytest.mark.asyncio
+    async def test_mitm_flow_addon_malformed_ipv6_redirection(self, flow, location):
+        # A malformed IPv6 host in the Location header is out of scope,
+        # not an exception escaping the addon.
+        queue = asyncio.Queue()
+        addon = make_addon(queue)
+
+        flow.response = make_response(302, b"", {"Content-Type": "text/html", "Location": location})
+        await addon.response(flow)
+
+        assert queue.empty()
+        assert flow.response.status_code == 200
+        assert flow.response.media_type == "text/plain"
+
+    @pytest.mark.parametrize(
         "headers",
         [
             {"Content-Type": "application/zip", "Content-Encoding": "gzip"},
