@@ -15,10 +15,13 @@ from wapitiCore.attack.modules.passive.mod_csp import (
 from wapitiCore.definitions.csp import CspFinding
 from wapitiCore.language.vulnerability import MEDIUM_LEVEL, LOW_LEVEL
 from wapitiCore.net import Response, Request
+from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net.csp_utils import (
     csp_header_to_dict,
     check_policy_values,
     find_unknown_directives,
+    find_unsafe_script_directives,
+    has_strong_csp,
 )
 
 # pylint: disable=redefined-outer-name
@@ -137,6 +140,62 @@ def test_script_src_elem_and_attr_override_script_src():
         "script-src 'self'; script-src-elem 'self' 'unsafe-eval'; script-src-attr https:"
     )
     assert check_policy_values("script-src", csp_dict) == 1
+
+
+@pytest.mark.parametrize(
+    "policy,expected",
+    [
+        # Browsers ignore 'unsafe-inline' next to a nonce or a hash, whatever the directive
+        ("script-src 'nonce-abc' 'unsafe-inline'", []),
+        ("script-src 'SHA256-q83vEjRWeJA=' 'Unsafe-Inline'", []),
+        ("default-src 'nonce-abc' 'unsafe-inline'", []),
+        ("script-src 'self'; script-src-elem 'nonce-abc' 'unsafe-inline'", []),
+        ("script-src 'self'; script-src-attr 'unsafe-inline' 'sha256-abc='", []),
+        # ... but not the scheme and host sources, nor 'unsafe-eval'
+        ("script-src 'nonce-abc' 'unsafe-inline' https:", ["script-src"]),
+        ("script-src 'nonce-abc' 'unsafe-eval'", ["script-src"]),
+        # 'strict-dynamic' disables them too, except 'unsafe-eval'
+        ("script-src 'nonce-abc' 'strict-dynamic' 'unsafe-inline' https: http: *", []),
+        ("script-src 'self'; script-src-elem 'strict-dynamic' 'unsafe-inline' data:", []),
+        ("script-src 'nonce-abc' 'strict-dynamic' 'unsafe-eval'", ["script-src"]),
+        # Malformed nonces and hashes, or unquoted keywords, have no effect
+        ("script-src 'nonce-' 'unsafe-inline'", ["script-src"]),
+        ("script-src 'nonce-{{ nonce }}' 'unsafe-inline'", ["script-src"]),
+        ("script-src nonce-abc 'unsafe-inline'", ["script-src"]),
+        ("script-src 'md5-abc' 'unsafe-inline'", ["script-src"]),
+        ("script-src strict-dynamic https:", ["script-src"]),
+        # A nonce only acts on its own directive
+        ("script-src 'nonce-abc'; script-src-attr 'unsafe-inline'", ["script-src-attr"]),
+        ("script-src 'unsafe-inline'; script-src-elem *", ["script-src", "script-src-elem"]),
+    ],
+)
+def test_find_unsafe_script_directives(policy, expected):
+    csp_dict = csp_header_to_dict(policy)
+    assert find_unsafe_script_directives(csp_dict) == expected
+    assert check_policy_values("script-src", csp_dict) == (0 if expected else 1)
+
+
+def test_default_src_values_ignored_by_browsers():
+    # A nonce disables 'unsafe-inline' for the scripts and the styles
+    csp_dict = csp_header_to_dict("default-src 'nonce-abc' 'unsafe-inline'")
+    assert check_policy_values("default-src", csp_dict) == 1
+
+    # 'strict-dynamic' only concerns scripts: https: still applies to the other resources
+    csp_dict = csp_header_to_dict("default-src 'nonce-abc' 'strict-dynamic' https:")
+    assert check_policy_values("default-src", csp_dict) == 0
+    assert check_policy_values("script-src", csp_dict) == 1
+
+
+@pytest.mark.parametrize(
+    "policy,expected",
+    [
+        ("script-src 'nonce-abc' 'strict-dynamic' 'unsafe-inline' https:", True),
+        ("script-src 'nonce-abc'; script-src-attr 'unsafe-inline'", False),
+    ],
+)
+def test_has_strong_csp(policy, expected):
+    _, response = create_mock_objects("http://example.com", response_headers={"Content-Security-Policy": policy})
+    assert has_strong_csp(response, Html("", "http://example.com")) is expected
 
 
 def test_find_unknown_directives():
@@ -281,6 +340,34 @@ def test_module_csp_analyze(module, headers, expected_msgs, expected_severities)
         assert vuln.finding_class == CspFinding
         assert vuln.info == expected_msg
         assert vuln.severity == expected_sev
+
+
+@pytest.mark.parametrize(
+    "script_policy,expected_directives",
+    [
+        ("script-src-attr 'unsafe-inline'", ["script-src-attr"]),
+        ("script-src 'self'; script-src-elem *", ["script-src-elem"]),
+        ("script-src *; script-src-attr 'unsafe-inline'", ["script-src", "script-src-attr"]),
+        ("script-src 'nonce-abc' 'strict-dynamic' 'unsafe-inline' https:", []),
+    ],
+)
+def test_module_csp_names_the_script_directive_at_fault(module, script_policy, expected_directives):
+    policy = (
+        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "
+        + script_policy
+    )
+    vulns = _analyze_html(module, "", {"Content-Type": "text/html", "Content-Security-Policy": policy})
+    assert [vuln.info for vuln in vulns] == [
+        MSG_CSP_UNSAFE.format(directive, "http://example.com") for directive in expected_directives
+    ]
+    assert all(vuln.severity == MEDIUM_LEVEL for vuln in vulns)
+
+
+def test_module_csp_nonce_policy_does_not_hide_the_unsafe_one(module):
+    # Both policies share the same posture (nonces are removed from it), only the second one is unsafe
+    for policy, unsafe in (("script-src 'nonce-abc' 'unsafe-inline'", False), ("script-src 'unsafe-inline'", True)):
+        vulns = _analyze_html(module, "", {"Content-Type": "text/html", "Content-Security-Policy": policy})
+        assert (MSG_CSP_UNSAFE.format("script-src", "http://example.com") in [v.info for v in vulns]) is unsafe
 
 
 def test_csp_posture_neutralizes_nonces_and_ordering():

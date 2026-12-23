@@ -29,6 +29,7 @@ from wapitiCore.net.csp_utils import (
     CSP_META_IGNORED_DIRECTIVES,
     check_policy_values,
     find_unknown_directives,
+    find_unsafe_script_directives,
     get_enforced_csp_meta,
 )
 from wapitiCore.parsers.html_parser import Html
@@ -133,23 +134,29 @@ class ModuleCsp(PassiveModule):
             for policy_name in CSP_CHECK_LISTS:
                 result = check_policy_values(policy_name, csp_dict)
 
-                info = None
+                findings = []
                 severity = LOW_LEVEL  # Default severity
 
                 if result == -1:  # Policy is missing
                     if from_meta and policy_name in CSP_META_IGNORED_DIRECTIVES:
-                        info = MSG_CSP_META_IGNORED.format(policy_name, request.url)
+                        findings.append((policy_name, MSG_CSP_META_IGNORED.format(policy_name, request.url)))
                     else:
-                        info = MSG_CSP_MISSING.format(policy_name, request.url)
+                        findings.append((policy_name, MSG_CSP_MISSING.format(policy_name, request.url)))
                     if policy_name in ["script-src", "object-src", "base-uri", "frame-ancestors"]:
                         severity = MEDIUM_LEVEL
                 elif result == 0:
-                    info = MSG_CSP_UNSAFE.format(policy_name, request.url)
+                    # Name the directives really at fault: script-src-elem and script-src-attr override script-src
+                    unsafe_directives = (
+                        find_unsafe_script_directives(csp_dict) if policy_name == "script-src" else [policy_name]
+                    )
+                    findings.extend(
+                        (directive, MSG_CSP_UNSAFE.format(directive, request.url)) for directive in unsafe_directives
+                    )
                     if policy_name in ["script-src", "object-src"]:
                         severity = MEDIUM_LEVEL
 
-                if info:
-                    identifier = (request.netloc, policy_name, "Unsafe" if result == 0 else "Missing", posture)
+                for directive, info in findings:
+                    identifier = (request.netloc, directive, "Unsafe" if result == 0 else "Missing", posture)
                     if self.should_report(identifier, CspFinding):
                         log_red(info)
                         yield VulnerabilityInstance(
