@@ -120,6 +120,25 @@ def test_orphan_value_is_not_treated_as_directive():
     assert csp_dict.keys() == {"script-src"}
 
 
+def test_script_src_elem_and_attr_override_script_src():
+    # script-src-elem governs <script> elements and script-src-attr inline event
+    # handlers: a safe script-src does not make the policy safe when either of
+    # them re-allows what script-src forbids.
+    csp_dict = csp_header_to_dict("script-src 'self'; script-src-elem *")
+    assert check_policy_values("script-src", csp_dict) == 0
+
+    csp_dict = csp_header_to_dict("default-src 'self'; script-src-attr 'unsafe-inline'")
+    assert check_policy_values("script-src", csp_dict) == 0
+
+    # Safe overrides keep a safe verdict, and values that mean nothing in the
+    # overriding directive ('unsafe-eval' in script-src-elem, a scheme in
+    # script-src-attr) do not turn it unsafe.
+    csp_dict = csp_header_to_dict(
+        "script-src 'self'; script-src-elem 'self' 'unsafe-eval'; script-src-attr https:"
+    )
+    assert check_policy_values("script-src", csp_dict) == 1
+
+
 def test_find_unknown_directives():
     csp_dict = csp_header_to_dict("default-src 'none'; foobar-src 'self'; script-scr 'self'")
     assert set(find_unknown_directives(csp_dict)) == {"foobar-src", "script-scr"}

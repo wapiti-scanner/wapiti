@@ -190,6 +190,23 @@ def check_policy_values(policy_name, csp_dict):
     # Keywords and schemes are matched case-insensitively
     policy_values = [value.lower() for value in policy_values]
 
+    if policy_name == "script-src":
+        # script-src-elem governs <script> elements and script-src-attr inline
+        # event handlers, each overriding script-src (their fallback) when
+        # present: a safe script-src does not make the policy safe when one of
+        # them re-allows what script-src forbids. Only the values that mean
+        # something in the overriding directive count: 'unsafe-eval' is read
+        # from script-src, not script-src-elem, and a scheme or host source
+        # means nothing in script-src-attr.
+        overriding = {
+            "script-src-elem": {"'unsafe-inline'", "data:", "http:", "https:", "*"},
+            "script-src-attr": {"'unsafe-inline'"},
+        }
+        for directive, unsafe_values in overriding.items():
+            values = [value.lower() for value in csp_dict.get(directive, [])]
+            if unsafe_values.intersection(values):
+                return 0
+
     # If the tested element is default-src or script-src, we must ensure that none of this unsafe values are present
     if policy_name in ["default-src", "script-src"]:
         if any(unsafe_value in policy_values for unsafe_value in CSP_CHECK_LISTS[policy_name]):
