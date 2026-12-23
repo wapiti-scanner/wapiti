@@ -49,7 +49,7 @@ def _get_cookies_from_response(response: Response) -> List[Tuple[str, str, bool,
             log_red(f"Could not parse cookie name/value from '{header_value}'")
             continue
 
-        name = name_value_pair[0]
+        name = name_value_pair[0].strip()
 
         # Initialize cookie attributes
         domain = ""
@@ -57,19 +57,31 @@ def _get_cookies_from_response(response: Response) -> List[Tuple[str, str, bool,
         secure = False
         httponly = False
 
-        # Parse other attributes
+        # Parse other attributes the way browsers do (RFC 6265bis, section
+        # 5.6): an attribute is a name, optionally followed by "=" and a
+        # value, with surrounding whitespace ignored. Secure and HttpOnly
+        # are set by the presence of the attribute name alone, whatever
+        # value follows it ("Secure=true" and even "secure=false" both set
+        # the flag), so matching the whole part against "secure" reported
+        # cookies browsers treat as protected.
         for part in parts[1:]:
-            part = part.strip()
-            lower_part = part.lower()
+            attr_name, _, attr_value = part.partition("=")
+            attr_name = attr_name.strip().lower()
+            attr_value = attr_value.strip()
 
-            if lower_part == "secure":
+            # The RFC ignores an attribute whose value is over 1024 bytes
+            if len(attr_value.encode(errors="replace")) > 1024:
+                continue
+
+            if attr_name == "secure":
                 secure = True
-            elif lower_part == "httponly":
+            elif attr_name == "httponly":
                 httponly = True
-            elif lower_part.startswith("domain="):
-                domain = part.split("=", 1)[1]
-            # elif lower_part.startswith("path="):
-            #     path = part.split('=', 1)[1]
+            elif attr_name == "domain":
+                # Browsers lowercase the domain and ignore one leading dot,
+                # so "Domain=.Example.COM" and "Domain=example.com" are the
+                # same cookie for de-duplication.
+                domain = attr_value.removeprefix(".").lower()
 
         # Determine the effective domain for the cookie.
         # If no domain is explicitly set in the cookie, it defaults to the request's host.
