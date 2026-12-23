@@ -636,6 +636,7 @@ async def launch_headless_explorer(  # pylint: disable=too-many-positional-argum
         *,
         exceeds_budget: Optional[Callable[[Request], bool]] = None,
         on_navigate: Optional[Callable[[Request], None]] = None,
+        http_credentials: Optional[dict] = None,
 ):
     # The headless browser will be configured to use the MITM proxy
     # The intercepting will be in charge of generating Request objects.
@@ -649,12 +650,9 @@ async def launch_headless_explorer(  # pylint: disable=too-many-positional-argum
             browser = await p.firefox.launch(
                 headless=visibility == "hidden",
                 proxy={"server": f"http://127.0.0.1:{proxy_port}"},
-                firefox_user_prefs={
-                    "network.proxy.allow_hijacking_localhost": True,
-                    "devtools.jsonview.enabled": False,
-                }
+                firefox_user_prefs={"network.proxy.allow_hijacking_localhost": True, "devtools.jsonview.enabled": False}
             )
-            context = await browser.new_context(ignore_https_errors=True)
+            context = await browser.new_context(ignore_https_errors=True, http_credentials=http_credentials)
             page = await context.new_page()
 
             # Forms already filled and buttons already clicked, whatever the page they were seen on
@@ -911,6 +909,7 @@ class InterceptingExplorer(Explorer):
                     max_depth=self._max_depth,
                     exceeds_budget=self._exceeds_nav_budget,
                     on_navigate=self._record_navigation,
+                    http_credentials=self._crawler_configuration.browser_http_credentials(),
                 )
             )
 

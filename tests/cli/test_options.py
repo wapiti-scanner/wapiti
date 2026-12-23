@@ -219,6 +219,39 @@ async def test_browser_login(_, tmp_path, option, login_url):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "option, login_name",
+    [
+        (["--browser-login"], "authenticate_in_browser"),
+        (["--side-file", "login.side"], "authenticate_with_side_file"),
+    ],
+)
+@mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
+async def test_browser_login_gets_url_credentials(_, tmp_path, option, login_name):
+    """--side-file/--browser-login run after the HTTP credentials are set:
+    the configuration they receive must hold the ones from the base URL."""
+    testargs = [
+        "wapiti", "--url", "http://user:secret@testphp.vulnweb.com/", "-m", "", "--scope", "url",
+        "--store-session", str(tmp_path), *option,
+    ]
+
+    with mock.patch.object(sys, "argv", testargs), \
+            mock.patch("wapitiCore.main.wapiti.check_http_auth", return_value=True), \
+            mock.patch(f"wapitiCore.main.wapiti.{login_name}") as mock_login:
+        await wapiti_main()
+
+    configuration = mock_login.call_args.args[0]
+    assert configuration.http_credential is not None
+    assert configuration.http_credential.username == "user"
+    assert configuration.http_credential.password == "secret"
+    assert configuration.browser_http_credentials() == {
+        "username": "user",
+        "password": "secret",
+        "origin": "http://testphp.vulnweb.com",
+    }
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("login_result, exit_code", [(None, 1), ("unused", 2)])
 async def test_browser_login_errors(tmp_path, login_result, exit_code):
     """A failed login stops the scan, so does an invalid URL (before any browser is opened)."""
@@ -561,3 +594,32 @@ def test_invalid_base_url_exits_nonzero(base_url):
 def test_valid_base_url_ok():
     args = Namespace(base_url="http://example.com/", tasks=2)
     assert validate_basic_args(args) == "http://example.com/"
+
+
+def test_validate_basic_args_url_credentials():
+    """Credentials in the base URL become the HTTP credentials, the URL keeps only the host."""
+    args = Namespace(base_url="http://user:secret@example.com:8080/", tasks=2)
+    assert validate_basic_args(args) == "http://example.com:8080/"
+    assert args.http_user == "user"
+    assert args.http_password == "secret"
+    assert args.http_credentials_from_url is True
+
+
+def test_validate_basic_args_explicit_credentials_win():
+    """--auth-user/--auth-password win over the credentials in the base URL."""
+    args = Namespace(
+        base_url="http://user:secret@example.com/", tasks=2,
+        http_user="explicit", http_password="explicit-secret",
+    )
+    assert validate_basic_args(args) == "http://example.com/"
+    assert args.http_user == "explicit"
+    assert args.http_password == "explicit-secret"
+    assert not getattr(args, "http_credentials_from_url", False)
+
+
+def test_validate_basic_args_empty_user_sets_no_credentials():
+    """http://@host/ is stripped but must not send an empty Basic credential."""
+    args = Namespace(base_url="http://@example.com/", tasks=2)
+    assert validate_basic_args(args) == "http://example.com/"
+    assert "http_user" not in args
+    assert "http_password" not in args

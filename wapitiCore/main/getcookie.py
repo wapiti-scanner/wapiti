@@ -38,10 +38,14 @@ from wapitiCore.net.auth import (async_fetch_login_page, async_try_form_login, a
 from wapitiCore.net.web import urlparse
 from wapitiCore.main.log import escape_control_chars, logging, configure as configure_logging
 from wapitiCore.parsers.commandline import (add_authentication_arguments, form_credential_from_args,
-                                            http_credential_from_args, raw_credential_from_args)
+                                            http_credential_from_args, raw_credential_from_args,
+                                            url_without_credentials)
 
 
 def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
+    # Credentials in the URL become the HTTP credentials, the URL keeps only the host:
+    # otherwise the cookies are saved under "user:password@host" and never sent back
+    arguments.url = url_without_credentials(arguments.url, arguments)
     parts = urlparse(arguments.url)
     base_url = urlunparse((parts.scheme, parts.netloc, parts.path, '', '', ''))
     crawler_configuration = CrawlerConfiguration(Request(base_url))
@@ -333,6 +337,7 @@ async def getcookie_main(arguments):
     # Same leniency as wapiti: a URL without a path is given the root path
     if not urlparse(args.url).path:
         args.url += "/"
+    args.url = url_without_credentials(args.url, args)
     parts = urlparse(args.url)
     if not parts.scheme or not parts.netloc:
         logging.error("Invalid base URL was specified, please give a complete URL with protocol scheme.")

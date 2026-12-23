@@ -189,3 +189,30 @@ def test_jsoncookie_no_cookie_for_host(server):
     }
     assert len(json_cookie.cookiejar(server)) == 0
     assert json_cookie.delete(server) is False
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        "user:password@www.example.com",
+        "user@www.example.com:8080",
+        "user:password@127.0.0.1:8080",
+        "user@[::1]:8080",
+    ],
+)
+def test_jsoncookie_userinfo_in_netloc(server):
+    """The server is a netloc: credentials in the base URL must not hide the cookies of the host."""
+    json_cookie = JsonCookie()
+    json_cookie.cookiedict = {
+        ".www.example.com": {
+            "/": {"login": {"value": "test", "expires": None, "secure": False, "port": None, "version": 0}}
+        },
+        "127.0.0.1": {
+            "/": {"login": {"value": "test", "expires": None, "secure": False, "port": None, "version": 0}}
+        },
+        "[::1].local": {
+            "/": {"login": {"value": "test", "expires": None, "secure": False, "port": None, "version": 0}}
+        },
+    }
+    assert len(json_cookie.cookiejar(server)) == 1
+    assert json_cookie.delete(server) is True

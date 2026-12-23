@@ -16,7 +16,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
-from typing import Optional, TYPE_CHECKING
+from typing import Dict, Optional, TYPE_CHECKING
+from urllib.parse import urlparse
 from dataclasses import dataclass
 from http.cookiejar import CookieJar
 
@@ -35,6 +36,9 @@ class HttpCredential:
     username: str
     password: str
     method: str = "basic"
+    # True when taken from the userinfo of the base URL instead of --auth-user:
+    # such credentials must not abort the scan on a 403/404 base URL, see check_http_auth
+    from_url: bool = False
 
 
 MAX_PAGE_SIZE = 2097152
@@ -71,6 +75,24 @@ class CrawlerConfiguration:
     scope: Optional["Scope"] = None
     # Bytes kept from a response body once decompressed (the rest is not read), 0 for no limit
     max_page_size: int = MAX_PAGE_SIZE
+
+    def browser_http_credentials(self) -> Optional[Dict[str, str]]:
+        """The HTTP credentials in the shape Playwright's new_context() expects, None if there are none.
+
+        The origin is the target itself, so the browser only answers a
+        credential challenge from that origin and never sends them to
+        another host. Without this the headless browser gets a 401 on a
+        target protected by HTTP authentication, whether the credentials
+        came from --auth-user or from the userinfo of the base URL.
+        """
+        if not self.http_credential:
+            return None
+        parts = urlparse(self.base_request.url)
+        return {
+            "username": self.http_credential.username,
+            "password": self.http_credential.password,
+            "origin": f"{parts.scheme}://{parts.netloc}",
+        }
 
     def for_third_party(self, url: str) -> "CrawlerConfiguration":
         """Configuration for requests to a host which is not the target (databases, endpoints, crash reports).

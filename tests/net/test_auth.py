@@ -17,7 +17,7 @@ from wapitiCore.net.auth import (
     load_form_script,
     check_http_auth
 )
-from wapitiCore.net.classes import CrawlerConfiguration, FormCredential, RawCredential
+from wapitiCore.net.classes import CrawlerConfiguration, FormCredential, HttpCredential, RawCredential
 from wapitiCore.net import Request
 from wapitiCore.net.scope import Scope
 
@@ -296,6 +296,30 @@ async def run(crawler_configuration, form_credential, headless):
     async def test_check_http_auth_failure(self, crawler_configuration):
         respx.get(crawler_configuration.base_request.url).mock(return_value=httpx.Response(401))
         assert await check_http_auth(crawler_configuration) is False
+
+    @respx.mock
+    @pytest.mark.parametrize("status,expected", [(401, False), (403, True), (404, True)])
+    async def test_check_http_auth_url_credentials_only_abort_on_401(self, status, expected):
+        """Credentials from the base URL itself: only a 401 aborts the scan."""
+        configuration = CrawlerConfiguration(
+            Request("http://example.com/"),
+            http_credential=HttpCredential("user", "secret", from_url=True),
+        )
+        respx.get(configuration.base_request.url).mock(return_value=httpx.Response(status))
+        assert await check_http_auth(configuration) is expected
+
+
+def test_browser_http_credentials_origin_is_the_target():
+    configuration = CrawlerConfiguration(
+        Request("https://example.com:8443/app/"),
+        http_credential=HttpCredential("user", "secret"),
+    )
+    assert configuration.browser_http_credentials() == {
+        "username": "user",
+        "password": "secret",
+        "origin": "https://example.com:8443",
+    }
+    assert CrawlerConfiguration(Request("http://example.com/")).browser_http_credentials() is None
 
 
 def login_page_posting_to(action: str) -> str:

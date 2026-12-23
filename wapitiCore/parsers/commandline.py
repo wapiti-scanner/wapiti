@@ -19,6 +19,7 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import argparse
 from typing import Optional
+from urllib.parse import unquote, urlparse, urlunparse
 
 from wapitiCore import WAPITI_VERSION
 from wapitiCore.controller.exceptions import InvalidOptionValue
@@ -538,13 +539,39 @@ def add_authentication_arguments(parser: argparse.ArgumentParser):
     )
 
 
+def url_without_credentials(url: str, args: Optional[argparse.Namespace] = None) -> str:
+    """Remove userinfo (user:password@) from url, keeping it as the HTTP credentials.
+
+    The credentials embedded in the base URL become --auth-user/--auth-password on args,
+    unless those options were given explicitly. The URL itself must not keep them: the
+    scope, the requests and the cookie code all derive the host from the netloc, and
+    http.cookiejar would take "user:password@host" as the host, so no saved cookie
+    would ever be sent (and the password would end up in the cookie file).
+    """
+    parts = urlparse(url)
+    if parts.username is None:
+        return url
+
+    if args is not None and parts.username and "http_user" not in args and "http_password" not in args:
+        # An empty user name (http://@host/) is stripped like the rest of the
+        # userinfo but sets no credentials: it would send "Authorization: Basic Og=="
+        args.http_user = unquote(parts.username)
+        args.http_credentials_from_url = True
+        args.http_password = unquote(parts.password or "")
+
+    return urlunparse(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+
+
 def http_credential_from_args(args: argparse.Namespace) -> Optional[HttpCredential]:
     """The HTTP credentials given by --auth-user/--auth-password, None if there are none."""
     if ("http_user" in args) != ("http_password" in args):
         raise InvalidOptionValue("--auth-user and --auth-password", "Both options are required when one is used")
 
     if "http_user" in args:
-        return HttpCredential(args.http_user, args.http_password, args.auth_method)
+        return HttpCredential(
+            args.http_user, args.http_password, args.auth_method,
+            from_url=getattr(args, "http_credentials_from_url", False),
+        )
 
     return None
 
