@@ -5,7 +5,7 @@ import httpx
 
 from wapitiCore.attack.modules.passive.mod_unsecure_password import ModuleUnsecurePassword
 from wapitiCore.definitions.cleartext_password_submission import CleartextPasswordSubmissionFinding
-from wapitiCore.language.vulnerability import HIGH_LEVEL
+from wapitiCore.language.vulnerability import HIGH_LEVEL, MEDIUM_LEVEL
 from wapitiCore.net import Request, Response
 
 # Patch log_red to avoid polluting test output
@@ -38,7 +38,7 @@ def module():
 
 
 @pytest.mark.parametrize(
-    "url,html_content,expected_count",
+    "url,html_content,expected_count,expected_severity",
     [
         # 1) HTTP form with password field -> should report 1 vulnerability
         (
@@ -48,6 +48,7 @@ def module():
                    <input type="submit" />
                </form>""",
             1,
+            HIGH_LEVEL,
         ),
         # 2) HTTPS form with password field -> no vulnerability
         (
@@ -56,18 +57,58 @@ def module():
                    <input type="password" name="pwd" />
                </form>""",
             0,
+            None,
         ),
-        # 3) HTTP form without password field -> no vulnerability
+        # 3) HTTPS page whose form submits to HTTP -> password sent in clear text
+        (
+            URL_HTTPS,
+            """<form action="http://example.com/login" method="post">
+                   <input type="password" name="pwd" />
+               </form>""",
+            1,
+            HIGH_LEVEL,
+        ),
+        # 4) HTTP page whose form submits to HTTPS -> the password is not sent
+        #    in clear text, but the form itself can be tampered with (SSLStrip)
+        (
+            URL_HTTP,
+            """<form action="https://example.com/login" method="post">
+                   <input type="password" name="pwd" />
+               </form>""",
+            1,
+            MEDIUM_LEVEL,
+        ),
+        # 5) HTTP page with a javascript: action -> iter_forms() gives an empty
+        #    target, fall back to the scheme of the page
+        (
+            URL_HTTP,
+            """<form action="javascript:login()" method="post">
+                   <input type="password" name="pwd" />
+               </form>""",
+            1,
+            HIGH_LEVEL,
+        ),
+        # 6) HTTPS page with a javascript: action -> same fallback, no finding
+        (
+            URL_HTTPS,
+            """<form action="javascript:login()" method="post">
+                   <input type="password" name="pwd" />
+               </form>""",
+            0,
+            None,
+        ),
+        # 7) HTTP form without password field -> no vulnerability
         (
             URL_HTTP,
             """<form action="/search" method="get">
                    <input type="text" name="q" />
                </form>""",
             0,
+            None,
         ),
     ],
 )
-def test_module_unsecure_password(module, url, html_content, expected_count):
+def test_module_unsecure_password(module, url, html_content, expected_count, expected_severity):
     req, resp = create_mock_objects(url, html_content)
     vulns = list(module.analyze(req, resp))
 
@@ -75,7 +116,7 @@ def test_module_unsecure_password(module, url, html_content, expected_count):
     if expected_count > 0:
         v = vulns[0]
         assert v.finding_class == CleartextPasswordSubmissionFinding
-        assert v.severity == HIGH_LEVEL
+        assert v.severity == expected_severity
         assert "Password field" in v.info
 
 
@@ -127,3 +168,54 @@ def test_module_unsecure_password_multiple_fields(module):
     assert len(vulns) == 2
     names = [v.parameter for v in vulns]
     assert {"pwd1", "pwd2"} == set(names)
+
+
+def test_module_unsecure_password_formaction_to_http(module):
+    """A submit button formaction to HTTP sends the password in clear text,
+    even when the form action itself is HTTPS."""
+    html = """<form action="https://example.com/login" method="post">
+                 <input type="password" name="pwd" />
+                 <input type="submit" formaction="http://example.com/login" />
+              </form>"""
+    req, resp = create_mock_objects(URL_HTTPS, html)
+    assert len(list(module.analyze(req, resp))) == 1
+
+
+def test_module_unsecure_password_https_page_to_http_names_the_target(module):
+    """The finding must name the HTTP target, not only the HTTPS page URL."""
+    html = """<form action="http://example.com/login" method="post">
+                 <input type="password" name="pwd" />
+              </form>"""
+    req, resp = create_mock_objects(URL_HTTPS, html)
+    vulns = list(module.analyze(req, resp))
+    assert len(vulns) == 1
+    assert vulns[0].severity == HIGH_LEVEL
+    assert "http://example.com/login" in vulns[0].info
+    assert URL_HTTPS in vulns[0].info
+
+
+def test_module_unsecure_password_target_with_braces(module):
+    """A form target holding braces comes from the scanned page: it must be
+    reported as-is, not read as a format placeholder (KeyError)."""
+    html = """<form action="/users/{id}" method="post">
+                 <input type="password" name="pwd" />
+              </form>"""
+    req, resp = create_mock_objects(URL_HTTP, html)
+    vulns = list(module.analyze(req, resp))
+    assert len(vulns) == 1
+    assert vulns[0].severity == HIGH_LEVEL
+    assert "{id}" in vulns[0].info
+
+
+def test_module_unsecure_password_https_form_does_not_hide_http_form(module):
+    """On an HTTP page, an HTTPS form (medium) followed by an HTTP form
+    (high) with the same method and field name must report both."""
+    html = """<form action="https://example.com/login" method="post">
+                 <input type="password" name="pwd" />
+              </form>
+              <form action="http://example.com/login" method="post">
+                 <input type="password" name="pwd" />
+              </form>"""
+    req, resp = create_mock_objects(URL_HTTP, html)
+    vulns = list(module.analyze(req, resp))
+    assert [v.severity for v in vulns] == [MEDIUM_LEVEL, HIGH_LEVEL]
