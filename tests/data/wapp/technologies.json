@@ -1,0 +1,799 @@
+{
+  "Affiliate B": {
+    "cats": [
+      71,
+      36
+    ],
+    "description": "Affiliate B is an advertising system that allows site operators (HP, blogs, e-mail newsletters, etc.) to place advertiser advertisements on their own sites.",
+    "dom": "img[src*='www.afi-b.com']",
+    "icon": "Affiliate B.svg",
+    "scriptSrc": "t\\.afi-b\\.com",
+    "website": "https://affiliate-b.com"
+  },
+  "Amazon Associates": {
+    "cats": [
+      71
+    ],
+    "description": "Amazon Associates is an affiliate marketing program that allows website owners and bloggers to create links and earn referral fees when customers click through and buy products from Amazon.",
+    "dom": {
+      "a[href*='amazon.com']": {
+        "attributes": {
+          "href": "^https?://amazon.com.+&tag="
+        }
+      },
+      "a[href*='amzn.to']": {
+        "attributes": {
+          "href": ""
+        }
+      }
+    },
+    "icon": "Amazon.svg",
+    "saas": true,
+    "scriptSrc": "\\.associates-amazon\\.com",
+    "website": "https://affiliate-program.amazon.com"
+  },
+  "Apache HTTP Server": {
+    "cats": [
+      22
+    ],
+    "cpe": "cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*",
+    "description": "Apache is a free and open-source cross-platform web server software.",
+    "headers": {
+      "Server": "(?:Apache(?:$|/([\\d.]+)|[^/-])|(?:^|\\b)HTTPD)\\;version:\\1"
+    },
+    "icon": "Apache.svg",
+    "oss": true,
+    "website": "https://httpd.apache.org/"
+  },
+  "Astra": {
+    "cats": [
+      80
+    ],
+    "description": "Astra is a fast, lightweight, and highly customizable WordPress Theme.",
+    "dom": {
+      "link[href*='themes/astra']": {
+        "attributes": {
+          "href": "astra\\S*\\.css(?:\\?ver=([0-9.]+))?\\;version:\\1"
+        }
+      },
+      "style[id*='astra-theme'], body[class*='astra-'], script[id*='astra-']": {
+        "text": ""
+      }
+    },
+    "icon": "Astra.svg",
+    "pricing": [
+      "low",
+      "freemium"
+    ],
+    "requires": "WordPress",
+    "scriptSrc": "themes/astra\\S*\\.js(?:\\?ver=([0-9.]+))?\\;version:\\1",
+    "website": "https://wpastra.com/"
+  },
+  "Astra Widgets": {
+    "cats": [
+      87,
+      5
+    ],
+    "description": "Astra Widgets is a handy little free plugin that lets you display address, list icons or social profiles within the Astra Theme.",
+    "dom": {
+      "link[href*='/wp-content/plugins/astra-widgets/']": {
+        "attributes": {
+          "href": "/wp-content/plugins/astra-widgets/.+\\.css(?:\\?ver=(\\d+(?:\\.\\d+)+))?\\;version:\\1"
+        }
+      }
+    },
+    "icon": "Astra.svg",
+    "pricing": [
+      "freemium"
+    ],
+    "requires": [
+      "WordPress",
+      "Astra"
+    ],
+    "website": "https://wpastra.com/did-you-know-astra-is-widget-ready"
+  },
+  "Atlassian FishEye": {
+    "cats": [
+      47
+    ],
+    "cookies": {
+      "FESESSIONID": ""
+    },
+    "cpe": "cpe:2.3:a:atlassian:fisheye:*:*:*:*:*:*:*:*",
+    "html": "<title>(?:Log in to )?FishEye (?:and Crucible )?([\\d.]+)?</title>\\;version:\\1",
+    "icon": "Atlassian FishEye.svg",
+    "website": "https://www.atlassian.com/software/fisheye/overview/"
+  },
+  "Backdrop": {
+    "cats": [
+      1
+    ],
+    "cpe": "cpe:2.3:a:backdropcms:backdrop:*:*:*:*:*:*:*:*",
+    "description": "Backdrop is an open-source content management system (CMS) derived from Drupal 7, offering a user-friendly interface, customisable content types, taxonomies, views, theming capabilities, extensibility through modules, and regular security updates.",
+    "excludes": [
+      "Drupal",
+      "Drupal Multisite"
+    ],
+    "headers": {
+      "X-Backdrop-Cache": "",
+      "X-Generator": "^Backdrop CMS(?:\\s([\\d.]+))?\\;version:\\1"
+    },
+    "icon": "Backdrop.svg",
+    "implies": "PHP",
+    "js": {
+      "Backdrop": ""
+    },
+    "meta": {
+      "generator": "^Backdrop CMS(?:\\s([\\d.]+))?\\;version:\\1"
+    },
+    "oss": true,
+    "website": "https://backdropcms.org"
+  },
+  "Cart Functionality": {
+    "cats": [
+      6
+    ],
+    "description": "Websites that have a shopping cart or checkout page, either using a known ecommerce platform or a custom solution.",
+    "dom": [
+      "a[href*='/cart']",
+      "a[href*='/order']",
+      "a[href*='/basket']",
+      "a[href*='/trolley']",
+      "a[href*='/bag/']",
+      "a[href*='/shoppingbag']",
+      "a[href*='/checkout']",
+      "a[href*='/winkelwagen']",
+      "[aria-controls='cart']",
+      "[class*='shopping-bag']",
+      "[class*='shopping-cart']",
+      "[class*='checkout']",
+      "[class*='winkelwagen']"
+    ],
+    "icon": "Cart-generic.svg",
+    "js": {
+      "google_tag_params.ecomm_pagetype": ""
+    },
+    "scriptSrc": [
+      "googlecommerce\\.com/trustedstores/api/js"
+    ],
+    "url": "/(?:cart|order|basket|trolley|bag|shoppingbag|checkout)",
+    "website": "https://www.wappalyzer.com/technologies/ecommerce/cart-functionality"
+  },
+  "Chart.js": {
+    "cats": [
+      25
+    ],
+    "description": "Chart.js is an open-source JavaScript library that allows you to draw different types of charts by using the HTML5 canvas element.",
+    "icon": "Chart.js.svg",
+    "js": {
+      "Chart": "\\;confidence:50",
+      "Chart.defaults.doughnut": "",
+      "chart.ctx.bezierCurveTo": ""
+    },
+    "scriptSrc": [
+      "/Chart(?:\\.bundle)?(?:\\.min)?\\.js\\;confidence:75",
+      "chartjs\\.org/dist/([\\d.]+(?:-[^/]+)?|master|latest)/Chart.*\\.js\\;version:\\1",
+      "cdnjs\\.cloudflare\\.com/ajax/libs/Chart\\.js/([\\d.]+(?:-[^/]+)?)/Chart.*\\.js\\;version:\\1",
+      "cdn\\.jsdelivr\\.net/(?:npm|gh/chartjs)/chart\\.js@([\\d.]+(?:-[^/]+)?|latest)/dist/Chart.*\\.js\\;version:\\1"
+    ],
+    "website": "https://www.chartjs.org"
+  },
+  "Cherokee": {
+    "cats": [
+      22
+    ],
+    "cpe": "cpe:2.3:a:cherokee-project:cherokee:*:*:*:*:*:*:*:*",
+    "headers": {
+      "Server": "^Cherokee(?:/([\\d.]+))?\\;version:\\1"
+    },
+    "icon": "Cherokee.png",
+    "website": "https://www.cherokee-project.com"
+  },
+  "CodeIgniter": {
+    "cats": [
+      18
+    ],
+    "cookies": {
+      "ci_csrf_token": "^(.+)$\\;version:\\1?2+:",
+      "ci_session": "",
+      "exp_last_activity": "",
+      "exp_tracker": ""
+    },
+    "cpe": "cpe:2.3:a:codeigniter:codeigniter:*:*:*:*:*:*:*:*",
+    "html": "<input[^>]+name=\"ci_csrf_token\"\\;version:2+",
+    "icon": "CodeIgniter.png",
+    "implies": "PHP",
+    "website": "https://codeigniter.com"
+  },
+  "D3": {
+    "cats": [
+      25
+    ],
+    "cpe": "cpe:2.3:a:d3.js_project:d3.js:*:*:*:*:*:*:*:*",
+    "description": "D3.js is a JavaScript library for producing dynamic, interactive data visualisations in web browsers.",
+    "icon": "D3.png",
+    "js": {
+      "d3.version": "^(.+)$\\;version:\\1"
+    },
+    "scriptSrc": "/d3(?:\\. v\\d+)?(?:\\.min)?\\.js",
+    "website": "https://d3js.org"
+  },
+  "Django": {
+    "cats": [
+      18
+    ],
+    "cookies": {
+      "django_language": ""
+    },
+    "cpe": "cpe:2.3:a:djangoproject:django:*:*:*:*:*:*:*:*",
+    "description": "Django is a Python-based free and open-source web application framework.",
+    "html": "(?:powered by <a[^>]+>Django ?([\\d.]+)?<\\/a>|<input[^>]*name=[\"']csrfmiddlewaretoken[\"'][^>]*>)\\;version:\\1",
+    "icon": "Django.png",
+    "implies": "Python",
+    "js": {
+      "__admin_media_prefix__": "",
+      "django": ""
+    },
+    "oss": true,
+    "website": "https://djangoproject.com"
+  },
+  "Drupal": {
+    "cats": [
+      1
+    ],
+    "cpe": "cpe:2.3:a:drupal:drupal:*:*:*:*:*:*:*:*",
+    "description": "Drupal is a free and open-source web content management framework.",
+    "headers": {
+      "Expires": "19 Nov 1978",
+      "X-Drupal-Cache": "",
+      "X-Generator": "^Drupal(?:\\s([\\d.]+))?\\;version:\\1"
+    },
+    "html": "<(?:link|style)[^>]+\"/sites/(?:default|all)/(?:themes|modules)/",
+    "icon": "Drupal.svg",
+    "implies": "PHP",
+    "js": {
+      "Drupal": ""
+    },
+    "meta": {
+      "generator": "^Drupal(?:\\s([\\d.]+))?\\;version:\\1"
+    },
+    "oss": true,
+    "scriptSrc": "drupal\\.js",
+    "scripts": "drupal_internal__nid",
+    "website": "https://www.drupal.org/"
+  },
+  "Drupal Multisite": {
+    "cats": [
+      88
+    ],
+    "description": "Drupal Multisite enables separate, independent sites to be served from a single codebase.",
+    "dom": {
+      "figure[style*='/sites/']": {
+        "attributes": {
+          "style": "/sites/(?!(?:default|all)/).*/(?:files|themes|modules)/"
+        }
+      },
+      "img[src*='/sites/'], img[srcset*='/sites/'], source[srcset*='/sites/']": {
+        "attributes": {
+          "src": "/sites/(?!(?:default|all)/).*/(?:files|themes|modules)/",
+          "srcset": "/sites/(?!(?:default|all)/).*/(?:files|themes|modules)/"
+        }
+      },
+      "style": {
+        "text": "/sites/(?!(?:default|all)/).*/(?:files|themes|modules)/"
+      }
+    },
+    "icon": "Drupal.svg",
+    "oss": true,
+    "requires": "Drupal",
+    "scriptSrc": [
+      "/sites/(?!(?:default|all)/).*/(?:files|themes|modules)/"
+    ],
+    "website": "https://www.drupal.org/docs/multisite-drupal"
+  },
+  "GLPI": {
+    "cats": [
+      18,
+      53
+    ],
+    "cpe": "cpe:2.3:a:glpi-project:glpi:*:*:*:*:*:*:*:* ",
+    "description": "GLPI is an open-source IT Asset Management, issue tracking and service desk system.",
+    "dom": {
+      "div[id*='footer-login'] > a": {
+        "text": "GLPI\\s+version\\s+([\\d\\.]+)\\;version:\\1"
+      },
+      "input[name='_glpi_csrf_token']": {
+        "exists": ""
+      }
+    },
+    "icon": "GLPI.png",
+    "implies": "PHP",
+    "js": {
+      "glpiUnsavedFormChanges": ""
+    },
+    "meta": {
+      "glpi:csrf_token": ""
+    },
+    "oss": true,
+    "pricing": [
+      "mid",
+      "recurring"
+    ],
+    "scriptSrc": "//.*glpi.+common\\.min\\.js\\?v=(\\d+\\.\\d+\\.\\d+)\\;version:\\1",
+    "website": "https://glpi-project.org"
+  },
+  "Ghost": {
+    "cats": [
+      1,
+      11
+    ],
+    "description": "Ghost is a powerful app for new-media creators to publish, share, and grow a business around their content.",
+    "headers": {
+      "X-Ghost-Cache-Status": ""
+    },
+    "icon": "Ghost.svg",
+    "implies": "Node.js",
+    "meta": {
+      "generator": "Ghost(?:\\s([\\d.]+))?\\;version:\\1"
+    },
+    "website": "https://ghost.org"
+  },
+  "Highcharts": {
+    "cats": [
+      25
+    ],
+    "description": "Highcharts is a charting library written in pure JavaScript, for adding interactive charts to a website or web application. Highcharts meets accessibility standards and works with Python, Angular, React, iOS, Android, and more.",
+    "html": "<svg[^>]*><desc>Created with Highcharts ([\\d.]*)\\;version:\\1",
+    "icon": "Highcharts.svg",
+    "js": {
+      "Highcharts": "",
+      "Highcharts.version": "^(.+)$\\;version:\\1"
+    },
+    "scriptSrc": "highcharts.*\\.js",
+    "website": "https://www.highcharts.com"
+  },
+  "Hugo": {
+    "cats": [
+      57
+    ],
+    "description": "Hugo is an open-source static site generator written in Go.",
+    "dom": {
+      "a[href*='hugo.']": {
+        "attributes": {
+          "href": "(?:go)?hugo(?:\\..+)?\\.(?:com|io)\\;confidence:0"
+        },
+        "text": "Hugo\\;confidence:99"
+      }
+    },
+    "icon": "Hugo.svg",
+    "meta": {
+      "generator": "Hugo ([\\d.]+)?\\;version:\\1"
+    },
+    "oss": true,
+    "website": "https://gohugo.io"
+  },
+  "IIS": {
+    "cats": [
+      22
+    ],
+    "cpe": "cpe:2.3:a:microsoft:internet_information_server:*:*:*:*:*:*:*:*",
+    "description": "Internet Information Services (IIS) is an extensible web server software created by Microsoft for use with the Windows NT family.",
+    "headers": {
+      "Server": "^(?:Microsoft-)?IIS(?:/([\\d.]+))?\\;version:\\1"
+    },
+    "icon": "Microsoft.svg",
+    "implies": "Windows Server",
+    "website": "https://www.iis.net"
+  },
+  "Joomla": {
+    "cats": [
+      1
+    ],
+    "cpe": "cpe:2.3:a:joomla:joomla:*:*:*:*:*:*:*:*",
+    "description": "Joomla is a free and open-source content management system for publishing web content.",
+    "headers": {
+      "X-Content-Encoded-By": "Joomla! ([\\d.]+)\\;version:\\1"
+    },
+    "html": "(?:<div[^>]+id=\"wrapper_r\"|<(?:link|script)[^>]+(?:feed|components)/com_|<table[^>]+class=\"pill)\\;confidence:50",
+    "icon": "Joomla.svg",
+    "implies": "PHP",
+    "js": {
+      "Joomla": "",
+      "jcomments": ""
+    },
+    "meta": {
+      "generator": "Joomla!(?: ([\\d.]+))?\\;version:\\1"
+    },
+    "oss": true,
+    "url": "option=com_",
+    "website": "https://www.joomla.org/"
+  },
+  "Laravel": {
+    "cats": [
+      18
+    ],
+    "cookies": {
+      "laravel_session": ""
+    },
+    "cpe": "cpe:2.3:a:laravel:laravel:*:*:*:*:*:*:*:*",
+    "description": "Laravel is a free, open-source PHP web framework.",
+    "icon": "Laravel.svg",
+    "implies": "PHP",
+    "js": {
+      "Laravel": ""
+    },
+    "oss": true,
+    "website": "https://laravel.com"
+  },
+  "Microsoft ASP.NET": {
+    "cats": [
+      18
+    ],
+    "cookies": {
+      "ASP.NET_SessionId": "",
+      "ASPSESSION": ""
+    },
+    "cpe": "cpe:2.3:a:microsoft:asp.net:*:*:*:*:*:*:*:*",
+    "description": "ASP.NET is an open-source, server-side web-application framework designed for web development to produce dynamic web pages.",
+    "headers": {
+      "X-AspNet-Version": "(.+)\\;version:\\1",
+      "X-Powered-By": "^ASP\\.NET",
+      "set-cookie": "\\.AspNetCore"
+    },
+    "html": "<input[^>]+name=\"__VIEWSTATE",
+    "icon": "Microsoft ASP.NET.svg",
+    "url": "\\.aspx?(?:$|\\?)",
+    "website": "https://www.asp.net"
+  },
+  "Microsoft SharePoint": {
+    "cats": [
+      1
+    ],
+    "cpe": "cpe:2.3:a:microsoft:sharepoint_server:*:*:*:*:*:*:*:*",
+    "description": "SharePoint is a cloud-based collaborative platform to manage and share content.",
+    "headers": {
+      "MicrosoftSharePointTeamServices": "^(.+)$\\;version:\\1",
+      "SPRequestGuid": "",
+      "SharePointHealthScore": "",
+      "X-SharePointHealthScore": ""
+    },
+    "icon": "Microsoft SharePoint.png",
+    "js": {
+      "SPDesignerProgID": "",
+      "_spBodyOnLoadCalled": ""
+    },
+    "meta": {
+      "generator": "Microsoft SharePoint"
+    },
+    "pricing": [
+      "low"
+    ],
+    "saas": true,
+    "website": "https://sharepoint.microsoft.com"
+  },
+  "MySQL": {
+    "cats": [
+      34
+    ],
+    "cpe": "cpe:2.3:a:mysql:mysql:*:*:*:*:*:*:*:*",
+    "description": "MySQL is an open-source relational database management system.",
+    "icon": "MySQL.svg",
+    "website": "https://mysql.com"
+  },
+  "Nginx": {
+    "cats": [
+      22,
+      64
+    ],
+    "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+    "description": "Nginx is a web server that can also be used as a reverse proxy, load balancer, mail proxy and HTTP cache.",
+    "headers": {
+      "Server": "nginx(?:/([\\d.]+))?\\;version:\\1",
+      "X-Fastcgi-Cache": ""
+    },
+    "icon": "Nginx.svg",
+    "website": "https://nginx.org/en"
+  },
+  "Node.js": {
+    "cats": [
+      27
+    ],
+    "cpe": "cpe:2.3:a:nodejs:node.js:*:*:*:*:*:*:*:*",
+    "description": "Node.js is an open-source, cross-platform, JavaScript runtime environment that executes JavaScript code outside a web browser.",
+    "icon": "Node.js.svg",
+    "website": "https://nodejs.org"
+  },
+  "Open Journal Systems": {
+    "cats": [
+      50
+    ],
+    "cookies": {
+      "OJSSID": ""
+    },
+    "cpe": "cpe:2.3:a:public_knowledge_project:open_journal_systems:*:*:*:*:*:*:*:*",
+    "description": "Open Journal Systems (OJS) is an open-source software application for managing and publishing scholarly journals.",
+    "icon": "Open Journal Systems.png",
+    "implies": "PHP",
+    "meta": {
+      "generator": "Open Journal Systems(?: ([\\d.]+))?\\;version:\\1"
+    },
+    "website": "https://pkp.sfu.ca/ojs"
+  },
+  "OpenCart": {
+    "cats": [
+      6,
+      1
+    ],
+    "cookies": {
+      "OCSESSID": ""
+    },
+    "cpe": "cpe:2.3:a:opencart:opencart:*:*:*:*:*:*:*:*",
+    "description": "OpenCart is a free and open-source ecommerce platform used for creating and managing online stores. It is written in PHP and uses a MySQL database to store information.",
+    "dom": "link[href*='catalog/view/theme/rgen-opencart/']",
+    "icon": "OpenCart.svg",
+    "implies": [
+      "PHP",
+      "MySQL"
+    ],
+    "oss": true,
+    "website": "https://www.opencart.com"
+  },
+  "Outlook Web App": {
+    "cats": [
+      30
+    ],
+    "cpe": "cpe:2.3:a:microsoft:outlook_web_access:*:*:*:*:*:*:*:*",
+    "description": "Outlook on the web is an information manager web app. It includes a web-based email client, a calendar tool, a contact manager, and a task manager.",
+    "headers": {
+      "X-OWA-Version": "([\\d\\.]+)?\\;version:\\1"
+    },
+    "html": "<link[^>]+/owa/auth/([\\d\\.]+)/themes/resources\\;version:\\1",
+    "icon": "Outlook.svg",
+    "implies": "Microsoft ASP.NET",
+    "js": {
+      "IsOwaPremiumBrowser": ""
+    },
+    "url": "/owa/auth/log(?:on|off)\\.aspx",
+    "website": "https://help.outlook.com"
+  },
+  "PHP": {
+    "cats": [
+      27
+    ],
+    "cookies": {
+      "PHPSESSID": ""
+    },
+    "cpe": "cpe:2.3:a:php:php:*:*:*:*:*:*:*:*",
+    "description": "PHP is a general-purpose scripting language used for web development.",
+    "headers": {
+      "Server": "php/?([\\d.]+)?\\;version:\\1",
+      "X-Powered-By": "^php/?([\\d.]+)?\\;version:\\1"
+    },
+    "icon": "PHP.svg",
+    "url": "\\.php(?:$|\\?)",
+    "website": "https://php.net"
+  },
+  "Planet": {
+    "cats": [
+      49
+    ],
+    "description": "Planet is a feed aggregator, which creates pages with entries from the original feeds in chronological order, most recent entries first.",
+    "icon": "Planet.png",
+    "meta": {
+      "generator": "^Planet(?:/([\\d.]+))?\\;version:\\1"
+    },
+    "website": "https://planetplanet.org"
+  },
+  "Progress WS_FTP": {
+    "cats": [
+      19
+    ],
+    "cpe": "cpe:2.3:a:progress:ws_ftp_server:*:*:*:*:*:*:*:*",
+    "description": "Progress WS_FTP is a file transfer client software developed by Progress Software Corporation, supporting FTP, FTPS, SFTP, and HTTPS protocols with features like drag-and-drop support, file synchronization, and encrypted data transmission.",
+    "dom": "form[name='formLogin'][action='login.aspx' i][id='formLogin']\\;confidence:40",
+    "icon": "Progress.svg",
+    "requires": "Microsoft ASP.NET",
+    "scriptSrc": "/ThinClient/(?:WTM|WebResource)(?:\\.axd|/public)\\;confidence:60",
+    "website": "https://www.progress.com/ws_ftp"
+  },
+  "Python": {
+    "cats": [
+      27
+    ],
+    "cpe": "cpe:2.3:a:python:python:*:*:*:*:*:*:*:*",
+    "description": "Python is an interpreted and general-purpose programming language.",
+    "headers": {
+      "Server": "(?:^|\\s)Python(?:/([\\d.]+))?\\;version:\\1"
+    },
+    "icon": "Python.png",
+    "website": "https://python.org"
+  },
+  "Sellacious": {
+    "cats": [
+      6
+    ],
+    "description": "Sellacious is an open-source ecommerce and marketplace platform for integrated POS and online stores.",
+    "dom": {
+      ".mod-sellacious-cart": {
+        "text": ""
+      }
+    },
+    "icon": "Sellacious.png",
+    "implies": "Joomla",
+    "js": {
+      "SellaciousViewCartAIO": ""
+    },
+    "oss": true,
+    "pricing": [
+      "low",
+      "recurring",
+      "freemium"
+    ],
+    "saas": true,
+    "website": "https://www.sellacious.com"
+  },
+  "SmugMug": {
+    "cats": [
+      7
+    ],
+    "description": "SmugMug is a paid image sharing, image hosting service, and online video platform on which users can upload photos and videos.",
+    "dom": {
+      ".sm-page-footer-copyright": {
+        "text": "SmugMug"
+      }
+    },
+    "headers": {
+      "Smug-CDN": ""
+    },
+    "icon": "SmugMug.svg",
+    "js": {
+      "_smugsp": ""
+    },
+    "pricing": [
+      "recurring",
+      "low"
+    ],
+    "saas": true,
+    "website": "https://www.smugmug.com"
+  },
+  "Wagtail": {
+    "cats": [
+      1
+    ],
+    "cpe": "cpe:2.3:a:torchbox:wagtail:*:*:*:*:*:*:*:*",
+    "description": "Wagtail is a Django content management system (CMS) focused on flexibility and user experience.",
+    "dom": {
+      "[data-block-key]": {
+        "attributes": {
+          "data-block-key": "^[a-z0-9]{5}$"
+        }
+      },
+      "[style*='images/']": {
+        "attributes": {
+          "style": "(?:\\.[a-z]+|/media)(?:/[\\w-]+)?/(?:original_images/[\\w-]+|images/[\\w-.]+\\.(?:(?:fill|max|min)-\\d+x\\d+(?:-c\\d+)?|(?:width|height|scale)-\\d+|original))\\."
+        }
+      },
+      "img[src*='images/']": {
+        "attributes": {
+          "src": "(?:\\.[a-z]+|/media)(?:/[\\w-]+)?/(?:original_images/[\\w-]+|images/[\\w-.]+\\.(?:(?:fill|max|min)-\\d+x\\d+(?:-c\\d+)?|(?:width|height|scale)-\\d+|original))\\."
+        }
+      },
+      "img[srcset*='images/'], source[srcset*='images/']": {
+        "attributes": {
+          "srcset": "(?:\\.[a-z]+|/media)(?:/[\\w-]+)?/(?:original_images/[\\w-]+|images/[\\w-.]+\\.(?:(?:fill|max|min)-\\d+x\\d+(?:-c\\d+)?|(?:width|height|scale)-\\d+|original))\\."
+        }
+      },
+      "meta[content*='images/']": {
+        "attributes": {
+          "content": "(?:\\.[a-z]+|/media)(?:/[\\w-]+)?/(?:original_images/[\\w-]+|images/[\\w-.]+\\.(?:(?:fill|max|min)-\\d+x\\d+(?:-c\\d+)?|(?:width|height|scale)-\\d+|original))\\."
+        }
+      },
+      "style, script": {
+        "text": "(?:\\.[a-z]+|/media)(?:/[\\w-]+)?/(?:original_images/[\\w-]+|images/[\\w-.]+\\.(?:(?:fill|max|min)-\\d+x\\d+(?:-c\\d+)?|(?:width|height|scale)-\\d+|original))\\."
+      },
+      "video[poster*='images/']": {
+        "attributes": {
+          "poster": "(?:\\.[a-z]+|/media)(?:/[\\w-]+)?/(?:original_images/[\\w-]+|images/[\\w-.]+\\.(?:(?:fill|max|min)-\\d+x\\d+(?:-c\\d+)?|(?:width|height|scale)-\\d+|original))\\."
+        }
+      }
+    },
+    "icon": "Wagtail.svg",
+    "implies": [
+      "Django",
+      "Python"
+    ],
+    "oss": true,
+    "website": "https://wagtail.org"
+  },
+  "Windows Server": {
+    "cats": [
+      28
+    ],
+    "description": "Windows Server is a brand name for a group of server operating systems.",
+    "headers": {
+      "Server": "Win32|Win64"
+    },
+    "icon": "WindowsServer.png",
+    "website": "https://microsoft.com/windowsserver"
+  },
+  "WooCommerce": {
+    "cats": [
+      6,
+      87
+    ],
+    "description": "WooCommerce is an open-source ecommerce plugin for WordPress.",
+    "dom": ".woocommerce, .woocommerce-no-js, link[rel*='woocommerce']",
+    "icon": "WooCommerce.svg",
+    "js": {
+      "woocommerce_params": ""
+    },
+    "meta": {
+      "generator": "WooCommerce ([\\d.]+)\\;version:\\1"
+    },
+    "oss": true,
+    "requires": "WordPress",
+    "scriptSrc": [
+      "woocommerce",
+      "/woocommerce(?:\\.min)?\\.js(?:\\?ver=([0-9.]+))?\\;version:\\1"
+    ],
+    "website": "https://woocommerce.com"
+  },
+  "WordPress": {
+    "cats": [
+      1,
+      11
+    ],
+    "cpe": "cpe:2.3:a:wordpress:wordpress:*:*:*:*:*:*:*:*",
+    "description": "WordPress is a free and open-source content management system written in PHP and paired with a MySQL or MariaDB database. Features include a plugin architecture and a template system.",
+    "headers": {
+      "X-Pingback": "/xmlrpc\\.php$",
+      "link": "rel=\"https://api\\.w\\.org/\""
+    },
+    "html": [
+      "<link rel=[\"']stylesheet[\"'] [^>]+/wp-(?:content|includes)/",
+      "<link[^>]+s\\d+\\.wp\\.com"
+    ],
+    "icon": "WordPress.svg",
+    "implies": [
+      "PHP",
+      "MySQL"
+    ],
+    "js": {
+      "wp_username": ""
+    },
+    "meta": {
+      "generator": "^WordPress(?: ([\\d.]+))?\\;version:\\1",
+      "shareaholic:wp_version": ""
+    },
+    "oss": true,
+    "pricing": [
+      "low",
+      "recurring",
+      "freemium"
+    ],
+    "saas": true,
+    "scriptSrc": [
+      "/wp-(?:content|includes)/",
+      "wp-embed\\.min\\.js"
+    ],
+    "website": "https://wordpress.org"
+  },
+  "jQuery": {
+    "cats": [
+      59
+    ],
+    "cpe": "cpe:2.3:a:jquery:jquery:*:*:*:*:*:*:*:*",
+    "description": "jQuery is a JavaScript library which is a free, open-source software designed to simplify HTML DOM tree traversal and manipulation, as well as event handling, CSS animation, and Ajax.",
+    "icon": "jQuery.svg",
+    "js": {
+      "$.fn.jquery": "([\\d.]+)\\;version:\\1",
+      "jQuery.fn.jquery": "([\\d.]+)\\;version:\\1"
+    },
+    "scriptSrc": [
+      "jquery",
+      "/jquery(?:-(\\d+\\.\\d+\\.\\d+))[/.-]\\;version:\\1",
+      "/(\\d+\\.\\d+\\.\\d+)/jquery[/.-][^u]\\;version:\\1"
+    ],
+    "website": "https://jquery.com"
+  }
+}
