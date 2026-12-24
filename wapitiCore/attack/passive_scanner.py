@@ -1,10 +1,11 @@
 from importlib import import_module
 from pathlib import Path
-from typing import Dict
+from traceback import extract_tb
+from typing import Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
 from wapitiCore.attack.active_scanner import module_to_class_name
-from wapitiCore.attack.attack import Attack
 from wapitiCore.attack.modules.core import ModuleActivationSettings
+from wapitiCore.attack.modules.passive.base import PassiveModule
 from wapitiCore.main.log import log_blue, logging
 from wapitiCore.model.vulnerability import VulnerabilityInstance
 from wapitiCore.net import Request, Response
@@ -14,13 +15,18 @@ from wapitiCore.net.sql_persister import SqlPersister
 # before decoding the body.
 BINARY_CONTENT_TYPES = ("image/", "audio/", "video/", "font/", "application/octet-stream")
 
+# Called with the exception raised by a passive module, the name of the module and the analysed request
+ModuleErrorHandler = Callable[[Exception, str, Request], Awaitable[None]]
+
 
 class PassiveScanner:
     def __init__(self, persister: SqlPersister):
         self._persister = persister
-        self._modules: Dict[str, Attack] = {}
+        self._modules: Dict[str, PassiveModule] = {}
         self._activated_modules: ModuleActivationSettings = {}
         self._state_restored = False
+        self._error_handler: Optional[ModuleErrorHandler] = None
+        self._known_errors: Set[Tuple[str, str, Tuple[Tuple[str, int], ...]]] = set()
         self._load_modules()
 
     def _load_modules(self):
@@ -48,13 +54,53 @@ class PassiveScanner:
     def set_modules(self, module_options: ModuleActivationSettings):
         self._activated_modules = module_options
 
+    def set_error_handler(self, handler: ModuleErrorHandler):
+        """Set the coroutine function called when a module crashes (it sends the crash report)"""
+        self._error_handler = handler
+
+    async def _run_module(self, module_name: str, module: PassiveModule, request: Request, response: Response):
+        findings: List[VulnerabilityInstance] = []
+        new_crash: Optional[Exception] = None
+        try:
+            for vulnerability in module.analyze(request, response):
+                findings.append(vulnerability)
+        except Exception as exception:  # pylint: disable=broad-except
+            # As for attack modules: a bug in a module is reported and doesn't stop the scan
+            if self._log_module_error(exception, module_name, request):
+                new_crash = exception
+
+        # Outside the try block: an error of the persister is not a crash of the module
+        for vulnerability in findings:
+            await self._record_vulnerability_instance(vulnerability, module_name)
+
+        # Sent last: the findings are already saved if the scan is interrupted during the upload
+        if new_crash is not None and self._error_handler is not None:
+            await self._error_handler(new_crash, module_name, request)
+
+    def _log_module_error(self, exception: Exception, module_name: str, request: Request) -> bool:
+        """Display the crash of a module and tell if it is the first time this bug is met.
+
+        A passive module sees every response: the same bug can come back on each page, one report is enough.
+        The whole call stack identifies a bug, as different ones can end on the same line of a shared function."""
+        stack = tuple((frame.filename, frame.lineno) for frame in extract_tb(exception.__traceback__))
+        error_key = (module_name, type(exception).__name__, stack)
+        if error_key in self._known_errors:
+            logging.error(
+                "The same exception occurred again in passive module %s on %s: %s: %s",
+                module_name, request.url, type(exception).__name__, exception
+            )
+            return False
+
+        self._known_errors.add(error_key)
+        logging.error("An exception occurred in passive module %s", module_name, exc_info=exception)
+        return True
+
     async def scan(self, request: Request, response: Response):
         for passive_module_name, passive_module_instance in self._modules.items():
             if passive_module_instance.name not in self._activated_modules:
                 continue
 
-            for vulnerability in passive_module_instance.analyze(request, response):
-                await self._record_vulnerability_instance(vulnerability, passive_module_name)
+            await self._run_module(passive_module_name, passive_module_instance, request, response)
 
     async def scan_attack_response(self, request: Request, response: Response):
         """Run the body-analysing passive modules on a response produced by an active attack module.
@@ -79,8 +125,7 @@ class PassiveScanner:
             if not getattr(passive_module_instance, "scan_attack_responses", False):
                 continue
 
-            for vulnerability in passive_module_instance.analyze(request, response):
-                await self._record_vulnerability_instance(vulnerability, passive_module_name)
+            await self._run_module(passive_module_name, passive_module_instance, request, response)
 
     def log_summary(self):
         """Log, once at the end of the crawl, how many alerts each module suppressed.

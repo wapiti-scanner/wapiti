@@ -198,6 +198,32 @@ async def test_send_bug_report_success():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("bug_reporting, uploads", [(True, 1), (False, 0)])
+@respx.mock
+async def test_passive_module_crash_sends_a_bug_report(bug_reporting, uploads):
+    upload = respx.post("https://wapiti3.ovh/upload.php").mock(return_value=httpx.Response(200, content=b"UPLOAD_OK"))
+    passive_scanner = PassiveScanner(persister=MagicMock())
+    scanner = ActiveScanner(
+        MagicMock(), CrawlerConfiguration(Request("http://example.com/")), passive_scanner=passive_scanner
+    )
+    scanner.set_bug_reporting(bug_reporting)
+
+    module = MagicMock()
+    module.name = "broken"
+    module.analyze.side_effect = OverflowError("boom")
+    passive_scanner._modules = {"broken": module}
+    passive_scanner.set_modules({"broken": ["GET"]})
+
+    await passive_scanner.scan(Request("http://example.com/"), MagicMock())
+
+    assert upload.call_count == uploads
+    if uploads:
+        content = upload.calls.last.request.content
+        assert b"OverflowError: boom" in content
+        assert b"Occurred in broken" in content
+
+
+@pytest.mark.asyncio
 @respx.mock
 async def test_send_bug_report_keeps_scan_secrets():
     # Headers, cookies and HTTP credentials given for the target must not reach the crash report server
