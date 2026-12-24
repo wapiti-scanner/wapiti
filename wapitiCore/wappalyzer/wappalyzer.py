@@ -20,14 +20,29 @@
 import json
 import os
 import re
+import time
 import warnings
 from typing import Set, Dict, Any, Union, List
 from collections import defaultdict
+from itertools import product
+
+import regex
+import soupsieve
 from soupsieve.util import SelectorSyntaxError
 
 from wapitiCore.main.log import logging
 from wapitiCore.net.crawler import Response
 from wapitiCore.parsers.html_parser import Html
+
+
+# The time some patterns of the database need explodes on contents made for that: a few KB are enough to block a scan.
+# Limits in seconds, for a single search, then for all the applications on a page: patterns of the elements around the
+# HTML code (headers, scripts...), patterns of the HTML code, CSS selectors. The selectors need several minutes on
+# ordinary pages of 2 MB.
+SEARCH_TIMEOUT = 1.0
+ELEMENTS_TIMEOUT = 60.0
+HTML_TIMEOUT = 60.0
+SELECTORS_TIMEOUT = 300.0
 
 
 class ApplicationDataException(Exception):
@@ -221,12 +236,12 @@ class ApplicationData:
             if i == 0:
                 regex_params["application_pattern"] = expression
                 try:
-                    regex_params['regex'] = re.compile(expression, re.I)
-                except re.error as err:
+                    regex_params['regex'] = regex.compile(expression, regex.I)
+                except regex.error as err:
                     logging.debug("Caught '%s' while compiling regex `%s`", err, expression)
                     # regex that never matches:
                     # http://stackoverflow.com/a/1845097/413622
-                    regex_params['regex'] = re.compile(r'(?!x)x')
+                    regex_params['regex'] = regex.compile(r'(?!x)x')
             else:
                 splitted_param_pattern = expression.split(':')
                 if len(splitted_param_pattern) > 1:
@@ -284,13 +299,45 @@ def with_groups(func):
     return wrapper_func
 
 
-def extract_version(regex_params: Dict[str, Any], content: str) -> Set[str]:
+class LimitedSearch:
+    """Runs the patterns of the database with a time limit. A search that takes too long finds nothing."""
+
+    def __init__(self):
+        self._deadline = 0.0
+        self.skipped = 0
+
+    def restart(self, timeout: float):
+        self._deadline = time.monotonic() + timeout
+
+    @property
+    def expired(self) -> bool:
+        return time.monotonic() >= self._deadline
+
+    def _run(self, method, content: str, default):
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            return default
+        try:
+            return method(content, timeout=min(SEARCH_TIMEOUT, remaining))
+        except TimeoutError:
+            if remaining > SEARCH_TIMEOUT:
+                self.skipped += 1
+            return default
+
+    def search(self, pattern, content: str) -> bool:
+        return self._run(pattern.search, content, None) is not None
+
+    def findall(self, pattern, content: str) -> list:
+        return self._run(pattern.findall, content, [])
+
+
+def extract_version(regex_params: Dict[str, Any], content: str, limited: LimitedSearch) -> Set[str]:
     """
     Add a new detected version of application.
     """
     versions = set()
     if 'version' in regex_params:
-        found_occurrences = re.findall(regex_params['regex'], content)
+        found_occurrences = limited.findall(regex_params['regex'], content)
         for occurrence in found_occurrences:
             version_pattern = regex_params['version']
 
@@ -315,7 +362,7 @@ def extract_version(regex_params: Dict[str, Any], content: str) -> Set[str]:
     return versions
 
 
-def detect_versions_normalize_list(rules: list, contents: Union[str, List[str]]) -> Set[str]:
+def detect_versions_normalize_list(rules: list, contents: Union[str, List[str]], limited: LimitedSearch) -> Set[str]:
     """
     Determine whether the content matches the application regex
     Add a new version of application if the content matches
@@ -327,15 +374,15 @@ def detect_versions_normalize_list(rules: list, contents: Union[str, List[str]])
         if isinstance(contents, str):
             contents = [contents]
         for content in contents:
-            if re.search(regex_params['regex'], content):
+            if limited.search(regex_params['regex'], content):
                 # Use that special string to show we detected the app once but not necessarily a version
                 versions.add("__detected__")
-                versions.update(extract_version(regex_params, content))
+                versions.update(extract_version(regex_params, content, limited))
 
     return versions
 
 
-def detect_versions_normalize_dict(rules: dict, contents) -> Set[str]:
+def detect_versions_normalize_dict(rules: dict, contents, limited: LimitedSearch) -> Set[str]:
     """
     Determine whether the content matches the application regex
     Add a new version of application if the content matches
@@ -345,16 +392,16 @@ def detect_versions_normalize_dict(rules: dict, contents) -> Set[str]:
     for (key, regex_params_list) in rules.items():
         # If the key is in lowercase, we erase 'contents' by its lowercased-key version
         if (key in contents) or (key in (contents := lowercase_keys_content)):
-            # regex_params_list is a list of dict : [{"application_pattern": "..", "regex": "re.compile(..)"}, ...]
+            # regex_params_list is a list of dict : [{"application_pattern": "..", "regex": "regex.compile(..)"}, ...]
             for regex_param in regex_params_list:
                 for content_value in contents[key]:
                     # If the regex fails, it can be due to the fact that we are looking for the key instead
                     # The value can be set to the key so we compare
-                    if re.search(regex_param['regex'], content_value) or\
+                    if limited.search(regex_param['regex'], content_value) or\
                        regex_param['application_pattern'] == key.lower():
                         # Use that special string to show we detected the app once but not necessarily a version
                         versions.add("__detected__")
-                        versions.update(extract_version(regex_param, content_value))
+                        versions.update(extract_version(regex_param, content_value, limited))
     return versions
 
 
@@ -377,6 +424,7 @@ class Wappalyzer:
         self.html = Html(self._html_code, self._url)
         self._scripts = self.html.scripts[:]
         self._js = js
+        self._limited = LimitedSearch()
         # dict(web_content.headers)->{"Server":"Nginx, Apache, Redis" ...}
         # With the workaround below ->{"Server":["Nginx", "Apache", "Redis"] ...}
         # Way better for processing instead of splitting on " ,"
@@ -402,44 +450,72 @@ class Wappalyzer:
                         key, value = part.split("=", 1)
                         self._cookies.setdefault(key, []).append(value)
 
-    def detect_application_versions(self, application: dict) -> Set[str]:
-        """
-        Determine whether the web content matches the application regex.
-        """
-        versions = set()
-        elements_to_check = {
-            "url": self._url,
-            "html": self._html_code,
-            "scriptSrc": self._scripts,
-        }
+    def _detect_element(self, element: str, application: dict) -> Set[str]:
+        """Apply the rules of an application on a single element of the response"""
+        if element == "dom":
+            return self.detect_versions_normalize_dom(application)
+        if element in ("cookies", "headers", "meta"):
+            contents = {"cookies": self._cookies, "headers": self._headers, "meta": self._metas}[element]
+            return detect_versions_normalize_dict(application[element], contents, self._limited)
+        contents = {"url": self._url, "html": self._html_code, "scriptSrc": self._scripts}[element]
+        return detect_versions_normalize_list(application[element], contents, self._limited)
 
-        for element_name,  data in elements_to_check.items():
-            versions.update(detect_versions_normalize_list(application[element_name], data))
+    def _find_applications(self) -> Dict[str, Set[str]]:
+        """Return the versions found for each application, within the time limits"""
+        found = {application_name: set() for application_name in self.applications}
+        interrupted = False
+        # Each element is checked for every application before the next one: a page made to exhaust the time can't hide
+        # what the headers tell. The HTML code has its own limit, as a page may have thousands of scripts.
+        for timeout, elements in (
+                (ELEMENTS_TIMEOUT, ("url", "cookies", "headers", "meta", "scriptSrc")),
+                (HTML_TIMEOUT, ("html",)),
+                (SELECTORS_TIMEOUT, ("dom",)),
+        ):
+            self._limited.restart(timeout)
+            for element, (application_name, application) in product(elements, self.applications.items()):
+                if self._limited.expired:
+                    interrupted = True
+                    break
+                found[application_name].update(self._detect_element(element, application))
+            interrupted = interrupted or self._limited.expired
 
-        elements_to_check = {
-            "cookies": self._cookies,
-            "headers": self._headers,
-            "meta": self._metas,
-        }
-        for element, data in elements_to_check.items():
-            versions.update(detect_versions_normalize_dict(application[element], data))
-
-        # Detect version of dom element
-        versions.update(self.detect_versions_normalize_dom(application))
-
-        return versions
+        if interrupted:
+            logging.warning("Fingerprinting of %s took too long: some technologies may be missing", self._url)
+        if self._limited.skipped:
+            logging.warning("Fingerprinting patterns skipped on %s, too slow: %d", self._url, self._limited.skipped)
+        return found
 
     def detect_versions_normalize_dom(self, application: dict) -> Set[str]:
         versions = set()
         soup = self.html.soup
         for dom_raw in application["dom"]:
             for css_selector, value in dom_raw.items():
+                if self._limited.expired:
+                    return versions
                 self.check_dom_attribute(soup, versions, css_selector, value)
         return versions
 
+    def _select(self, soup, css_selector: str) -> list:
+        """Return the tags matching the selector, or those found so far when the time is over"""
+        # Spaces and ~ are combinators, unless they are in an attribute or around another separator
+        combinators = re.sub(r"\[[^]]*]|\s*[>+,]\s*", "", css_selector.strip())
+        if not re.search(r"[\s~]", combinators):
+            return soup.select(css_selector)
+
+        # The time they need is quadratic (each tag is compared to all its ancestors or siblings) and select() can't be
+        # interrupted
+        pattern = soupsieve.compile(css_selector)
+        match = []
+        for tag in soup.find_all(True):
+            if self._limited.expired:
+                break
+            if pattern.match(tag):
+                match.append(tag)
+        return match
+
     def check_dom_attribute(self, soup, versions : set, css_selector, value):
         try:
-            match = soup.select(css_selector)
+            match = self._select(soup, css_selector)
         except SelectorSyntaxError as err:
             logging.debug("Caught '%s' while selecting css selector `%s`", err, css_selector)
             return
@@ -459,24 +535,27 @@ class Wappalyzer:
         if match:
             versions.add("__detected__")
 
-    @staticmethod
-    def check_dom_attribute_text(match, versions: set, data):
+    def check_dom_attribute_text(self, match, versions: set, data):
         # if data is empty you just want to match with the css selector and check if the attribute exist
         if data == "":
             for match_html in match:
+                if self._limited.expired:
+                    return
                 if match_html.getText():
                     versions.add("__detected__")
         # Else we have to get value inside the attribute and it must match with the regex
         else:
-            regex = ApplicationData.normalize_regex(data)
+            regex_params = ApplicationData.normalize_regex(data)
             for match_html in match:
+                # Reading the text of nested tags is quadratic
+                if self._limited.expired:
+                    return
                 match_html_text = match_html.getText()
-                if match_html_text and re.search(regex["regex"], str(match_html_text)):
+                if match_html_text and self._limited.search(regex_params["regex"], str(match_html_text)):
                     versions.add("__detected__")
-                    versions.update(extract_version(regex, str(match_html_text)))
+                    versions.update(extract_version(regex_params, str(match_html_text), self._limited))
 
-    @staticmethod
-    def check_dom_attribute_others(match, versions: set, data):
+    def check_dom_attribute_others(self, match, versions: set, data):
         for attribute, value  in data.items():
             # if data is empty you just want to match with the css selector and check if the attribute exist
             if value == "":
@@ -485,15 +564,17 @@ class Wappalyzer:
                         versions.add("__detected__")
             # Else we have to get value inside the attribute and it must match with the regex
             else:
-                regex = ApplicationData.normalize_regex(value)
+                regex_params = ApplicationData.normalize_regex(value)
                 for match_html in match:
+                    if self._limited.expired:
+                        return
                     if attribute == "text":
                         match_html_text = match_html.getText()
                     else:
                         match_html_text = match_html.get(attribute)
-                    if match_html_text and re.search(regex["regex"], str(match_html_text)):
+                    if match_html_text and self._limited.search(regex_params["regex"], str(match_html_text)):
                         versions.add("__detected__")
-                        versions.update(extract_version(regex, str(match_html_text)))
+                        versions.update(extract_version(regex_params, str(match_html_text), self._limited))
 
     def get_rec_implied_applications(self, detected_applications: Set[str]) -> set:
         """
@@ -558,10 +639,10 @@ class Wappalyzer:
         detected_applications_names = set()
         applications = self.applications
         detected_versions = {}
+        self._limited = LimitedSearch()
 
         # Try to detect some applications
-        for application_name in applications:
-            versions = self.detect_application_versions(applications[application_name])
+        for application_name, versions in self._find_applications().items():
             if versions:
                 versions.remove("__detected__")
                 detected_versions[application_name] = {

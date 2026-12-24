@@ -213,9 +213,9 @@ async def test_dom_detection(persister):
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_invalid_patterns_are_ignored(persister):
-    # The real database holds a regex refused by Python (Wagtail) and an invalid CSS selector (Progress WS_FTP):
-    # the other technologies must still be detected. Amazon Associates only requires the attribute to be present.
+async def test_invalid_selector_is_ignored(persister):
+    # The real database holds an invalid CSS selector (Progress WS_FTP): the other technologies must still be detected.
+    # Amazon Associates only requires the attribute to be present. The re module of Python refuses the regex of Wagtail.
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
             200,
@@ -233,7 +233,7 @@ async def test_invalid_patterns_are_ignored(persister):
         await module.attack(request)
 
     names = [json.loads(call[1]["info"])["name"] for call in persister.add_payload.call_args_list]
-    assert names == ["Amazon Associates"]
+    assert names == ["Amazon Associates", "Django", "Python", "Wagtail"]
 
 
 @pytest.mark.asyncio

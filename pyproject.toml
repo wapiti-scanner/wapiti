@@ -46,6 +46,7 @@ dependencies = [
     "idna>=3.4,<4.0",
     "mako>=1.2,<2.0",
     "packaging>=23.0,<27.0",
+    "regex>=2024.11.6",
     "sqlalchemy>=2.0.46,<3.0",
     "tld>=0.13,<0.14",
     "wapiti-swagger>=0.2.1,<0.3.0",
