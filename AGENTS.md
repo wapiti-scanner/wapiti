@@ -5,6 +5,10 @@
 Wapiti sends malformed and unexpected data on purpose. Code that looks broken on the sending side is usually
 intended.
 
+Being more permissive than a browser is a feature when sending: a browser refuses, repairs or encodes some requests,
+and those are often the ones that reveal a vulnerability. "A browser would never send this" is not a reason to drop or
+clean a payload.
+
 **Sending: never "fix" what goes on the wire.**
 
 - Don't normalize, validate, or decode then re-encode a URL, a query string or a body. `../`, `..\`, `//`, `%00`,
@@ -35,6 +39,18 @@ why in the pull request.
 
 - Check the specification, or what real software returns, before changing a detection. Don't rely on memory.
 - Test both sides: what must be reported and what must not. Keep real responses as fixtures.
+- When reading a value like browsers do, compare with a reference implementation or the algorithm of the
+  specification, not only with the examples of the bug: `new URL()` in Node for URLs, RFC 6265bis for cookies.
+- A stricter check can expose an older limit of the parser that feeds it. Test the module from the HTTP response to the
+  finding, including repeated headers, not only the helper.
+
+## Errors
+
+- Never add a broad `except` (`Exception`, `BaseException`, bare) in a module. An unexpected error must reach the
+  scanner, whose crash reports are how bugs are found. Catch the precise exception you expect, around the call that
+  raises it, and add a test.
+- Responses come from an untrusted target. Before parsing a value with a library (dates, numbers, IP addresses, URLs),
+  check every exception it can raise: `parsedate_to_datetime` raises `OverflowError` on a huge year.
 
 ## Before opening a pull request
 
