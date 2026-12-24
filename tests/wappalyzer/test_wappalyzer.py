@@ -1,3 +1,5 @@
+import json
+import time
 from typing import Dict
 from unittest import mock
 from unittest.mock import MagicMock, mock_open
@@ -306,3 +308,135 @@ def test_cookies_sharing_a_name():
     wappalyzer = Wappalyzer(application_data, response, {})
     assert sorted(wappalyzer._cookies["market_id"]) == ["1", "2"]  # pylint: disable=protected-access
     assert wappalyzer._cookies["lang"] == ["fr"]  # pylint: disable=protected-access
+
+
+SLOW_PATTERN = r'<link[^>]* href=[^>]*?bootstrap(?:[^>]*?([\d]+\.[\d]+(?:\.[\d]+)?)|)[^>-]*?(?:\.min)?\.css\;version:\1'
+
+
+def _write_database(folder, technologies: dict) -> ApplicationData:
+    contents = {
+        "categories": {"1": {"name": "CMS", "groups": [1]}}, "groups": {"1": {"name": "Content"}},
+        "technologies": technologies
+    }
+    for name, content in contents.items():
+        (folder / f"{name}.json").write_text(json.dumps(content), encoding="utf-8")
+    return ApplicationData(*(str(folder / f"{name}.json") for name in contents))
+
+
+def _response(content: str) -> Response:
+    request = httpx.Request("GET", "http://perdu.com/")
+    return Response(httpx.Response(200, text=content, request=request), "http://perdu.com/")
+
+
+LIMITS = "wapitiCore.wappalyzer.wappalyzer"
+# In a comment: the HTML parser of old Python versions is slow too on unclosed tags
+HOSTILE = "<!-- " + "<link href=" * 5000 + " -->"
+
+
+def test_slow_patterns_do_not_block_the_detection(tmp_path):
+    data = _write_database(tmp_path, {
+        "Bootstrap": {"cats": [1], "html": SLOW_PATTERN},
+        "Slow DOM": {"cats": [1], "dom": {"p": {"text": SLOW_PATTERN}, "a": {"attributes": {"title": SLOW_PATTERN}}}},
+        "Zope": {"cats": [1], "html": "zope-marker ([\\d.]+)\\;version:\\1"},
+    })
+    text = "&lt;link href=" * 5000
+    page = f"zope-marker 1.2 <a title='{text}'></a><p>{text}</p>{HOSTILE}"
+
+    with mock.patch(f"{LIMITS}.SEARCH_TIMEOUT", 0.2), mock.patch(f"{LIMITS}.logging.warning") as warning:
+        detected = Wappalyzer(data, _response(page), {}).detect()
+
+    # What comes after the slow patterns is still detected
+    assert {name: values["versions"] for name, values in detected.items()} == {"Zope": ["1.2"]}
+    assert warning.call_args[0][-1] == 3
+
+
+def test_slow_patterns_do_not_hide_the_other_elements(tmp_path):
+    """The time spent on the body is over: what the scripts and the headers tell is kept, and so are CSS selectors"""
+    data = _write_database(tmp_path, {
+        **{f"Slow {i}": {"cats": [1], "html": SLOW_PATTERN.replace("css", f"css{i}")} for i in range(10)},
+        "By header": {"cats": [1], "headers": {"Server": "zope"}},
+        "By script": {"cats": [1], "scriptSrc": "zope\\.js"},
+        "By selector": {"cats": [1], "dom": "p"},
+        "By html": {"cats": [1], "html": "zope-marker"},
+    })
+    response = _response(f"<html><body><p>zope-marker</p><script src='/zope.js'></script>{HOSTILE}</body></html>")
+    response.headers["Server"] = "zope"
+    with mock.patch(f"{LIMITS}.HTML_TIMEOUT", 0.5), mock.patch(f"{LIMITS}.logging.warning") as warning:
+        # Results of the headless browser are kept too
+        detected = Wappalyzer(data, response, {"Slow 1": ["4"]}).detect()
+
+    assert set(detected) == {"By header", "By script", "By selector", "Slow 1"}
+    assert "took too long" in warning.call_args_list[0][0][0]
+
+
+@pytest.mark.parametrize("rule", [{"text": ""}, {"text": "never"}, {"attributes": {"text": "never"}}])
+def test_nested_tags_do_not_block_the_detection(tmp_path, rule):
+    """Reading the text of every nested tag is quadratic"""
+    data = _write_database(tmp_path, {"Nested": {"cats": [1], "dom": {"div": rule}}})
+    wappalyzer = Wappalyzer(data, _response("<html><body>" + "<div>" * 500 + "</body></html>"), {})
+    with mock.patch(f"{LIMITS}.SELECTORS_TIMEOUT", 0.5), \
+            mock.patch("bs4.element.Tag.getText", side_effect=lambda: time.sleep(0.2) or "") as get_text:
+        assert not wappalyzer.detect()
+    assert 0 < get_text.call_count < 10
+
+
+def test_scripts_do_not_hide_the_html_code(tmp_path):
+    data = _write_database(tmp_path, {
+        "By header": {"cats": [1], "headers": {"Server": "zope"}},
+        "By script": {"cats": [1], "scriptSrc": "zope\\.js"},
+        "By html": {"cats": [1], "html": "zope-marker"},
+    })
+    response = _response("<html><body><p>zope-marker</p><script src='/zope.js'></script></body></html>")
+    response.headers["Server"] = "zope"
+    # There is no time left for the headers and the scripts
+    with mock.patch(f"{LIMITS}.ELEMENTS_TIMEOUT", 0):
+        assert set(Wappalyzer(data, response, {}).detect()) == {"By html"}
+
+
+@pytest.mark.parametrize("selector, page", [
+    ("#missing p", "<p>" * 3000),
+    ("a[id='missing'] ~ p", "<p></p>" * 3000),
+])
+def test_slow_selectors_do_not_block_the_detection(tmp_path, selector, page):
+    """Each tag is compared to all its ancestors or siblings"""
+    data = _write_database(tmp_path, {"Slow": {"cats": [1], "dom": selector}})
+    wappalyzer = Wappalyzer(data, _response(f"<html><body>{page}</body></html>"), {})
+    with mock.patch(f"{LIMITS}.SELECTORS_TIMEOUT", 0.1), \
+            mock.patch("soupsieve.SoupSieve.match", side_effect=lambda tag: time.sleep(0.02)) as match, \
+            mock.patch(f"{LIMITS}.logging.warning") as warning:
+        assert not wappalyzer.detect()
+    assert 0 < match.call_count < 10
+    assert "took too long" in warning.call_args[0][0]
+
+
+@pytest.mark.parametrize("selector, expected", [
+    ("#top p", ["1", "2"]),
+    ("#top > p", ["1"]),
+    ("#top>p , b", ["1", "4"]),
+    ("i ~ p", ["3"]),
+    ("i~p, #top\tdiv p", ["2", "3"]),
+    ("p[title='a ~ b']", ["2"]),
+    ("p[title~=b]", ["2"]),
+    ("p:not(#top p)", ["3"]),
+])
+def test_selectors(tmp_path, selector, expected):
+    data = _write_database(tmp_path, {
+        "Tag": {"cats": [1], "dom": {selector: {"text": "tag-(\\d)\\;version:\\1"}}}
+    })
+    page = "<div id=top><p>tag-1</p><div><p title='a ~ b'>tag-2</p></div></div><i></i><p>tag-3</p><b>tag-4</b>"
+    detected = Wappalyzer(data, _response(f"<html><body>{page}</body></html>"), {}).detect()
+    assert sorted(detected["Tag"]["versions"]) == expected
+
+
+def test_invalid_regex_is_ignored(tmp_path):
+    data = _write_database(tmp_path, {
+        "Broken": {"cats": [1], "html": "marker(", "dom": {"p": {"text": "[z-a]"}}},
+        "Valid": {"cats": [1], "html": "marker"},
+    })
+    assert list(Wappalyzer(data, _response("<p>marker(</p>"), {}).detect()) == ["Valid"]
+
+
+def test_slow_pattern_still_works_on_a_normal_page(tmp_path):
+    data = _write_database(tmp_path, {"Bootstrap": {"cats": [1], "html": SLOW_PATTERN}})
+    page = _response('<html><link rel="stylesheet" href="/css/bootstrap-5.3.2.min.css"></html>')
+    assert Wappalyzer(data, page, {}).detect()["Bootstrap"]["versions"] == ["5.3.2"]
