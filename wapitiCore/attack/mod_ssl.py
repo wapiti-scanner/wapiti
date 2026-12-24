@@ -17,7 +17,7 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 # https://badssl.com/ can help to test the module
 import contextlib
-import fnmatch
+import ipaddress
 import os
 import socket
 import ssl
@@ -150,17 +150,32 @@ def extract_altnames(altnames: str) -> List[str]:
     return [name.split(":", 1)[1] for name in re.split(r',\s*', altnames) if ":" in name]
 
 
+def match_name(target: str, name: str) -> bool:
+    """Tell if the name of a certificate covers target, with the rules of browsers (RFC 9525)."""
+    target = target.rstrip(".").lower()
+    name = name.rstrip(".").lower()
+
+    try:
+        address = ipaddress.ip_address(target)
+    except ValueError:
+        pass
+    else:
+        # No wildcard for IP addresses, but an IPv6 address has several spellings
+        try:
+            return address == ipaddress.ip_address(name)
+        except ValueError:
+            return False
+
+    if name.startswith("*."):
+        # The wildcard stands for exactly one label: *.domain.com doesn't cover a.b.domain.com
+        label, _, parent = target.partition(".")
+        return bool(label) and parent == name[2:]
+
+    return target == name
+
+
 def match_address(target: str, subject: str, alt_names: List[str]) -> bool:
-    # Check against subject
-    if fnmatch.fnmatch(target, subject):
-        return True
-
-    # Check against each alternative name
-    for alt_name in alt_names:
-        if fnmatch.fnmatch(target, alt_name):
-            return True
-
-    return False
+    return any(match_name(target, name) for name in [subject, *alt_names])
 
 
 def sslscan_date_to_utc(date_str: str) -> datetime:
