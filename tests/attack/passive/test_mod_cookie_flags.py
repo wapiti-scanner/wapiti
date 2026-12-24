@@ -287,6 +287,64 @@ class TestModuleCookieFlags(unittest.TestCase):
         findings = list(module.analyze(request, response))
         self.assertEqual(len(findings), 0)
 
+    def test_analyze_deleted_cookie_is_not_reported(self):
+        """A cookie expiring immediately (Max-Age <= 0, or an Expires date
+        in the past with no valid Max-Age) is removed by browsers instead
+        of stored, so its missing flags must not be reported: that is how
+        servers delete a cookie, usually without Secure/HttpOnly."""
+        for header in [
+            "session_id=; Max-Age=0; Path=/",
+            "session_id=; Max-Age=-1; Path=/",
+            "session_id=; Max-Age=-0; Path=/",
+            "session_id=; max-age=000; Path=/",
+            "session_id=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/",
+            # Max-Age wins over a future Expires
+            "session_id=; Max-Age=0; Expires=Fri, 01 Jan 2999 00:00:00 GMT",
+            # An invalid Max-Age is ignored, the past Expires applies
+            "session_id=; Max-Age=abc; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+        ]:
+            module = ModuleCookieFlags()
+            request, response = create_mock_objects(headers={"Set-Cookie": [header]})
+            self.assertEqual(list(module.analyze(request, response)), [], header)
+
+    def test_analyze_stored_cookie_still_reported(self):
+        """Cookies browsers do store keep being reported, including when a
+        malformed expiry attribute is ignored or Max-Age overrides a past
+        Expires date."""
+        for header in [
+            "session_id=abc123; Max-Age=3600",
+            # Max-Age wins over a past Expires
+            "session_id=abc123; Max-Age=3600; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+            "session_id=abc123; Expires=Fri, 01 Jan 2999 00:00:00 GMT",
+            # Invalid Max-Age values are ignored (session cookie)
+            "session_id=abc123; Max-Age=+0",
+            "session_id=abc123; Max-Age=0abc",
+            "session_id=abc123; Max-Age=",
+            # Unparseable Expires is ignored (session cookie)
+            "session_id=abc123; Expires=not-a-date",
+            # Absurd year raises OverflowError in parsedate_to_datetime;
+            # it must be ignored like any unparseable date, not abort
+            "session_id=abc123; Expires=Thu, 01 Jan 99999999999999999999 00:00:00 GMT",
+            # The last valid Max-Age wins
+            "session_id=abc123; Max-Age=0; Max-Age=3600",
+        ]:
+            module = ModuleCookieFlags()
+            request, response = create_mock_objects(headers={"Set-Cookie": [header]})
+            self.assertEqual(len(list(module.analyze(request, response))), 2, header)
+
+    def test_deleted_cookie_does_not_mask_a_real_one(self):
+        """A deletion seen first must not consume the de-duplication
+        identifier of a real insecure cookie of the same name."""
+        module = ModuleCookieFlags()
+        request, response = create_mock_objects(
+            headers={"Set-Cookie": ["session_id=; Max-Age=0; Path=/"]}
+        )
+        self.assertEqual(list(module.analyze(request, response)), [])
+        request, response = create_mock_objects(
+            headers={"Set-Cookie": ["session_id=abc123"]}
+        )
+        self.assertEqual(len(list(module.analyze(request, response))), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

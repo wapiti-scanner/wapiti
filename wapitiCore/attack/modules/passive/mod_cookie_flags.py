@@ -14,7 +14,9 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
-from typing import Generator, Any, List, Tuple
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Generator, Any, List, Optional, Tuple
 
 from wapitiCore.attack.modules.passive.base import PassiveModule
 from wapitiCore.model.vulnerability import VulnerabilityInstance
@@ -56,6 +58,8 @@ def _get_cookies_from_response(response: Response) -> List[Tuple[str, str, bool,
         # path = "/"
         secure = False
         httponly = False
+        max_age_expired: Optional[bool] = None
+        expires_at: Optional[datetime] = None
 
         # Parse other attributes the way browsers do (RFC 6265bis, section
         # 5.6): an attribute is a name, optionally followed by "=" and a
@@ -77,11 +81,44 @@ def _get_cookies_from_response(response: Response) -> List[Tuple[str, str, bool,
                 secure = True
             elif attr_name == "httponly":
                 httponly = True
+            elif attr_name == "max-age":
+                # RFC 6265bis: the value must be an optional "-" followed by
+                # digits only, anything else ("+0", "0abc", "") makes the
+                # attribute ignored. Zero or negative means the cookie
+                # expires immediately: browsers remove it instead of
+                # storing it, which is how servers delete a cookie
+                # (typically without Secure/HttpOnly on the deletion).
+                digits = attr_value[1:] if attr_value.startswith("-") else attr_value
+                if digits.isascii() and digits.isdigit():
+                    max_age_expired = attr_value.startswith("-") or digits.strip("0") == ""
+            elif attr_name == "expires":
+                # An unparseable date makes the attribute ignored, leaving
+                # a session cookie. OverflowError covers absurd years
+                # (e.g. 99999999999999999999) parsedate_to_datetime
+                # cannot convert, which must not abort the scan. A naive result is read as UTC, as
+                # cookie dates are in GMT.
+                try:
+                    parsed = parsedate_to_datetime(attr_value)
+                except (TypeError, ValueError, OverflowError):
+                    parsed = None
+                if parsed is not None:
+                    expires_at = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
             elif attr_name == "domain":
                 # Browsers lowercase the domain and ignore one leading dot,
                 # so "Domain=.Example.COM" and "Domain=example.com" are the
                 # same cookie for de-duplication.
                 domain = attr_value.removeprefix(".").lower()
+
+        # A cookie browsers do not store has no flags to report: reporting
+        # the deletion would be a false positive, and it would also consume
+        # the de-duplication identifier, masking a real cookie of the same
+        # name set later in the scan. Max-Age wins over Expires when both
+        # are present and valid.
+        if max_age_expired is not None:
+            if max_age_expired:
+                continue
+        elif expires_at is not None and expires_at <= datetime.now(timezone.utc):
+            continue
 
         # Determine the effective domain for the cookie.
         # If no domain is explicitly set in the cookie, it defaults to the request's host.
