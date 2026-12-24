@@ -319,11 +319,6 @@ async def process_vulnerabilities(xml_file: str) -> AsyncIterator[Tuple[int, str
         log_red(message)
         yield CRITICAL_LEVEL, message
 
-    if root.find(".//fallback[@supported='1']") is not None:
-        message = "Server is vulnerable to OpenSSL CCS (CVE-2014-0224)"
-        log_red(message)
-        yield CRITICAL_LEVEL, message
-
     renegotiation = root.find(".//renegotiation")
     if renegotiation is not None:
         if int(renegotiation.get("supported")) == 0:
