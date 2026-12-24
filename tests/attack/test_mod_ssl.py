@@ -250,6 +250,19 @@ async def test_process_vulnerabilities():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("supported", ["0", "1"])
+async def test_fallback_scsv_is_not_a_vulnerability(tmp_path, supported):
+    # sslscan writes this element for TLS_FALLBACK_SCSV, a protection against protocol downgrades
+    xml_file = tmp_path / "fallback.xml"
+    xml_file.write_text(
+        '<document title="SSLScan Results"><ssltest host="perdu.com" sniname="perdu.com" port="443">'
+        f'<fallback supported="{supported}" /><renegotiation supported="1" secure="1" /><compression supported="0" />'
+        '</ssltest></document>'
+    )
+    assert [info async for info in process_vulnerabilities(str(xml_file))] == []
+
+
+@pytest.mark.asyncio
 async def test_process_bad_protocols():
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
     xml_file = os.path.join(base_dir, "..", "tests/data/ssl/broken_ssl.xml")
