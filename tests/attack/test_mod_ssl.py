@@ -156,6 +156,24 @@ def test_match_address():
     assert match_address("sub.domain.com", "domain.com", ["*.domain.com", "yolo"])
     assert match_address("sub.domain.com", "*.domain.com", ["yolo"])
     assert not match_address("sub.domain.com", "google.com", ["*.truc.com"])
+    # A wildcard covers one label, neither more nor less
+    assert not match_address("a.sub.domain.com", "*.domain.com", ["*.domain.com", "domain.com"])
+    assert not match_address("domain.com", "*.domain.com", ["*.domain.com"])
+    # Only the whole first label can be a wildcard
+    assert not match_address("sub.domain.com", "s*.domain.com", ["sub.*.com", "*"])
+    # The case is not significant
+    assert match_address("sub.domain.com", "yolo", ["Sub.Domain.COM"])
+    assert match_address("sub.domain.com", "yolo", ["*.Domain.COM"])
+    # Names without subject
+    assert not match_address("sub.domain.com", "", [])
+
+
+def test_match_ip_address():
+    assert match_address("192.168.1.1", "yolo", ["192.168.1.1"])
+    assert not match_address("192.168.1.1", "*.168.1.1", ["192.168.1.10", "*"])
+    # sslscan writes the IPv6 addresses of the certificate in full
+    assert match_address("2001:db8::1", "yolo", ["2001:DB8:0:0:0:0:0:1"])
+    assert not match_address("2001:db8::1", "yolo", ["2001:DB8:0:0:0:0:0:2"])
 
 
 def generate_cert(include_organization_name: bool = True, include_ocsp_must_staple: bool = True):
