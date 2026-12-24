@@ -27,10 +27,11 @@ from wapitiCore.net.csp_utils import (
     csp_header_to_dict,
     CSP_CHECK_LISTS,
     CSP_META_IGNORED_DIRECTIVES,
-    check_policy_values,
+    check_policies_values,
     find_unknown_directives,
     find_unsafe_script_directives,
     get_enforced_csp_meta,
+    split_csp_header,
 )
 from wapitiCore.parsers.html_parser import Html
 from wapitiCore.definitions.csp import CspFinding
@@ -52,25 +53,30 @@ MSG_CSP_META_IGNORED = (
 _CSP_DYNAMIC_TOKEN = re.compile(r"'(?:nonce-[^']*|sha(?:256|384|512)-[^']*)'", re.IGNORECASE)
 
 
-def csp_posture(csp_header_value: str) -> str:
+def csp_posture(csp_value: str, from_meta: bool = False) -> str:
     """Return a canonical, dynamic-free fingerprint of a CSP header for deduplication.
 
     Two responses whose policies are equivalent (modulo token ordering and per-request
     nonces/hashes) share the same posture and are reported once; a genuinely different
     policy served elsewhere on the site is a distinct posture and reported separately.
     """
-    without_dynamic = _CSP_DYNAMIC_TOKEN.sub("", csp_header_value.lower())
+    without_dynamic = _CSP_DYNAMIC_TOKEN.sub("", csp_value.lower())
     # Keep every value attached to the directive that declares it: sorting the header as a
     # single token bag makes two different policies collide as soon as they happen to share
     # the same tokens, which then hides a genuinely different posture from deduplication.
-    directives = csp_header_to_dict(without_dynamic)
+    # Several policies are enforced separately: each one has its own fingerprint, in any order.
     # Values are only reordered inside their own directive. A structured serialization is
     # used because joining tokens with spaces would merge a value that itself contains
     # spaces with its neighbours, so distinct source lists could fingerprint the same.
-    return json.dumps(
-        [[directive, sorted(values)] for directive, values in sorted(directives.items())],
-        separators=(",", ":"),
-    )
+    policies = [csp_header_to_dict(without_dynamic)] if from_meta else split_csp_header(without_dynamic)
+    fingerprints = {
+        json.dumps(
+            [[directive, sorted(values)] for directive, values in sorted(directives.items())],
+            separators=(",", ":"),
+        )
+        for directives in policies
+    }
+    return ",".join(sorted(fingerprints)) or "[]"
 
 
 class ModuleCsp(PassiveModule):
@@ -95,7 +101,7 @@ class ModuleCsp(PassiveModule):
 
         # Distinct CSP configurations across the site are distinct postures: each is
         # reported once (LIMIT), instead of only the first crawled page (was per-netloc).
-        posture = csp_posture(csp_header_value or "")
+        posture = csp_posture(csp_header_value or "", from_meta)
         if from_meta:
             # The same policy has a different effect in a <meta> tag (some directives are ignored)
             posture = "meta:" + posture
@@ -113,12 +119,16 @@ class ModuleCsp(PassiveModule):
                     severity=LOW_LEVEL,
                 )
         else:
-            csp_dict = csp_header_to_dict(csp_header_value)
             if from_meta:
+                csp_dict = csp_header_to_dict(csp_header_value)
                 for directive in CSP_META_IGNORED_DIRECTIVES:
                     csp_dict.pop(directive, None)
+                policies = [csp_dict]
+            else:
+                policies = split_csp_header(csp_header_value)
 
-            for directive in find_unknown_directives(csp_dict):
+            # A dict rather than a set, to keep the order of the directives
+            for directive in dict.fromkeys(name for policy in policies for name in find_unknown_directives(policy)):
                 identifier = (request.netloc, directive, "Unknown", posture)
                 if self.should_report(identifier, CspFinding):
                     info = MSG_CSP_UNKNOWN.format(directive, request.url)
@@ -132,7 +142,7 @@ class ModuleCsp(PassiveModule):
                     )
 
             for policy_name in CSP_CHECK_LISTS:
-                result = check_policy_values(policy_name, csp_dict)
+                result = check_policies_values(policy_name, policies)
 
                 findings = []
                 severity = LOW_LEVEL  # Default severity
@@ -146,9 +156,11 @@ class ModuleCsp(PassiveModule):
                         severity = MEDIUM_LEVEL
                 elif result == 0:
                     # Name the directives really at fault: script-src-elem and script-src-attr override script-src
-                    unsafe_directives = (
-                        find_unsafe_script_directives(csp_dict) if policy_name == "script-src" else [policy_name]
-                    )
+                    unsafe_directives = [policy_name]
+                    if policy_name == "script-src":
+                        unsafe_directives = dict.fromkeys(
+                            name for policy in policies for name in find_unsafe_script_directives(policy)
+                        )
                     findings.extend(
                         (directive, MSG_CSP_UNSAFE.format(directive, request.url)) for directive in unsafe_directives
                     )

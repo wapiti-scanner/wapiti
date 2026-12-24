@@ -571,3 +571,100 @@ def test_module_csp_meta_and_header_postures_are_distinct(module):
     assert not _analyze_html(module, "<html></html>", headers)
     # The same policy in a <meta> tag does not protect against framing
     assert _analyze_html(module, _html_with_meta("Content-Security-Policy", policy))
+
+
+STRICT_POLICY = "default-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+
+
+def _response_with_policies(*policies: str) -> Response:
+    return Response(
+        httpx.Response(
+            200,
+            headers=[("Content-Type", "text/html")] + [("Content-Security-Policy", policy) for policy in policies],
+            content=b"<html></html>",
+        ),
+        "http://example.com/",
+    )
+
+
+def _messages(module, *policies: str) -> List[str]:
+    request = Request("http://example.com/")
+    findings = get_all_vulnerabilities(module, request, _response_with_policies(*policies))
+    return [finding.info.removesuffix(" for URL: http://example.com/") for finding in findings]
+
+
+@pytest.mark.parametrize(
+    "other_policies",
+    [
+        ["upgrade-insecure-requests"],
+        ["upgrade-insecure-requests", "block-all-mixed-content"],
+        [""],
+        # Whatever another policy allows, the strict one still blocks it
+        ["object-src *; base-uri *; form-action *; frame-ancestors *"],
+        ["script-src 'unsafe-inline' *"],
+        ["script-src-elem *"],
+        ["default-src * 'unsafe-inline' 'unsafe-eval'"],
+        # A comma can't be used in a value
+        ["report-uri /a,b"],
+    ],
+)
+def test_strict_policy_is_not_weakened_by_other_headers(other_policies):
+    for policies in ([STRICT_POLICY, *other_policies], [*other_policies, STRICT_POLICY]):
+        messages = _messages(ModuleCsp(), *policies)
+        # "b" is read as a directive by browsers too
+        assert messages in ([], ['CSP directive "b" is unknown or misspelled']), policies
+        assert has_strong_csp(_response_with_policies(*policies), Html("", "http://example.com/")), policies
+
+
+def test_policies_of_several_headers_complete_each_other(module):
+    assert _messages(
+        module, "frame-ancestors 'none'; base-uri 'none'", "default-src 'self'; form-action 'self'; object-src 'none'"
+    ) == []
+
+
+def test_weakness_shared_by_every_policy_is_reported(module):
+    policies = [
+        STRICT_POLICY.replace("default-src 'self'", "default-src 'self'; script-src 'unsafe-inline'"),
+        "script-src-elem *; object-src *",
+    ]
+    assert _messages(module, *policies) == [
+        'CSP "script-src" value is not safe', 'CSP "script-src-elem" value is not safe'
+    ]
+    assert not has_strong_csp(_response_with_policies(*policies), Html("", "http://example.com/"))
+
+
+def test_unknown_directive_of_a_second_header_is_reported_once(module):
+    assert _messages(module, STRICT_POLICY, "scrpt-src 'self'", "scrpt-src 'none'") == [
+        'CSP directive "scrpt-src" is unknown or misspelled'
+    ]
+
+
+def test_header_without_any_policy_is_reported_as_missing_directives(module):
+    assert 'CSP attribute "script-src" is missing' in _messages(module, ",")
+
+
+def test_csp_posture_of_several_policies():
+    assert csp_posture("object-src 'none', img-src *") == csp_posture("img-src *,object-src 'none'")
+    # Two policies are not the same thing as a single one with their directives
+    assert csp_posture("object-src 'none', img-src *") != csp_posture("object-src 'none'; img-src *")
+
+
+def test_meta_tag_holds_a_single_policy(module):
+    """HTML reads the tag as a single policy: here * is a value of default-src, not of another policy"""
+    html = _html_with_meta("Content-Security-Policy", "default-src 'self', script-src *")
+    messages = [finding.info for finding in _analyze_html(module, html)]
+    assert 'CSP "default-src" value is not safe for URL: http://example.com' in messages
+    assert 'CSP "script-src" value is not safe for URL: http://example.com' in messages
+
+
+def test_csp_posture_of_a_meta_tag_is_not_split():
+    first, second = "default-src 'self', script-src *", "script-src *, default-src 'self'"
+    assert csp_posture(first) == csp_posture(second)
+    assert csp_posture(first, from_meta=True) != csp_posture(second, from_meta=True)
+    assert csp_posture(STRICT_POLICY, from_meta=True) == csp_posture(STRICT_POLICY)
+
+
+def test_directive_missing_from_one_policy_and_unsafe_in_the_other_is_unsafe():
+    policy = STRICT_POLICY.replace("frame-ancestors 'none'", "frame-ancestors *")
+    for policies in ([policy, "upgrade-insecure-requests"], ["upgrade-insecure-requests", policy]):
+        assert _messages(ModuleCsp(), *policies) == ['CSP "frame-ancestors" value is not safe']
