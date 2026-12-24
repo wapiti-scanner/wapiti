@@ -15,6 +15,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import re
+from typing import Dict, List
 
 from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net.response import Response
@@ -149,7 +150,7 @@ def get_csp(response):
 
 
 def csp_header_to_dict(header):
-    """Parse a CSP header into a dict mapping each directive name (lowercase) to its list of values.
+    """Parse a single policy into a dict mapping each directive name (lowercase) to its list of values.
 
     Values are returned as written, quotes included, so that the `'self'` keyword can be told
     apart from a host named `self`.
@@ -181,6 +182,15 @@ def csp_header_to_dict(header):
             csp_dict[policy_name] = []
 
     return csp_dict
+
+
+def split_csp_header(header: str) -> List[Dict[str, List[str]]]:
+    """Parse every policy of a CSP header, each one into its own dict.
+
+    A header sent several times is received as a single value joined with commas. A comma always ends a policy
+    as it can't be used in a value: https://www.w3.org/TR/CSP3/#parse-response-csp
+    This is only true for headers, a <meta> tag holds a single policy."""
+    return [policy for part in header.split(",") if (policy := csp_header_to_dict(part))]
 
 
 def ignore_neutralized_values(values, for_scripts=False):
@@ -257,6 +267,14 @@ def check_policy_values(policy_name, csp_dict):
     return 1
 
 
+def check_policies_values(policy_name, policies) -> int:
+    """Same as check_policy_values for a list of policies.
+
+    Browsers enforce each policy on its own, so what one policy blocks stays blocked whatever the other ones allow,
+    and a policy without the element doesn't weaken the others: the best result wins."""
+    return max((check_policy_values(policy_name, csp_dict) for csp_dict in policies), default=-1)
+
+
 def find_unknown_directives(csp_dict):
     """Return the list of directive names present in the CSP that are not part of the
     specification. Those are usually typos or misspelled directives, which are silently
@@ -266,12 +284,6 @@ def find_unknown_directives(csp_dict):
 
 def has_strong_csp(response: Response, page: Html) -> bool:
     """Check if the response has a CSP header that may be difficult to bypass (not weak)"""
-    csp_string = get_csp_header(response) or get_csp_meta(page)
-    if not csp_string:
-        return False
-
-    csp_dict = csp_header_to_dict(csp_string)
-    if check_policy_values("script-src", csp_dict) == 1:
-        return True
-
-    return False
+    csp_header = get_csp_header(response)
+    policies = split_csp_header(csp_header) if csp_header else [csp_header_to_dict(get_csp_meta(page))]
+    return check_policies_values("script-src", policies) == 1
