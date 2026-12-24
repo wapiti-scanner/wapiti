@@ -1,6 +1,7 @@
 import json
 import lzma
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, patch, mock_open, ANY
@@ -18,14 +19,27 @@ from wapitiCore.net import Request
 
 # pylint: disable=too-many-lines,protected-access
 
+WAPP_DATA = Path(__file__).parent.parent / "data" / "wapp"
 
-@pytest.mark.internet
+
+@pytest.fixture(name="persister")
+def persister_fixture(tmp_path):
+    """Persister whose config directory holds a small extract of the Wappalyzer database.
+
+    technologies.json holds unmodified entries of https://github.com/wapiti-scanner/wappalyzerfork: the technologies
+    expected by the tests and some others with close patterns, which must not be detected."""
+    for filename in ("categories.json", "groups.json", "technologies.json"):
+        shutil.copy(WAPP_DATA / filename, tmp_path)
+
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    return persister
+
+
 @pytest.mark.asyncio
 @respx.mock
-async def test_false_positive():
+async def test_false_positive(persister):
     # Test for false positive
-    respx.route(host="raw.githubusercontent.com").pass_through()
-
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
             200,
@@ -34,11 +48,6 @@ async def test_false_positive():
             <strong><pre>    * <----- vous &ecirc;tes ici</pre></strong></body></html>"
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/")
     request.path_id = 1
@@ -53,11 +62,15 @@ async def test_false_positive():
 
         assert not persister.add_payload.call_count
 
+        # Without a database nothing is found either: check that it was really loaded
+        respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, headers={"Server": "Cherokee/1.3.4"}))
+        await module.attack(request)
+        assert persister.add_payload.call_count
 
-@pytest.mark.internet
+
 @pytest.mark.asyncio
 @respx.mock
-async def test_url_detection():
+async def test_url_detection(persister):
     # Test if application is detected using its url regex
     respx.get("http://perdu.com/owa/auth/logon.aspx").mock(
         return_value=httpx.Response(
@@ -67,11 +80,6 @@ async def test_url_detection():
             <strong><pre>    * <----- vous &ecirc;tes ici</pre></strong></body></html>"
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/owa/auth/logon.aspx")
     request.path_id = 1
@@ -116,10 +124,9 @@ async def test_url_detection():
         assert sorted(results) == sorted(expected_results)
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_html_detection():
+async def test_html_detection(persister):
     # Test if application is detected using its html regex
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -130,11 +137,6 @@ async def test_html_detection():
             </body></html>"
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/")
     request.path_id = 1
@@ -155,10 +157,9 @@ async def test_html_detection():
         )
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_dom_detection():
+async def test_dom_detection(persister):
     # Test if application is detected using its dom regex
     respx.get("http://perdu.com").mock(
         return_value=httpx.Response(
@@ -169,18 +170,13 @@ async def test_dom_detection():
             <h2>Pas de panique, on va vous aider</h2> \
             <strong><pre>    * <----- vous &ecirc;tes ici</pre></strong> \
             <input type=\"hidden\" name=\"_glpi_csrf_token\" value=\"b6db36a8c9fd4f3f5d244faa76247688\">\
-            <p id=\"mod-sellacious-cart\">test text</p> \
-            <p id=\"sm-page-footer-copyright\">SmugMug</p> \
+            <p class=\"mod-sellacious-cart\">test text</p> \
+            <p class=\"sm-page-footer-copyright\">SmugMug</p> \
             <img src=\"www.afi-b.com\" /> \
             <a href=\"/cart\">test</a> \
             </body></html>"
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com")
     request.path_id = 1
@@ -207,17 +203,42 @@ async def test_dom_detection():
             '{"name": "Cart Functionality", "versions": [], "cpe": "", '
             '"categories": ["Ecommerce"], "groups": ["Sales"]}',
             '{"name": "PHP", "versions": [], "cpe": "cpe:2.3:a:php:php:*:*:*:*:*:*:*:*", '
-            '"categories": ["Programming languages"], "groups": ["Web development"]}'
-
+            '"categories": ["Programming languages"], "groups": ["Web development"]}',
+            '{"name": "Joomla", "versions": [], "cpe": "cpe:2.3:a:joomla:joomla:*:*:*:*:*:*:*:*", '
+            '"categories": ["CMS"], "groups": ["Content"]}',
         ]
-        for arg in persister.add_payload.call_args_list:
-            assert arg[1]["info"] in expected_result
+        # Astra Widgets has a version: it is reported twice
+        assert {arg[1]["info"] for arg in persister.add_payload.call_args_list} == set(expected_result)
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_script_detection():
+async def test_invalid_patterns_are_ignored(persister):
+    # The real database holds a regex refused by Python (Wagtail) and an invalid CSS selector (Progress WS_FTP):
+    # the other technologies must still be detected. Amazon Associates only requires the attribute to be present.
+    respx.get("http://perdu.com/").mock(
+        return_value=httpx.Response(
+            200,
+            text="""<html><body><a href="https://amzn.to/abc">Buy</a><img src="/media/images/a.max-165x165.png">
+            <form name="formLogin" action="login.aspx" id="formLogin"></form></body></html>"""
+        )
+    )
+
+    request = Request("http://perdu.com/")
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleWapp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        await module.attack(request)
+
+    names = [json.loads(call[1]["info"])["name"] for call in persister.add_payload.call_args_list]
+    assert names == ["Amazon Associates"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_script_detection(persister):
     # Test if application is detected using its script regex
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -229,11 +250,6 @@ async def test_script_detection():
             </body></html>"
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/")
     request.path_id = 1
@@ -253,10 +269,9 @@ async def test_script_detection():
         )
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_cookies_detection():
+async def test_cookies_detection(persister):
     # Test if application is detected using its cookies regex
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -268,11 +283,6 @@ async def test_cookies_detection():
             headers={"Set-Cookie": "ci_csrf_token=4.1"}
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/")
     request.path_id = 1
@@ -292,10 +302,9 @@ async def test_cookies_detection():
         )
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_cookies_whatever_value_detection():
+async def test_cookies_whatever_value_detection(persister):
     # Test if application is detected using its cookies with empty values
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -307,11 +316,6 @@ async def test_cookies_whatever_value_detection():
             headers={"Set-Cookie": "OJSSID=5646"}
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/")
     request.path_id = 1
@@ -334,10 +338,9 @@ async def test_cookies_whatever_value_detection():
         )
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_headers_detection():
+async def test_headers_detection(persister):
     # Test if application is detected using its headers regex
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -349,11 +352,6 @@ async def test_headers_detection():
             headers={"Server": "Cherokee/1.3.4"}
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/")
     request.path_id = 1
@@ -373,10 +371,9 @@ async def test_headers_detection():
         )
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_meta_detection():
+async def test_meta_detection(persister):
     # Test if application is detected using its meta regex
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -389,11 +386,6 @@ async def test_meta_detection():
             </body></html>"
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/")
     request.path_id = 1
@@ -592,10 +584,9 @@ async def test_multi_detection():
             )
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_implies_detection():
+async def test_implies_detection(persister):
     # Test for implied applications
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -607,11 +598,6 @@ async def test_implies_detection():
             headers={"X-Generator": "Backdrop CMS 4.5"}
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com")
     request.path_id = 1
@@ -636,10 +622,9 @@ async def test_implies_detection():
         )
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_vulnerabilities():
+async def test_vulnerabilities(persister):
     # Test for vulnerabilities detected
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -651,11 +636,6 @@ async def test_vulnerabilities():
             headers={"X-Generator": "Backdrop CMS 4.5", "Server": "Cherokee/1.3.4"}
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com")
     request.path_id = 1
@@ -683,10 +663,9 @@ async def test_vulnerabilities():
         assert persister.add_payload.call_args_list[3][1]["category"] == "Fingerprint web server"
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_merge_with_and_without_redirection():
+async def test_merge_with_and_without_redirection(persister):
     # Test for vulnerabilities detected
     respx.get("http://perdu.com/").mock(
         return_value=httpx.Response(
@@ -709,11 +688,6 @@ async def test_merge_with_and_without_redirection():
             headers={}
         )
     )
-
-    persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
 
     request = Request("http://perdu.com/")
     request.path_id = 1

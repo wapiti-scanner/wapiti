@@ -4,8 +4,8 @@ Every connection or name resolution outside the loopback interface is refused, a
 even if the code under test swallowed the error. Mock the remote server with respx instead: a real request makes
 a test slow, flaky and dependent on a third-party service.
 
-Tests marked with @pytest.mark.internet are let through: they still download the databases of the wapp and nikto
-modules and the CVE indexes from GitHub. Don't add new ones.
+Tests marked with @pytest.mark.internet are let through: they still download the database of the nikto module and
+the CVE indexes from GitHub. Don't add new ones.
 """
 import ipaddress
 import socket
