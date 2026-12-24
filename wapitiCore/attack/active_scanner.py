@@ -128,6 +128,8 @@ class ActiveScanner:
         self._user_choice = UserChoice.CONTINUE
         self._menu_shown = False
         self._modules: Dict[str, Type[Attack]] = self._load_attack_modules()
+        if self._passive_scanner is not None:
+            self._passive_scanner.set_error_handler(self.report_passive_module_error)
 
     @staticmethod
     def _load_attack_modules() -> Dict[str, Type[Attack]]:
@@ -476,6 +478,10 @@ class ActiveScanner:
                 return False
 
             return True
+
+    async def report_passive_module_error(self, exception: Exception, module_name: str, request: Request):
+        if self._bug_report:
+            await self.send_bug_report(exception, exception.__traceback__, module_name, request)
 
     async def send_bug_report(self, exception: Exception, traceback_, module_name: str, original_request: Request):
         # The report is built in memory: a file written in the current directory was left behind

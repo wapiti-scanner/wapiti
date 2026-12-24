@@ -423,7 +423,7 @@ Wapiti will generate a report at the end of the attack process. Several formats 
     Print Wapiti version then exit.
     
   * `--no-bugreport`  
-    If a Wapiti attack module crashes of a non-caught exception a bug report is generated and sent for analysis in order to improve Wapiti reliability. Note that only the content of the report is kept.  
+    If a Wapiti module crashes of a non-caught exception a bug report is generated and sent for analysis in order to improve Wapiti reliability. Note that only the content of the report is kept.  
     You can still prevent reports from being sent using that option.
 
   * `--update`  

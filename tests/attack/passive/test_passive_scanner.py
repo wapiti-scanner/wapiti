@@ -1,3 +1,4 @@
+import asyncio
 import types
 from unittest.mock import AsyncMock, MagicMock, patch, ANY
 from pathlib import Path
@@ -95,6 +96,110 @@ def test_load_state_dispatches_and_ignores_unknown_modules(_, mock_persister):
     scanner.load_state({"csp": {"occurrences": {"a": 1}}, "gone": {"occurrences": {}}})
 
     csp.load_state.assert_called_once_with({"occurrences": {"a": 1}})
+
+
+class CrashingModule:
+    """Yields one finding, then crashes"""
+    name = "crashing"
+    scan_attack_responses = True
+
+    def analyze(self, _request, _response):
+        yield "finding"
+        raise OverflowError("boom")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["scan", "scan_attack_response"])
+@patch("pathlib.Path.glob", return_value=[])
+async def test_module_crash_is_reported_once_and_does_not_stop_the_scan(_, method, mock_persister):
+    scanner = PassiveScanner(persister=mock_persister)
+    healthy = MagicMock(scan_attack_responses=True)
+    healthy.name = "healthy"
+    healthy.analyze.return_value = ["other finding"]
+    scanner._modules = {"crashing": CrashingModule(), "healthy": healthy}
+    scanner.set_modules({"crashing": ["GET"], "healthy": ["GET"]})
+    scanner._record_vulnerability_instance = AsyncMock()
+    handler = AsyncMock()
+    scanner.set_error_handler(handler)
+
+    requests = [Request("http://perdu.com/1"), Request("http://perdu.com/2")]
+    for request in requests:
+        await getattr(scanner, method)(request, make_attack_response("body"))
+
+    # The findings made before the crash are kept and the next module still runs
+    assert [call.args for call in scanner._record_vulnerability_instance.await_args_list] == [
+        ("finding", "crashing"), ("other finding", "healthy")
+    ] * 2
+    # The same bug is met on each page but reported once
+    handler.assert_awaited_once()
+    exception, module_name, request = handler.await_args.args
+    assert isinstance(exception, OverflowError)
+    assert exception.__traceback__ is not None
+    assert module_name == "crashing"
+    assert request == requests[0]
+
+
+@pytest.mark.asyncio
+@patch("pathlib.Path.glob", return_value=[])
+async def test_findings_are_saved_when_the_crash_report_is_interrupted(_, mock_persister):
+    """--max-scan-time cancels the crawl, possibly while the crash report is being sent"""
+    scanner = PassiveScanner(persister=mock_persister)
+    scanner._modules = {"crashing": CrashingModule()}
+    scanner.set_modules({"crashing": ["GET"]})
+    scanner._record_vulnerability_instance = AsyncMock()
+
+    async def endless_upload(*_):
+        await asyncio.Event().wait()
+
+    scanner.set_error_handler(endless_upload)
+
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(scanner.scan(Request("http://perdu.com/"), make_attack_response("body")), 0.05)
+    scanner._record_vulnerability_instance.assert_awaited_once_with("finding", "crashing")
+
+
+@pytest.mark.asyncio
+@patch("pathlib.Path.glob", return_value=[])
+async def test_two_bugs_ending_on_the_same_line_are_both_reported(_, mock_persister):
+    def shared_helper(value):
+        raise KeyError(value)
+
+    class TwoBugs:
+        name = "two_bugs"
+
+        def analyze(self, request, _response):
+            if request.url.endswith("/header"):
+                shared_helper("header")
+            shared_helper("body")
+
+    scanner = PassiveScanner(persister=mock_persister)
+    scanner._modules = {"two_bugs": TwoBugs()}
+    scanner.set_modules({"two_bugs": ["GET"]})
+    handler = AsyncMock()
+    scanner.set_error_handler(handler)
+
+    for path in ("header", "body", "header", "body"):
+        await scanner.scan(Request(f"http://perdu.com/{path}"), make_attack_response("body"))
+
+    assert [call.args[0].args for call in handler.await_args_list] == [("header",), ("body",)]
+
+
+@pytest.mark.asyncio
+@patch("pathlib.Path.glob", return_value=[])
+async def test_persister_error_is_not_a_module_crash(_, mock_persister):
+    scanner = PassiveScanner(persister=mock_persister)
+    module = MagicMock()
+    module.name = "healthy"
+    module.analyze.return_value = ["finding"]
+    scanner._modules = {"healthy": module}
+    scanner.set_modules({"healthy": ["GET"]})
+    scanner._record_vulnerability_instance = AsyncMock(side_effect=RuntimeError("database"))
+    handler = AsyncMock()
+    scanner.set_error_handler(handler)
+
+    with pytest.raises(RuntimeError):
+        await scanner.scan(Request("http://perdu.com/"), make_attack_response("body"))
+    handler.assert_not_awaited()
 
 
 @pytest.mark.asyncio
