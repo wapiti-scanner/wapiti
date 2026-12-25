@@ -141,9 +141,12 @@ class ApplicationData:
                         f"{dict_field} is not a dict in {self.applications[application_name]}"
                     )
 
-                # Ensure keys are lowercase
-                dict_items = self.applications[application_name][dict_field].items()
-                self.applications[application_name][dict_field] = {key.lower(): value for (key, value) in dict_items}
+                # Ensure keys are lowercase, except CSS selectors: the case matters in classes, ids and attribute values
+                if dict_field != "dom":
+                    dict_items = self.applications[application_name][dict_field].items()
+                    self.applications[application_name][dict_field] = {
+                        key.lower(): value for (key, value) in dict_items
+                    }
 
             for string_field in ["icon", "website", "cpe"]:
                 if string_field not in self.applications[application_name]:
@@ -497,9 +500,10 @@ class Wappalyzer:
 
     def _select(self, soup, css_selector: str) -> list:
         """Return the tags matching the selector, or those found so far when the time is over"""
-        # Spaces and ~ are combinators, unless they are in an attribute or around another separator
+        # Spaces and ~ are combinators, unless they are in an attribute or around another separator. Pseudo-classes such
+        # as :has() or :nth-child() look at other tags too.
         combinators = re.sub(r"\[[^]]*]|\s*[>+,]\s*", "", css_selector.strip())
-        if not re.search(r"[\s~]", combinators):
+        if not re.search(r"[\s~:]", combinators):
             return soup.select(css_selector)
 
         # The time they need is quadratic (each tag is compared to all its ancestors or siblings) and select() can't be

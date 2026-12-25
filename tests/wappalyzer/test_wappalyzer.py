@@ -396,13 +396,15 @@ def test_scripts_do_not_hide_the_html_code(tmp_path):
 @pytest.mark.parametrize("selector, page", [
     ("#missing p", "<p>" * 3000),
     ("a[id='missing'] ~ p", "<p></p>" * 3000),
+    ("p:nth-child(2n+1)", "<p></p>" * 3000),
+    ("p:has(a)", "<p>" * 3000),
 ])
 def test_slow_selectors_do_not_block_the_detection(tmp_path, selector, page):
-    """Each tag is compared to all its ancestors or siblings"""
+    """Each tag is compared to all its ancestors, siblings or descendants"""
     data = _write_database(tmp_path, {"Slow": {"cats": [1], "dom": selector}})
     wappalyzer = Wappalyzer(data, _response(f"<html><body>{page}</body></html>"), {})
-    with mock.patch(f"{LIMITS}.SELECTORS_TIMEOUT", 0.1), \
-            mock.patch("soupsieve.SoupSieve.match", side_effect=lambda tag: time.sleep(0.02)) as match, \
+    with mock.patch(f"{LIMITS}.SELECTORS_TIMEOUT", 0.5), \
+            mock.patch("soupsieve.SoupSieve.match", side_effect=lambda tag: time.sleep(0.2)) as match, \
             mock.patch(f"{LIMITS}.logging.warning") as warning:
         assert not wappalyzer.detect()
     assert 0 < match.call_count < 10
@@ -418,6 +420,9 @@ def test_slow_selectors_do_not_block_the_detection(tmp_path, selector, page):
     ("p[title='a ~ b']", ["2"]),
     ("p[title~=b]", ["2"]),
     ("p:not(#top p)", ["3"]),
+    ("p:not([title])", ["1", "3"]),
+    ("div:has(> p[title]) > p", ["2"]),
+    ("p:nth-last-of-type(1)", ["1", "2", "3"]),
 ])
 def test_selectors(tmp_path, selector, expected):
     data = _write_database(tmp_path, {
@@ -426,6 +431,32 @@ def test_selectors(tmp_path, selector, expected):
     page = "<div id=top><p>tag-1</p><div><p title='a ~ b'>tag-2</p></div></div><i></i><p>tag-3</p><b>tag-4</b>"
     detected = Wappalyzer(data, _response(f"<html><body>{page}</body></html>"), {}).detect()
     assert sorted(detected["Tag"]["versions"]) == expected
+
+
+@pytest.mark.parametrize("selector, tag, other_case", [
+    # Rules of the database, with tags taken from borlabs.io, emberjs.com and mui.com
+    (
+        "#BorlabsCookieBox",
+        "<div data-nosnippet data-borlabs-cookie-consent-required='true' id='BorlabsCookieBox'>",
+        "<div id='borlabscookiebox'>",
+    ),
+    (
+        "meta[name$='/config/environment'][content^='%7B'], body.ember-application",
+        '<meta name="ember-website/config/environment" content="%7B%22modulePrefix%22%3A%22ember-website%22">',
+        '<meta name="ember-website/config/environment" content="%7b%22modulePrefix%22">',
+    ),
+    (
+        "div.MuiBox-root, .MuiTypography-root",
+        '<div class="MuiBox-root css-kza8y7">',
+        '<div class="muibox-root css-kza8y7">',
+    ),
+])
+@pytest.mark.parametrize("as_rule", [str, lambda selector: [selector], lambda selector: {selector: {"exists": ""}}])
+def test_selectors_are_case_sensitive(tmp_path, selector, tag, other_case, as_rule):
+    """As in a browser, the case matters in classes, ids and attribute values"""
+    data = _write_database(tmp_path, {"Tag": {"cats": [1], "dom": as_rule(selector)}})
+    assert set(Wappalyzer(data, _response(f"<!DOCTYPE html><html><body>{tag}"), {}).detect()) == {"Tag"}
+    assert not Wappalyzer(data, _response(f"<!DOCTYPE html><html><body>{other_case}"), {}).detect()
 
 
 def test_invalid_regex_is_ignored(tmp_path):
