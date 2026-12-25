@@ -14,8 +14,10 @@ import httpx
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.explorer import Explorer, filter_query_string
+from wapitiCore.net.intercepting_explorer import extract_requests
 from wapitiCore.net import Request
 from wapitiCore.net.scope import Scope
+from wapitiCore.parsers.html_parser import Html
 
 # pylint: disable=protected-access
 
@@ -218,6 +220,36 @@ async def test_explorer_extract_links():
         results = list(explorer.extract_links(response, request))
         # We should get 6 resources as the âth from the form will also be used as url
         assert len(results) == 6
+
+
+MALFORMED_URL = "//[v1.x]:9[a"
+
+
+@pytest.mark.parametrize("content_type, body", [
+    ("text/html", f"<a href='{MALFORMED_URL}'></a><a href='/next'></a>"),
+    ("text/html", f"<base href='{MALFORMED_URL}'><a href='/next'></a>"),
+    ("text/html", f"<form action='{MALFORMED_URL}'><input name='a'></form><a href='/next'></a>"),
+    ("text/html", f"<script src='{MALFORMED_URL}'></script><a href='/next'></a>"),
+    ("application/javascript", 'var api = "http://[" + address + "]/"; var routes = [{path: "next"}];'),
+])
+@pytest.mark.asyncio
+@respx.mock
+async def test_malformed_url_does_not_hide_the_other_links(content_type, body):
+    # An address in brackets that can't be parsed raised a ValueError: the whole page was lost, and the headless
+    # browser stopped
+    respx.get("http://perdu.com/").mock(
+        return_value=httpx.Response(200, text=body, headers={"Content-Type": content_type})
+    )
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    explorer = Explorer(crawler_configuration, Scope(Request("http://perdu.com/"), "folder"), Event())
+    request = Request("http://perdu.com/")
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        response = await crawler.async_send(request)
+
+    assert "http://perdu.com/next" in {found.url for found in explorer.extract_links(response, request)}
+    if content_type == "text/html":
+        html = Html(response.content, response.url)
+        assert "http://perdu.com/next" in {found.url for found in extract_requests(html, request)}
 
 
 @pytest.mark.asyncio

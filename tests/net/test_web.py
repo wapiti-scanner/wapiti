@@ -117,6 +117,19 @@ def test_urlparse_ipv6_with_port():
     assert result.port == 8080
 
 
+@pytest.mark.parametrize("url", ["http://[::1]a/", "http://a[::1]b/", "http://a[::1", "http://user@a[v1.x]/", "http://["])
+def test_urlparse_refuses_misplaced_brackets(url):
+    # The standard library accepts some of them, depending on the version of Python, and gives a host in the middle
+    with pytest.raises(ValueError):
+        urlparse(url)
+
+
+def test_urlparse_keeps_the_brackets_of_any_address():
+    # Without them, [v1.x] was the domain v1.x
+    assert urlparse("http://[v1.x]:8080/path").netloc == "[v1.x]:8080"
+    assert urlparse("http://user:pass@[v1.x]/path").netloc == "user:pass@[v1.x]"
+
+
 def test_urlparse_ipv6_full_address():
     result = urlparse("http://[2001:db8::1]:443/path")
     assert result.netloc == "[2001:db8::1]:443"
