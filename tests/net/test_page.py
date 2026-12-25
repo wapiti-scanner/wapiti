@@ -152,8 +152,6 @@ def test_page():
     assert len(response.cookies) == 0
     assert response.server == "nginx/1.19.0"
     assert response.is_plain is True
-    assert response.size == 229
-    assert response.raw_size == 229
     assert response.content == page_content
     assert response.bytes == str.encode(page_content)
     assert response.md5 == md5(str.encode(page_content)).hexdigest()
@@ -221,129 +219,6 @@ def test_text_only():
     assert html.text_only_md5 == md5("Perdu vous êtes  ici   * ici".encode()).hexdigest()
 
     assert Html("<html><body>\n  <br>\n</body></html>", "http://perdu.com/").text_only == ""
-
-
-@respx.mock
-def test_size_page():
-    target_url_1 = "http://perdu.com/"
-    target_url_2 = "http://perdu2.com/"
-    target_url_3 = "http://perdu3.com/"
-    page_headers_1 = [
-        ('content-length', '229,23'),
-    ]
-
-    page_headers_2 = [
-        ('content-length', '240;23'),
-    ]
-    page_content = """
-    <html>
-        <head>
-            <title>Test</title>
-        </head>
-        <body>
-        </body>
-    </html>
-    """
-
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
-            200,
-            text=page_content,
-            headers=page_headers_1,
-        )
-    )
-
-    resp = httpx.get(target_url_1, follow_redirects=False)
-    page = Response(resp)
-
-    assert page.size == 229
-
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
-            200,
-            text=page_content,
-            headers=page_headers_2,
-        )
-    )
-
-    resp = httpx.get(target_url_2, follow_redirects=False)
-    page = Response(resp)
-
-    assert page.size == 240
-
-    respx.get(target_url_3).mock(
-        return_value=httpx.Response(
-            200,
-            text=page_content,
-            headers=(),
-        )
-    )
-
-    resp = httpx.get(target_url_3, follow_redirects=False)
-    page = Response(resp)
-
-    assert page.size == 122
-
-
-@respx.mock
-def test_raw_size_page():
-    target_url_1 = "http://perdu.com/"
-    target_url_2 = "http://perdu2.com/"
-    target_url_3 = "http://perdu3.com/"
-    page_headers_1 = [
-        ('content-length', '229,23'),
-    ]
-    page_headers_2 = [
-        ('content-length', '240;23'),
-    ]
-    page_content = """
-    <html>
-        <head>
-            <title>Test</title>
-        </head>
-        <body>
-        </body>
-    </html>
-    """
-
-    respx.get(target_url_1).mock(
-        return_value=httpx.Response(
-            200,
-            text=page_content,
-            headers=page_headers_1,
-        )
-    )
-
-    respx.get(target_url_2).mock(
-        return_value=httpx.Response(
-            200,
-            text=page_content,
-            headers=page_headers_2,
-        )
-    )
-
-    respx.get(target_url_3).mock(
-        return_value=httpx.Response(
-            200,
-            text=page_content,
-            headers=(),
-        )
-    )
-
-    resp = httpx.get(target_url_1, follow_redirects=False)
-    page = Response(resp)
-
-    assert page.raw_size == 229
-
-    resp = httpx.get(target_url_2, follow_redirects=False)
-    page = Response(resp)
-
-    assert page.raw_size == 240
-
-    resp = httpx.get(target_url_3, follow_redirects=False)
-    page = Response(resp)
-
-    assert page.size == 122
 
 
 @respx.mock

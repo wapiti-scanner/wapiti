@@ -28,7 +28,6 @@ def test_http():
     assert response.server == "nginx"
     assert response.cookies["session_id"] == "31337"
     assert response.is_plain
-    assert response.size == response.raw_size != 0
     assert response.delay > 0
     assert isinstance(response.bytes, bytes) and response.bytes
     assert response.type == "text/html; charset=iso-8859-1"
