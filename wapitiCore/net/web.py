@@ -305,7 +305,7 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     url_path = re.sub(r"^/{2,}", "/", url_path)
 
     # normpath removes the trailing slash so we must add it if necessary
-    if (parts.path.endswith(('/', '/.')) or parts.path == '.') and not url_path.endswith('/'):
+    if (parts.path.endswith(('/', '/.', '/..')) or parts.path in ('.', '..')) and not url_path.endswith('/'):
         url_path += '/'
 
     # a hack for auto-generated Apache directory index
