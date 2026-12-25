@@ -260,9 +260,29 @@ def check_policy_values(policy_name, csp_dict):
             return 0
     # If the tested element is none of the previous list, we must ensure that one of this safe values is present
     else:
-        if any(safe_value in policy_values for safe_value in CSP_CHECK_LISTS[policy_name]):
-            return 1
-        return 0
+        # Keywords other than 'self' and 'none' ('unsafe-inline', a nonce, an empty
+        # quoted string...) match no URL in these directives: browsers ignore them.
+        effective_values = [
+            value for value in policy_values if not value.startswith("'") or value in ("'self'", "'none'")
+        ]
+        # Browsers also ignore 'none' when other values are present: a source list
+        # is a union, so "object-src 'none' https://example.com" allows example.com.
+        if any(value != "'none'" for value in effective_values):
+            effective_values = [value for value in effective_values if value != "'none'"]
+
+        # A broad source allows far more than the safe value next to it:
+        # "frame-ancestors 'self' *" lets any site frame the page.
+        broad_values = {"*", "http:", "https:"}
+        if policy_name == "object-src":
+            broad_values.add("data:")
+        # Wildcard host sources are as broad: "https://*", "*:*", "*:8080"
+        # (but not "*.example.com", which only matches subdomains)
+        broad_host = re.compile(r"^(?:https?://\*|\*:\S+)(?::(?:\*|\d+))?(?:/.*)?$")
+        if any(
+            value in broad_values or broad_host.match(value) for value in effective_values
+        ):
+            return 0
+        return 1 if any(safe_value in effective_values for safe_value in CSP_CHECK_LISTS[policy_name]) else 0
 
     return 1
 
