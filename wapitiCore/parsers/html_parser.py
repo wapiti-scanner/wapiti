@@ -22,7 +22,6 @@ import re
 import warnings
 from functools import lru_cache
 from hashlib import md5
-from posixpath import normpath
 from urllib.parse import urlunparse
 from typing import Iterator, List, Optional, Dict, Set, Tuple, Union, Any
 
@@ -326,34 +325,10 @@ class Html:
             self._fld = urlparse(url).netloc
 
         base_tag = self._soup.find("base", href=True)
-        base_parts = None
         if base_tag:
-            try:
-                base_parts = urlparse(base_tag["href"])
-                # Reading the port raises on a malformed one (http://perdu.com:abc/):
-                # a browser ignores such a base, so do we
-                _ = base_parts.port
-            except ValueError:
-                # Malformed URL such as "http://[": a browser ignores this base, so do we
-                base_parts = None
-
-        if base_parts is not None:
-            current = urlparse(self._url)
-            base_path = base_parts.path or "/"
-            base_path = normpath(base_path.replace("\\", "/"))
-            # https://stackoverflow.com/questions/7816818/why-doesnt-os-normpath-collapse-a-leading-double-slash
-            base_path = re.sub(r"^/{2,}", "/", base_path)
-            # I guess a base url should always be a directory
-            if not base_path.endswith('/'):
-                base_path += '/'
-
-            self._base = urlunparse(
-                (
-                    base_parts.scheme or current.scheme,
-                    base_parts.netloc or current.netloc,
-                    base_path, "", "", ""
-                )
-            )
+            # The base is a URL like another one: relative to the page, and not always a directory.
+            # Browsers ignore one that cannot be a base (malformed, javascript:, data:...).
+            self._base = make_absolute(self._url, base_tag["href"], allow_fragments=False) or None
 
     @not_empty
     def _scripts(self) -> Iterator[str]:
@@ -608,7 +583,9 @@ class Html:
     def extra_urls(self) -> Iterator[str]:
         # Extract URLs for special tags attributes that may reference any kind of resource.
         # See http://htmlreference.io/
-        for tag in self.soup.find_all(["area", "base", "link"], href=True):
+        if self._base:
+            yield self._base
+        for tag in self.soup.find_all(["area", "link"], href=True):
             yield self._make_absolute(tag["href"])
         for tag in self.soup.find_all(["audio", "embed", "img", "script", "source", "track", "video"], src=True):
             yield self._make_absolute(tag["src"])

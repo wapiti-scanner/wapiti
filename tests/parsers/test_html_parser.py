@@ -307,6 +307,61 @@ def test_base_href_with_malformed_port_is_ignored():
     assert page.links == ["http://perdu.com/rel.html"]
 
 
+@pytest.mark.parametrize(
+    "href, expected",
+    [
+        # A base relative to the page
+        ("./", "http://perdu.com/shop/list/page.html"),
+        ("", "http://perdu.com/shop/list/page.html"),
+        ("#top", "http://perdu.com/shop/list/page.html"),
+        ("app/", "http://perdu.com/shop/list/app/page.html"),
+        ("../", "http://perdu.com/shop/page.html"),
+        ("..", "http://perdu.com/shop/page.html"),
+        # A base that is not a directory
+        ("/app/index.html", "http://perdu.com/app/page.html"),
+        ("http://perdu.com/app/index.php?id=1", "http://perdu.com/app/page.html"),
+        ("http://perdu.com/app", "http://perdu.com/page.html"),
+        ("http://perdu.com", "http://perdu.com/page.html"),
+        # A base on a directory
+        ("/", "http://perdu.com/page.html"),
+        (" /app/ ", "http://perdu.com/app/page.html"),
+        ("/a/b/..", "http://perdu.com/a/page.html"),
+        ("https://perdu.com:443/app/", "https://perdu.com/app/page.html"),
+        ("//cdn.perdu.com/app/", "http://cdn.perdu.com/app/page.html"),
+        # Browsers refuse these as a base
+        ("javascript:void(0)", "http://perdu.com/shop/list/page.html"),
+        ("data:text/html,x", "http://perdu.com/shop/list/page.html"),
+    ]
+)
+def test_base_href_is_resolved_like_browsers_do(href, expected):
+    # Same results as new URL("page.html", new URL(href, page)) in Node, or without the base when it is refused
+    page = Html(
+        f'<html><head><base href="{href}"></head><body><a href="page.html">link</a></body></html>',
+        "http://perdu.com/shop/list/index.php?id=3"
+    )
+    assert page.links == [expected]
+
+
+def test_relative_base_href_in_extra_urls():
+    page = Html('<html><head><base href="app/"></head><body></body></html>', "http://perdu.com/shop/")
+    assert page.base_url == "http://perdu.com/shop/app/"
+    assert list(page.extra_urls) == ["http://perdu.com/shop/app/"]
+
+
+@pytest.mark.parametrize(
+    "href, expected",
+    [
+        ("..", "http://perdu.com/shop/"),
+        ("../..", "http://perdu.com/"),
+        ("/a/b/..", "http://perdu.com/a/"),
+        ("...", "http://perdu.com/shop/list/..."),
+    ]
+)
+def test_link_to_parent_directory_keeps_trailing_slash(href, expected):
+    page = Html(f'<html><body><a href="{href}">link</a></body></html>', "http://perdu.com/shop/list/index.php")
+    assert page.links == [expected]
+
+
 @pytest.mark.parametrize("src", ["http://[", "//[/x.js", "http://[::1", "//cdn.x:abc/j.js"])
 def test_malformed_script_src_is_ignored(src):
     # urlparse() raises ValueError on these, which crashed the modules reading the scripts (wapp, checkpoint)
