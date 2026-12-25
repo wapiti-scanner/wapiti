@@ -18,6 +18,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 from copy import deepcopy
+from ipaddress import IPv6Address
 from itertools import chain
 import posixpath
 from urllib.parse import urlparse as _urlparse, urlunparse, unquote, quote, quote_plus, urljoin, ParseResult
@@ -60,6 +61,12 @@ def ascii_hostname(hostname: str) -> str:
 def urlparse(url: str) -> ParseResult:
     """Parse a URL, with a hostname in lowercase and in its ASCII form."""
     url_parts = _urlparse(url)
+    hostport = url_parts.netloc.rpartition("@")[2]
+    bracketed = hostport.startswith("[")
+    if ("[" in hostport or "]" in hostport) and not re.match(r"\[[^\[\]]*\](:|$)", hostport):
+        # The standard library reads a host in the middle of a[b]c or [::1]a, depending on the version of Python
+        raise ValueError("Invalid IPv6 URL")
+
     netloc = ""
     if url_parts.username is not None:
         netloc += url_parts.username
@@ -67,15 +74,14 @@ def urlparse(url: str) -> ParseResult:
             netloc += f":{url_parts.password}"
         netloc += "@"
     if url_parts.hostname is not None:
-        # IPv6 addresses get their brackets back
-        netloc += f"[{url_parts.hostname}]" if ":" in url_parts.hostname else ascii_hostname(url_parts.hostname)
+        # IP addresses in brackets (IPv6, or the [v1.x] form of RFC 3986) get them back
+        netloc += f"[{url_parts.hostname}]" if bracketed else ascii_hostname(url_parts.hostname)
     try:
         port = url_parts.port
     except ValueError:
         # Malformed port (out of range or not a number) in a URL found on a target: keep it as
         # written, as the standard library does, so callers can still read the hostname.
-        hostport = url_parts.netloc.rpartition("@")[2]
-        if hostport.startswith("["):
+        if bracketed:
             netloc += hostport.partition("]")[2]
         elif ":" in hostport:
             netloc += f":{hostport.partition(':')[2]}"
@@ -283,8 +289,11 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     try:
         # urlparse tries to convert port in base10. an error is raised if port is not digits
         port = parts.port
+        if parts.netloc.rpartition("@")[2].startswith("["):
+            # Browsers only accept an IPv6 address in brackets, not the [v1.x] form of RFC 3986
+            IPv6Address(parts.hostname)
     except ValueError:
-        # A URL with a malformed port cannot be requested: drop it
+        # A URL with a malformed port or address cannot be requested: drop it
         return ""
 
     if (

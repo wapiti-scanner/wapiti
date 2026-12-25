@@ -39,10 +39,16 @@ class JsParserAngular:
     def get_domain(url):
         domain = None
         try:
+            netloc = urlparse(url).netloc
+        except ValueError:
+            # Malformed URL, such as the "http://[" of a script adding brackets around an IPv6 address
+            return None
+
+        try:
             domain = get_fld(url)
         except TldDomainNotFound:
             # Not yet known TLD or IP address or local hostname
-            domain = urlparse(url).netloc
+            domain = netloc
         except TldBadUrl:
             domain = None
         return domain

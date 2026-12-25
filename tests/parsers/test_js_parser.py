@@ -1,3 +1,5 @@
+import pytest
+
 from wapitiCore.net.jsparser_angular import JsParserAngular
 from wapitiCore.parsers.html_parser import Html, extract_js_redirections
 
@@ -91,6 +93,13 @@ def test_js_parser_angular_malformed_port():
     data = 'var api = "http://localhost:${port}/api"; var routes = [{path: "home"}];'
     links = JsParserAngular("http://perdu.com/app.js", data).get_links()
     assert "http://perdu.com/home" in links
+
+
+@pytest.mark.parametrize("page", ["http://perdu.com/app.js", "http://127.0.0.1/app.js"])
+def test_js_parser_angular_malformed_ipv6(page):
+    # Same thing for a script that adds the brackets of an IPv6 address
+    data = 'var api = "http://[" + address + "]/api"; var routes = [{path: "home"}];'
+    assert JsParserAngular(page, data).get_links() == [page.replace("app.js", "home")]
 
 
 def test_js_escaped_slashes():

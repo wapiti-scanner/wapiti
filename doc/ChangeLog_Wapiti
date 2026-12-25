@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: a malformed address in brackets (//[v1.x]:9[a in a link, a form or a <base> tag, or "http://[" in a script) no longer raises an unexpected ValueError: the page and its links were lost, and in headless mode the exploration stopped
     Fixes: the wapp module now detects the technologies whose CSS selector has upper-case letters (MUI, Ember.js, Umbraco, Borlabs Cookie...): the selectors were put in lower case, so more than 50 of them never matched or missed a part of the tags, as the case matters in classes, ids and attribute values
     Fixes: the time limit of the wapp module on CSS selectors now also applies to the ones using a pseudo-class, such as :nth-child()
     Fixes: the csp module no longer calls object-src, base-uri, frame-ancestors or form-action safe just because a safe value is present next to one that allows far more (frame-ancestors 'self' *, base-uri 'self' https:, object-src 'none' data:): a source list is a union, so the broad source still applies, and browsers ignore 'none' when other values are present (object-src 'none' https://example.com allows example.com) (#957)
