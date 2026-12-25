@@ -40,6 +40,41 @@ def test_make_absolute():
         ("http://base.url/dir/page", r"https:/\other.url/x", "https://other.url/x"),
         # ... but a backslash in the query string is kept as it is
         ("http://base.url/dir/page", r"other?a=b\c", r"http://base.url/dir/other?a=b\c"),
+        # Browsers do not require the two slashes after an http(s) scheme and
+        # ignore extra ones: written with another scheme than the base, or
+        # with at least two slashes, what follows is the host
+        ("http://base.url/dir/page", "https:other.url/x", "https://other.url/x"),
+        ("http://base.url/dir/page", "https:/other.url/x", "https://other.url/x"),
+        ("https://base.url/dir/page", "http:other.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", "https:other.url:443/x", "https://other.url/x"),
+        ("http://base.url/dir/page", "http:///other.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", "http:////other.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", "///other.url/x", "http://other.url/x"),
+        # Written with the scheme of the base and fewer than two slashes, what
+        # follows is a relative reference on the base host instead
+        ("http://base.url/dir/page", "http:other.url/x", "http://base.url/dir/other.url/x"),
+        ("http://base.url/dir/page", "http:/other.url/x", "http://base.url/other.url/x"),
+        ("http://base.url/dir/page", "http:?q=1", "http://base.url/dir/page?q=1"),
+        ("http://base.url/dir/page", "http:", "http://base.url/dir/page"),
+        # No host at all is not a URL a browser can follow
+        ("http://base.url/dir/page", "https:", ""),
+        ("http://base.url/dir/page", "https:/", ""),
+        ("http://base.url/dir/page", "https:///", ""),
+        ("http://base.url/dir/page", "///", ""),
+        ("http://base.url/dir/page", "https:other.url:99999/x", ""),
+        ("http://base.url/dir/page", "https::80/x", ""),
+        # An empty user name still names the host after the "@"
+        ("http://base.url/dir/page", "http://:pw@other.url/x", "http://:pw@other.url/x"),
+        ("http://base.url/dir/page", "//:pw@other.url/x", "http://:pw@other.url/x"),
+        ("http://base.url/dir/page", "https:user@/x", ""),
+        # The remainder after the base scheme is a relative reference, never
+        # re-parsed as an absolute URL: it stays on the base host
+        ("http://base.url/dir/page", "http:https://evil.com/x", "http://base.url/dir/https:/evil.com/x"),
+        ("https://base.url/dir/page", "https:other.url/x", "https://base.url/dir/other.url/x"),
+        ("https://base.url/dir/page", "https:https://evil.com/x", "https://base.url/dir/https:/evil.com/x"),
+        # Browsers remove tabs and newlines from URLs before parsing them
+        ("http://base.url/dir/page", "//\tother.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", "ht\ttps://other.url/x", "https://other.url/x"),
     ]
 
     for base_url, relative_url, expected in test_cases:
