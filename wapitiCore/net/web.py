@@ -197,6 +197,49 @@ def _replace_pair_value(raw: str, separators: str, index: int, encoded_value: st
     return f"{raw[:start]}{name}={encoded_value}{raw[end:]}"
 
 
+# pylint: disable=too-many-lines
+def _fix_scheme_slashes(base: str, url: str) -> Optional[str]:
+    """Rewrite an http(s) URL the way a browser reads the slashes after the scheme.
+
+    Browsers do not require the two slashes and ignore extra ones: https:other.url/x and
+    https:///other.url/x both name the host other.url, as does the scheme-relative
+    ///other.url/x. Written with the scheme of the base and fewer than two slashes, what
+    follows is a relative reference instead: http:other.url/x on an http page is a path on
+    the base host and http:/x an absolute path there. None when there is no host to read."""
+    scheme_match = re.match(r"(https?):(.*)", url, re.IGNORECASE | re.DOTALL)
+    result: Optional[str] = url
+    if scheme_match:
+        url_scheme, rest = scheme_match.group(1).lower(), scheme_match.group(2)
+        if not rest.startswith("//") and url_scheme == urlparse(base).scheme:
+            if not rest:
+                result = base.partition("#")[0]
+            elif rest[0] not in "/?#":
+                # The remainder is a relative reference, not a new absolute URL:
+                # http:https://evil.com/x on an http page stays on the base host.
+                # Prefixing "./" keeps urlparse from reading a scheme in it again.
+                result = f"./{rest}"
+            else:
+                result = rest
+        else:
+            rest = rest.lstrip("/")
+            result = f"{url_scheme}://{rest}" if _authority_has_host(rest) else None
+    elif url.startswith("//"):
+        rest = url.lstrip("/")
+        result = f"//{rest}" if _authority_has_host(rest) else None
+    return result
+
+
+def _authority_has_host(rest: str) -> bool:
+    """Whether what follows the slashes names a host, after any userinfo.
+
+    The host is what follows the last "@" of the authority, so an empty user
+    name (http://:pw@host/x) still names host, while https::80/x and
+    https:user@/x name none."""
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    host = authority.rpartition("@")[2]
+    return bool(host) and host[0] not in "?#:" and not host[0].isspace()
+
+
 def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     """Convert a relative URL to an absolute one (with scheme, host, path, etc) and use the base href if present.
 
@@ -210,8 +253,10 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     @param allow_fragments: Must be set to True if URLs with anchors must be kept
     @rtype: str
     """
-    # Browsers ignore the spaces around an href or src value
-    url = url.strip()
+    # Browsers ignore the spaces around an href or src value, and remove
+    # every ASCII tab and newline from the URL (WHATWG URL parsing), so
+    # "//<TAB>other.url/x" still names the host other.url
+    url = url.strip().translate({0x09: None, 0x0A: None, 0x0D: None})
     if not url:
         return ""
 
@@ -223,6 +268,11 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     domain = current_url_parts.netloc
     path = current_url_parts.path
     params = current_url_parts.params
+
+    fixed_url = _fix_scheme_slashes(base, url)
+    if fixed_url is None:
+        return ""
+    url = fixed_url
 
     try:
         parts = urlparse(url)

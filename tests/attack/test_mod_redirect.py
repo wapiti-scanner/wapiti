@@ -63,6 +63,58 @@ async def test_redirect_detection_no_url():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("location,reported", [
+    # Extra slashes: browsers still read openbugbounty.org as the host
+    ("///openbugbounty.org/", True),
+])
+@respx.mock
+async def test_redirect_location_slashes(location, reported):
+    respx.route(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx.Response(302, headers={"Location": location})
+    )
+
+    persister = AsyncMock()
+    request = Request("http://perdu.com/?url=toto")
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        options = {"timeout": 10, "level": 2}
+
+        module = ModuleRedirect(crawler, persister, options, crawler_configuration)
+        await module.attack(request)
+
+        assert bool(persister.add_payload.call_args_list) is reported
+        if reported:
+            assert persister.add_payload.call_args_list[0][1]["category"] == "Open Redirect"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_meta_refresh_same_scheme_without_slashes_is_relative():
+    # The scheme of the page with fewer than two slashes: what follows is a
+    # path on the scanned host, not a redirect to openbugbounty.org. A meta
+    # refresh is used because httpx rejects such a Location header before
+    # our code reads it, so a header test could not fail.
+    respx.route(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx.Response(
+            200,
+            text='<meta http-equiv="refresh" content="0; url=http:https://openbugbounty.org/">',
+            headers={"Content-Type": "text/html"},
+        )
+    )
+
+    persister = AsyncMock()
+    request = Request("http://perdu.com/?url=toto")
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        options = {"timeout": 10, "level": 2}
+
+        module = ModuleRedirect(crawler, persister, options, crawler_configuration)
+        await module.attack(request)
+
+        assert not persister.add_payload.call_args_list
+
+
+@pytest.mark.asyncio
 @respx.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
