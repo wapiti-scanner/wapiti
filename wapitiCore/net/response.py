@@ -99,42 +99,6 @@ class Response:
 
     @property
     @lru_cache(maxsize=2)
-    def size(self) -> int:
-        """Size of the web-page as specified in the Content-Length header,
-        otherwise calculated from the actual HTML code.
-
-        @rtype: int
-        """
-        if "content-length" in self._response.headers and self.is_plain:
-            if self._response.headers.get("transfer-encoding", "") != "chunked":
-                if "," in self._response.headers["content-length"]:
-                    return int(self._response.headers["content-length"].split(",")[0].strip())
-                if ";" in self._response.headers["content-length"]:
-                    return int(self._response.headers["content-length"].split(";")[0].strip())
-
-                return int(self._response.headers["content-length"])
-        return len(self.bytes)
-
-    @property
-    @lru_cache(maxsize=2)
-    def raw_size(self) -> int:
-        """Size of the HTTP body sent as raw bytes by the server.
-
-        @rtype: int
-        """
-        if "content-length" in self._response.headers:
-            if self._response.headers.get("transfer-encoding", "") != "chunked":
-                if "," in self._response.headers["content-length"]:
-                    return int(self._response.headers["content-length"].split(",")[0].strip())
-                if ";" in self._response.headers["content-length"]:
-                    return int(self._response.headers["content-length"].split(";")[0].strip())
-
-            return int(self._response.headers["content-length"])
-        # Force consuming the body when in stream mode
-        return len(self.bytes)
-
-    @property
-    @lru_cache(maxsize=2)
     def delay(self) -> float:
         """Time in seconds it took to fetch the web-page.
 
