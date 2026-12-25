@@ -117,6 +117,42 @@ def test_keywords_are_case_insensitive():
     assert check_policy_values("object-src", csp_dict) == 1
 
 
+@pytest.mark.parametrize(
+    "policy_name,policy,expected",
+    [
+        # A source list is a union: a broad source next to a safe value still
+        # allows every origin it matches, so the safe value does not rescue it
+        ("frame-ancestors", "frame-ancestors 'self' *", 0),
+        ("base-uri", "base-uri 'self' https:", 0),
+        ("form-action", "form-action 'self' http:", 0),
+        ("object-src", "object-src 'none' *", 0),
+        ("object-src", "object-src 'none' data:", 0),
+        # Browsers ignore 'none' when other values are present: what remains
+        # is what the directive really allows
+        ("object-src", "object-src 'none' https://example.com", 0),
+        ("frame-ancestors", "frame-ancestors 'none' https://example.com", 0),
+        ("base-uri", "base-uri 'none' https://example.com", 0),
+        ("form-action", "form-action 'none' https://example.com", 0),
+        ("object-src", "object-src 'none' 'self'", 0),
+        # ... which can still be safe when what remains is 'self', and
+        # keywords that mean nothing in these directives change nothing
+        ("frame-ancestors", "frame-ancestors 'none' 'self'", 1),
+        ("frame-ancestors", "frame-ancestors 'self' 'unsafe-inline'", 1),
+        ("object-src", "object-src 'none' ''", 1),
+        ("object-src", "object-src 'none'", 1),
+        # A repeated 'none' still blocks everything
+        ("object-src", "object-src 'none' 'none'", 1),
+        # Wildcard host sources are as broad as "*" and "https:"
+        ("frame-ancestors", "frame-ancestors 'self' https://*", 0),
+        ("frame-ancestors", "frame-ancestors 'self' *:*", 0),
+        ("base-uri", "base-uri 'self'", 1),
+    ],
+)
+def test_safe_value_does_not_cancel_a_broad_source(policy_name, policy, expected):
+    csp_dict = csp_header_to_dict(policy)
+    assert check_policy_values(policy_name, csp_dict) == expected
+
+
 def test_orphan_value_is_not_treated_as_directive():
     # A value left orphan by a misplaced semicolon must not become a directive
     csp_dict = csp_header_to_dict("script-src 'self'; 'unsafe-eval'")
@@ -668,3 +704,24 @@ def test_directive_missing_from_one_policy_and_unsafe_in_the_other_is_unsafe():
     policy = STRICT_POLICY.replace("frame-ancestors 'none'", "frame-ancestors *")
     for policies in ([policy, "upgrade-insecure-requests"], ["upgrade-insecure-requests", policy]):
         assert _messages(ModuleCsp(), *policies) == ['CSP "frame-ancestors" value is not safe']
+
+
+def test_broad_source_next_to_safe_value_is_reported_from_response():
+    # End to end: the broad source in the header is what gets reported,
+    # the 'self' next to it does not make the directive safe
+    policy = STRICT_POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self' *")
+    assert _messages(ModuleCsp(), policy) == ['CSP "frame-ancestors" value is not safe']
+
+
+def test_strict_second_header_makes_broad_source_safe():
+    # Policies from several headers intersect: a strict frame-ancestors in
+    # the second header blocks what the broad first one would allow
+    policy = STRICT_POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self' *")
+    assert _messages(ModuleCsp(), policy, "frame-ancestors 'none'") == []
+
+
+def test_broad_source_next_to_safe_value_in_meta_tag(module):
+    policy = GOOD_POLICY_WITHOUT_FRAME_ANCESTORS.replace("base-uri 'self'", "base-uri 'self' https:")
+    html = _html_with_meta("Content-Security-Policy", policy)
+    messages = [finding.info for finding in _analyze_html(module, html)]
+    assert MSG_CSP_UNSAFE.format("base-uri", "http://example.com") in messages
