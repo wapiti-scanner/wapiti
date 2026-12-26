@@ -263,8 +263,27 @@ async def test_process_vulnerabilities():
     assert [
         (4, 'Server is vulnerable to Heartbleed attack via TLSv1.0'),
         (4, 'Server is vulnerable to CRIME attack (compression is supported)'),
-        (3, 'Server honors client-initiated renegotiations (vulnerable to DoS attacks)')
+        (3, 'Server supports insecure renegotiations (CVE-2009-3555)')
     ] == results
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "report, expected",
+    [
+        # Reports of sslscan 2.1.5. OpenSSL 3.5.5 with TLS 1.2 only: supported="0" secure="0"
+        ("renegotiation_tls12_only.xml", []),
+        # OpenSSL 0.9.8g of Debian 5: supported="1" secure="1"
+        ("renegotiation_secure.xml", []),
+        # OpenSSL 0.9.8c of Debian 4, older than RFC 5746: supported="1" secure="0"
+        ("renegotiation_insecure.xml", [(3, "Server supports insecure renegotiations (CVE-2009-3555)")]),
+    ]
+)
+async def test_renegotiation(report, expected):
+    base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
+    xml_file = os.path.join(base_dir, "..", "tests/data/ssl", report)
+    results = [info async for info in process_vulnerabilities(xml_file)]
+    assert [info for info in results if "renegotiation" in info[1]] == expected
 
 
 @pytest.mark.asyncio

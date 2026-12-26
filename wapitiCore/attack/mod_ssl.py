@@ -334,16 +334,12 @@ async def process_vulnerabilities(xml_file: str) -> AsyncIterator[Tuple[int, str
         log_red(message)
         yield CRITICAL_LEVEL, message
 
-    renegotiation = root.find(".//renegotiation")
-    if renegotiation is not None:
-        if int(renegotiation.get("supported")) == 0:
-            message = "Server doesn't support secure renegotiations"
-            log_orange(message)
-            yield MEDIUM_LEVEL, message
-        elif int(renegotiation.get("secure")) == 0:
-            message = "Server honors client-initiated renegotiations (vulnerable to DoS attacks)"
-            log_red(message)
-            yield HIGH_LEVEL, message
+    # supported="0" is not a weakness: the server refuses to renegotiate, or doesn't speak TLS 1.0, the only version
+    # sslscan uses for this test
+    if root.find(".//renegotiation[@supported='1'][@secure='0']") is not None:
+        message = "Server supports insecure renegotiations (CVE-2009-3555)"
+        log_red(message)
+        yield HIGH_LEVEL, message
 
 
 class ModuleSsl(Attack):

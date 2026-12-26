@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document title="SSLScan Results" version="2.1.5" web="http://github.com/rbsec/sslscan">
+ <ssltest host="127.0.0.1" sniname="127.0.0.1" port="19492">
+  <protocol type="ssl" version="2" enabled="1" />
+  <protocol type="ssl" version="3" enabled="1" />
+  <protocol type="tls" version="1.0" enabled="1" />
+  <protocol type="tls" version="1.1" enabled="0" />
+  <protocol type="tls" version="1.2" enabled="0" />
+  <protocol type="tls" version="1.3" enabled="0" />
+  <fallback supported="0" />
+  <renegotiation supported="1" secure="1" />
+  <compression supported="1" />
+  <heartbleed sslversion="TLSv1.0" vulnerable="0" />
+ <certificates>
+  <certificate type="short">
+   <signature-algorithm>sha1WithRSAEncryption</signature-algorithm>
+   <pk error="false" type="RSA" bits="2048" />
+   <subject><![CDATA[localhost]]></subject>
+   <issuer><![CDATA[localhost]]></issuer>
+   <self-signed>true</self-signed>
+   <not-valid-before>Dec 26 17:30:24 2026 GMT</not-valid-before>
+   <not-yet-valid>false</not-yet-valid>
+   <not-valid-after>Jan 25 17:30:24 2027 GMT</not-valid-after>
+   <expired>false</expired>
+  </certificate>
+ </certificates>
+ </ssltest>
+</document>
