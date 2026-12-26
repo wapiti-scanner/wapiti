@@ -19,6 +19,7 @@ from typing import List, Optional, Type, Generator, Any, Callable
 
 from wapitiCore.attack.modules.passive.base import PassiveModule
 from wapitiCore.definitions import FindingBase
+from wapitiCore.net.csp_utils import is_broad_source, split_csp_header
 from wapitiCore.net.web import urlparse
 from wapitiCore.net.response import Response
 from wapitiCore.net import Request
@@ -75,6 +76,20 @@ def _x_frame_options_is_valid(response: Response, header_name: str) -> bool:
     if len(values) == 1:
         return values.pop() in ("deny", "sameorigin")
     return bool(values & {"deny", "sameorigin", "allowall"})
+
+
+def _is_framing_restricted_by_csp(response: Response) -> bool:
+    """Return True when a frame-ancestors directive protects the page against framing.
+
+    Browsers ignore X-Frame-Options, whatever its value, when an enforced policy has this directive:
+    https://html.spec.whatwg.org/multipage/speculative-loading.html#the-x-frame-options-header
+    It must come from the Content-Security-Policy header: browsers ignore it in a <meta> tag.
+    One that lets any site frame the page doesn't count.
+    """
+    return any(
+        "frame-ancestors" in policy and not any(is_broad_source(value.lower()) for value in policy["frame-ancestors"])
+        for policy in split_csp_header(response.headers.get("Content-Security-Policy", ""))
+    )
 
 
 def _is_valid_hsts(response: Response, header_name: str) -> bool:
@@ -190,6 +205,9 @@ class ModuleHttpHeaders(PassiveModule):
             # Strict-Transport-Security is only relevant for HTTPS connections.
             # We check the schema of the request that generated this response.
             if header_name == "Strict-Transport-Security" and request.scheme != "https":
+                continue
+
+            if header_name == "X-Frame-Options" and _is_framing_restricted_by_csp(response):
                 continue
 
             finding = self._check_header(
