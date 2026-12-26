@@ -361,7 +361,81 @@ def test_http_repr(request_, expected_output, sent_headers_to_set):
                 post_params=[["foo", "bar"]],
                 file_params=[["file", ("test.txt", b"content")]]
             ),
-            'curl "http://perdu.com/" -F "foo=bar" -F "file=@your_local_file;filename=test.txt"'
+            r'curl "http://perdu.com/" --form-string "foo=bar" -F "file=@your_local_file;filename=\"test.txt\""'
+        ),
+        (
+            # curl must not read the values as local files or as options
+            Request(
+                "http://perdu.com/",
+                method="POST",
+                post_params=[["foo", "<script>"], ["bar", "@a;type=b"]],
+                file_params=[["file", ('a";env;\\', b"content")]]
+            ),
+            'curl "http://perdu.com/" --form-string "foo=<script>" --form-string "bar=@a;type=b" '
+            r'-F "file=@your_local_file;filename=\"a\\\";env;\\\\\""'
+        ),
+        (
+            # Same for the names of the fields, which the target chooses
+            Request(
+                "http://perdu.com/",
+                method="POST",
+                file_params=[["x=@/etc/passwd;a", ("pix.gif", b"content")]]
+            ),
+            r'curl "http://perdu.com/" -F "x%3D@/etc/passwd;a=@your_local_file;filename=\"pix.gif\""'
+        ),
+        (
+            # Same for a raw body, as sent by a script of the page
+            Request("http://perdu.com/", method="POST", post_params=b"@/etc/passwd"),
+            'curl "http://perdu.com/" --data-raw "@/etc/passwd"'
+        ),
+        (
+            # The Content-Type header may come from a script of the page too
+            Request("http://perdu.com/", method="POST", post_params="abc", enctype='text/plain;"; id; echo "$(id)`id`'),
+            r'curl "http://perdu.com/" -H "Content-Type: text/plain;\"; id; echo \"\$(id)\`id\`" --data-binary @payload_file'
+        ),
+        (
+            # No raw line break: an interactive bash replaces a line starting with ^ from its history
+            Request("http://perdu.com/", post_params=[["a", "b\n^curl^x^!"]], enctype="multipart/form-data"),
+            '''curl "http://perdu.com/" --form-string "a=b"$'\\x0a'"^curl^x^"'!'""'''
+        ),
+        (
+            # One request only
+            Request("http://perdu.com/?a={x,y}&b=[1-3]"),
+            'curl "http://perdu.com/?a={x,y}&b=[1-3]" --globoff'
+        ),
+        (
+            # Encoded dot segments are resolved by curl too
+            Request("http://perdu.com/a/%2E%2e/b"),
+            'curl "http://perdu.com/a/%2E%2e/b" --path-as-is'
+        ),
+        (
+            Request("http://perdu.com/a/%2e%2ex/.b?c=/../"),
+            'curl "http://perdu.com/a/%2e%2ex/.b?c=/../"'
+        ),
+        (
+            Request("http://perdu.com/", method="PUT", post_params="{}", enctype="application/json"),
+            'curl "http://perdu.com/" -X "PUT" -H "Content-Type: application/json" --data-binary @payload_file'
+        ),
+        (
+            Request("http://perdu.com/", method="POST"),
+            'curl "http://perdu.com/" -d ""'
+        ),
+        (
+            Request("http://perdu.com/", method="PATCH"),
+            'curl "http://perdu.com/" -X "PATCH" -d ""'
+        ),
+        (
+            Request("http://perdu.com/", method="DELETE"),
+            'curl "http://perdu.com/" -X "DELETE"'
+        ),
+        (
+            Request("http://perdu.com/", method="HEAD"),
+            'curl "http://perdu.com/" --head'
+        ),
+        (
+            # A script of the page may choose the method, where some special characters are allowed
+            Request("http://perdu.com/", method="A`id`$B"),
+            r'curl "http://perdu.com/" -X "A\`id\`\$B"'
         ),
         (
             Request(
@@ -370,7 +444,7 @@ def test_http_repr(request_, expected_output, sent_headers_to_set):
                 post_params=json.dumps({"a": 1}),
                 enctype="application/json"
             ),
-            'curl "http://perdu.com/" -H "Content-Type: application/json" -d @payload_file'
+            'curl "http://perdu.com/" -H "Content-Type: application/json" --data-binary @payload_file'
         ),
         (
             # Same request line as the one Wapiti sends

@@ -59,23 +59,27 @@ def test_shell_escape_various_cases():
     assert shell_escape("\\") == "\\\\"
     assert shell_escape('"') == '\\"'
     assert shell_escape("$") == "\\$"
-    assert shell_escape("!") == "\\!"
+    assert shell_escape("!") == "\"'!'\""
     assert shell_escape("`") == "\\`"
 
     assert shell_escape(r"C:\path") == r"C:\\path"
     assert shell_escape('He said "hello"') == 'He said \\"hello\\"'
     assert shell_escape("$HOME") == "\\$HOME"
-    assert shell_escape("Hello!") == "Hello\\!"
+    assert shell_escape("Hello!") == "Hello\"'!'\""
     assert shell_escape("`command`") == "\\`command\\`"
 
     input_string_mixed = r'This is a "test" with \backslashes, $dollars, !exclamations, and `backticks`.'
-    expected_string_mixed = r'This is a \"test\" with \\backslashes, \$dollars, \!exclamations, and \`backticks\`.'
+    expected_string_mixed = (
+        r'''This is a \"test\" with \\backslashes, \$dollars, "'!'"exclamations, and \`backticks\`.'''
+    )
     assert shell_escape(input_string_mixed) == expected_string_mixed
 
-    assert shell_escape(r'\"$!') == r'\\\"\$\!'
-    assert shell_escape('``!!$$') == r'\`\`\!\!\$\$'
-    assert shell_escape('!!!!') == r'\!\!\!\!'
-    assert shell_escape(r'!"$') == r'\!\"\$'
+    assert shell_escape(r'\"$!') == r'''\\\"\$"'!'"'''
+    assert shell_escape('``!!$$') == r'''\`\`"'!'""'!'"\$\$'''
+    assert shell_escape('!!!!') == "\"'!'\"" * 4
+    assert shell_escape(r'!"$') == "\"'!'\"" + r'\"\$'
+    assert shell_escape("a\n^b^c^\r\n\x1b[201~d\x9b") == r'''a"$'\x0a'"^b^c^"$'\x0d\x0a\x1b'"[201~d"$'\xc2\x9b'"'''
+    assert shell_escape("é ✓") == "é ✓"
     assert shell_escape(r'`text`') == r'\`text\`'
 
 

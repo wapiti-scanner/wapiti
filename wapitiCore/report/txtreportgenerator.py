@@ -81,7 +81,7 @@ class TXTReportGenerator(ReportGenerator):
                             txt_report_file.write("Evil request:\n")
                             txt_report_file.write(http_repr(vuln["request"]))
                             txt_report_file.write("\n")
-                            txt_report_file.write(f"cURL command PoC : \"{curl_repr(vuln['request'])}\"")
+                            txt_report_file.write(f"cURL command PoC : {curl_repr(vuln['request'])}")
                             txt_report_file.write("\n\n")
                             txt_report_file.write(center("*   *   *\n\n"))
                         suppressed = self._suppressed.get(category)
