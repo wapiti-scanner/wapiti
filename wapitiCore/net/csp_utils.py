@@ -31,8 +31,8 @@ DIRECTIVE_NAME_REGEX = re.compile(r"^[a-z0-9-]+$")
 # host-source (a host literally named "self"), so the quotes are part of the expected values.
 CSP_CHECK_LISTS = {
     # As default-src is the fallback directive we may want to avoid those duplicates in the future
-    "default-src": ["'unsafe-inline'", "data:", "http:", "https:", "*", "'unsafe-eval'"],
-    "script-src": ["'unsafe-inline'", "data:", "http:", "https:", "*", "'unsafe-eval'"],
+    "default-src": ["'unsafe-inline'", "data:", "'unsafe-eval'"],
+    "script-src": ["'unsafe-inline'", "data:", "'unsafe-eval'"],
     "object-src": ["'none'"],
     "base-uri": ["'none'", "'self'"],
     "frame-ancestors": ["'none'", "'self'"],
@@ -69,13 +69,22 @@ CSP_DIRECTIVES = {
 # placeholder left as is...) is ignored by browsers.
 NONCE_OR_HASH_REGEX = re.compile(r"^'(?:nonce|sha(?:256|384|512))-[a-z0-9+/_-]+={0,2}'$")
 
+# A source matching any host: a scheme alone (https:) or a host made of a lone wildcard (*, https://*, *:443...).
+# A path after the wildcard (*/x.js) restricts nothing, as an attacker chooses the paths of their own server.
+# Chrome and Safari accept a query string or a fragment after the path, and ignore it.
+# In the specification ws: also matches the http: and https: URLs, and wss: the https: ones. Safari follows it, Chrome
+# and Firefox do not:
+# https://www.w3.org/TR/CSP3/#match-schemes
+BROAD_SOURCE_REGEX = re.compile(r"(?:https?|wss?):|(?:(?:https?|wss?)://)?\*(?::(?:\*|[0-9]+))?(?:/.*)?")
+
 # Directives deciding which scripts can run, with the values making each of them unsafe.
 # script-src-elem governs the <script> elements and script-src-attr the inline event handlers, each overriding
 # script-src when present. Only the values that mean something in the directive are listed: 'unsafe-eval' is only
 # read from script-src, and scheme or host sources mean nothing in script-src-attr.
+# The sources matching any host are found by is_broad_source.
 CSP_SCRIPT_DIRECTIVES = {
     "script-src": CSP_CHECK_LISTS["script-src"],
-    "script-src-elem": ["'unsafe-inline'", "data:", "http:", "https:", "*"],
+    "script-src-elem": ["'unsafe-inline'", "data:"],
     "script-src-attr": ["'unsafe-inline'"],
 }
 
@@ -193,6 +202,11 @@ def split_csp_header(header: str) -> List[Dict[str, List[str]]]:
     return [policy for part in header.split(",") if (policy := csp_header_to_dict(part))]
 
 
+def is_broad_source(value: str) -> bool:
+    """Check if a value of a source list, in lowercase, allows any host"""
+    return BROAD_SOURCE_REGEX.fullmatch(value) is not None
+
+
 def ignore_neutralized_values(values, for_scripts=False):
     """Return the lowercase values of a source list without the ones browsers ignore because of the other values.
 
@@ -207,7 +221,8 @@ def ignore_neutralized_values(values, for_scripts=False):
     if any(NONCE_OR_HASH_REGEX.match(value) for value in values):
         ignored = {"'unsafe-inline'"}
     if for_scripts and "'strict-dynamic'" in values:
-        ignored = {"'unsafe-inline'", "data:", "http:", "https:", "*"}
+        ignored = {"'unsafe-inline'", "data:"}
+        values = [value for value in values if not is_broad_source(value)]
 
     return [value for value in values if value not in ignored]
 
@@ -223,7 +238,9 @@ def find_unsafe_script_directives(csp_dict):
             values = csp_dict.get("default-src")
 
         effective_values = ignore_neutralized_values(values or [], for_scripts=True)
-        if any(unsafe_value in effective_values for unsafe_value in unsafe_values):
+        if any(value in unsafe_values for value in effective_values) or (
+            directive != "script-src-attr" and any(is_broad_source(value) for value in effective_values)
+        ):
             unsafe_directives.append(directive)
 
     return unsafe_directives
@@ -256,7 +273,7 @@ def check_policy_values(policy_name, csp_dict):
     # If the tested element is default-src, we must ensure that none of this unsafe values are present
     if policy_name == "default-src":
         policy_values = ignore_neutralized_values(policy_values)
-        if any(unsafe_value in policy_values for unsafe_value in CSP_CHECK_LISTS[policy_name]):
+        if any(value in CSP_CHECK_LISTS[policy_name] or is_broad_source(value) for value in policy_values):
             return 0
     # If the tested element is none of the previous list, we must ensure that one of this safe values is present
     else:
@@ -272,14 +289,8 @@ def check_policy_values(policy_name, csp_dict):
 
         # A broad source allows far more than the safe value next to it:
         # "frame-ancestors 'self' *" lets any site frame the page.
-        broad_values = {"*", "http:", "https:"}
-        if policy_name == "object-src":
-            broad_values.add("data:")
-        # Wildcard host sources are as broad: "https://*", "*:*", "*:8080"
-        # (but not "*.example.com", which only matches subdomains)
-        broad_host = re.compile(r"^(?:https?://\*|\*:\S+)(?::(?:\*|\d+))?(?:/.*)?$")
         if any(
-            value in broad_values or broad_host.match(value) for value in effective_values
+            is_broad_source(value) or (policy_name == "object-src" and value == "data:") for value in effective_values
         ):
             return 0
         return 1 if any(safe_value in effective_values for safe_value in CSP_CHECK_LISTS[policy_name]) else 0

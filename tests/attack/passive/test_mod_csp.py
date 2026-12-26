@@ -145,12 +145,51 @@ def test_keywords_are_case_insensitive():
         # Wildcard host sources are as broad as "*" and "https:"
         ("frame-ancestors", "frame-ancestors 'self' https://*", 0),
         ("frame-ancestors", "frame-ancestors 'self' *:*", 0),
+        ("base-uri", "base-uri 'self' */", 0),
+        ("form-action", "form-action 'self' https://*/pay?x", 0),
+        ("form-action", "form-action 'self' ws:", 0),
+        ("form-action", "form-action 'self' WSS://*", 0),
         ("base-uri", "base-uri 'self'", 1),
     ],
 )
 def test_safe_value_does_not_cancel_a_broad_source(policy_name, policy, expected):
     csp_dict = csp_header_to_dict(policy)
     assert check_policy_values(policy_name, csp_dict) == expected
+
+
+@pytest.mark.parametrize(
+    "source, broad",
+    [
+        # Each of these lets a page load a script from another website in at least one browser
+        # (checked with Chromium, Firefox and WebKit). All of them:
+        ("*", True), ("http:", True), ("https:", True), ("http://*", True), ("https://*", True), ("HTTPS://*", True),
+        ("*:*", True), ("*:443", True), ("https://*:443", True),
+        # Chromium accepts a path after a wildcard
+        ("*/x.js", True), ("https://*/x.js", True), ("*/", True),
+        ("https://*/x.js?a", True), ("*/x.js#f", True),
+        # WebKit matches http: and https: URLs with ws:, and https: ones with wss:, as the specification says
+        ("ws:", True), ("wss:", True), ("ws://*", True), ("wss://*", True),
+        # Sources limited to some hosts
+        ("'self'", False), ("*.example.com", False), ("https://*.example.com:*", False),
+        ("https://example.com/", False), ("wss://ws.example.com", False), ("example.com:*", False),
+        # Not a source allowing scripts of other websites
+        ("blob:", False), ("'none'", False),
+        # Malformed: browsers ignore them
+        ("https:/", False), ("https://", False), ("//*", False), ("*:foo", False), ("*?a", False), ("*.*", False),
+    ],
+)
+def test_broad_sources(source, broad):
+    for directive in ("default-src", "script-src", "script-src-elem"):
+        csp_dict = csp_header_to_dict(f"{directive} 'self' {source}")
+        assert find_unsafe_script_directives(csp_dict) == (
+            [] if not broad else ["script-src-elem" if directive == "script-src-elem" else "script-src"]
+        )
+    assert check_policy_values("default-src", csp_header_to_dict(f"default-src 'self' {source}")) == (0 if broad else 1)
+
+    # 'strict-dynamic' disables them for scripts, and script-src-attr reads no host at all
+    assert find_unsafe_script_directives(
+        csp_header_to_dict(f"script-src 'nonce-abc' 'strict-dynamic' {source}; script-src-attr {source}")
+    ) == []
 
 
 def test_orphan_value_is_not_treated_as_directive():
