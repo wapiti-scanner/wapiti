@@ -54,7 +54,7 @@ This is dope
 WSTG code: ['WSTG-INPV-01']
 Evil request:
     GET /riri?foo=bar HTTP/1.1
-cURL command PoC : "curl "http://perdu.com/riri?foo=bar""
+cURL command PoC : curl "http://perdu.com/riri?foo=bar"
 
                                   *   *   *
 

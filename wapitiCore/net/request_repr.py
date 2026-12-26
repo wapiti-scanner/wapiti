@@ -22,12 +22,22 @@ import re
 from wapitiCore.net.web import Request
 
 
+def _ansi_c_quote(match: re.Match) -> str:
+    """Close the double quotes, write the characters as $'\\x0a', open the double quotes again."""
+    return '"$\'' + "".join(f"\\x{byte:02x}" for byte in match.group().encode()) + '\'"'
+
+
 def shell_escape(string: str) -> str:
+    """Escape a string to put it between double quotes in a bash command, interactive or not."""
     string = string.replace('\\', '\\\\')
     string = string.replace('"', '\\"')
     string = string.replace('$', '\\$')
-    string = string.replace('!', '\\!')
     string = string.replace('`', '\\`')
+    # Between double quotes \! keeps its backslash, and a ! alone is replaced from the history
+    string = string.replace('!', '"\'!\'"')
+    # An interactive bash also replaces a line starting with ^ from the history, even inside quotes,
+    # and a terminal may act on the other control characters when the command is pasted
+    string = re.sub(r"[\x00-\x1f\x7f-\x9f]+", _ansi_c_quote, string)
     return string
 
 
@@ -94,12 +104,32 @@ def http_repr(request: Request, left_margin: str = "    ") -> str:
     return http_string.rstrip()
 
 
+def _curl_method_option(request: Request) -> str:
+    """Option giving the method of the request, empty if curl uses that method by itself."""
+    has_body = bool(request.post_params or request.file_params)
+    if request.method == "HEAD" and not has_body:
+        # With -X HEAD, curl would wait for a body
+        return " --head"
+    option = ""
+    if not has_body and request.method in ("POST", "PUT", "PATCH"):
+        # Sent with an empty body
+        has_body = True
+        option = ' -d ""'
+    if request.method != ("POST" if has_body else "GET"):
+        option = f' -X "{shell_escape(request.method)}"{option}'
+    return option
+
+
 def curl_repr(request: Request) -> str:
     """Give a curl command sending the same request line and the same body."""
     curl_string = f'curl "{shell_escape(_target_url(request))}"'
-    if re.search(r"/\.{1,2}(/|$)", request.target.decode().split("?", 1)[0]):
-        # curl would resolve the dot segments
+    if re.search(rb"/(\.|%2e){1,2}(/|$)", request.target.split(b"?", 1)[0], re.IGNORECASE):
+        # curl would resolve the dot segments, encoded or not
         curl_string += " --path-as-is"
+    if re.search(rb"[\[\]{}]", request.target):
+        # curl would expand {a,b} and [1-3] into several requests
+        curl_string += " --globoff"
+    curl_string += _curl_method_option(request)
 
     if request.referer:
         curl_string += f' -e "{shell_escape(request.referer)}"'
@@ -107,16 +137,23 @@ def curl_repr(request: Request) -> str:
     if request.is_multipart:
         # POST with multipart
         for field_name, field_value in request.post_params:
-            curl_string += f' -F "{shell_escape(f'{field_name}={field_value}')}"'
+            # -F would read a value starting with @ or < from a file, and take ;type= as an option
+            curl_string += f' --form-string "{shell_escape(f'{field_name}={field_value}')}"'
         for field_name, field_value in request.file_params:
-            curl_upload_kv = f"{field_name}=@your_local_file;filename={field_value[0]}"
+            # curl has no escape for a = in the name: what follows it would be read as the path of a local file
+            curl_name = field_name.replace("=", "%3D")
+            # Without the quotes, a ; or a , in the file name would start another option
+            filename = field_value[0].replace("\\", "\\\\").replace('"', '\\"')
+            curl_upload_kv = f'{curl_name}=@your_local_file;filename="{filename}"'
             curl_string += f' -F "{shell_escape(curl_upload_kv)}"'
     elif request.post_params:
         # POST either urlencoded
         if "urlencoded" in request.enctype:
-            curl_string += f' -d "{shell_escape(request.encoded_data)}"'
+            # -d would read a body starting with @ from a file
+            option = "--data-raw" if request.encoded_data.startswith("@") else "-d"
+            curl_string += f' {option} "{shell_escape(request.encoded_data)}"'
         else:
-            # Or raw blob
-            curl_string += f' -H "Content-Type: {request.enctype}" -d @payload_file'
+            # Or raw blob: -d would remove the line breaks of the file
+            curl_string += f' -H "Content-Type: {shell_escape(request.enctype)}" --data-binary @payload_file'
 
     return curl_string
