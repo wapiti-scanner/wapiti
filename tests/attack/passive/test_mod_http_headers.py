@@ -409,3 +409,61 @@ def test_x_headers_substring_lookalikes_rejected(
     vulns = list(module.analyze(req, resp))
     assert [v.info for v in vulns] == expected_infos
     assert [v.finding_class for v in vulns] == expected_classes
+
+
+@pytest.mark.parametrize("xfo_headers", [[], [("X-Frame-Options", "ALLOW-FROM https://partner.example.com")]])
+@pytest.mark.parametrize(
+    "csp_headers",
+    [
+        ["default-src 'self'; frame-ancestors 'none'"],
+        ["Frame-Ancestors 'SELF'"],
+        ["frame-ancestors https://partner.example.com *.example.org"],
+        # An empty source list matches nothing, like 'none'
+        ["frame-ancestors"],
+        # Policies are enforced separately, so one of them is enough
+        ["default-src 'self'", "frame-ancestors 'none'"],
+        ["frame-ancestors *", "frame-ancestors 'self'"],
+    ],
+)
+def test_x_frame_options_not_needed_with_frame_ancestors(module, xfo_headers, csp_headers):
+    """Browsers ignore X-Frame-Options when the CSP has frame-ancestors: the page is protected without it."""
+    headers = [("X-Content-Type-Options", "nosniff"), *xfo_headers]
+    headers += [("Content-Security-Policy", value) for value in csp_headers]
+    req, resp = create_mock_objects(URL_HTTP, headers)
+    assert not list(module.analyze(req, resp))
+
+
+@pytest.mark.parametrize(
+    "csp_headers,content",
+    [
+        # No frame-ancestors: it doesn't fall back to default-src
+        ([("Content-Security-Policy", "default-src 'none'")], b""),
+        # Any site can frame the page
+        ([("Content-Security-Policy", "frame-ancestors *")], b""),
+        ([("Content-Security-Policy", "frame-ancestors 'self' HTTPS:")], b""),
+        ([("Content-Security-Policy", "frame-ancestors https://*")], b""),
+        # Browsers keep the first occurrence of a directive
+        ([("Content-Security-Policy", "frame-ancestors *; frame-ancestors 'none'")], b""),
+        # Not enforced by browsers
+        ([("Content-Security-Policy-Report-Only", "frame-ancestors 'none'")], b""),
+        ([("X-Content-Security-Policy", "frame-ancestors 'none'")], b""),
+        ([], b'<meta http-equiv="Content-Security-Policy" content="frame-ancestors https://partner.example.com">'),
+    ],
+)
+def test_x_frame_options_needed_without_effective_frame_ancestors(module, csp_headers, content):
+    req = Request(URL_HTTP)
+    headers = [("Content-Type", "text/html"), ("X-Content-Type-Options", "nosniff"), *csp_headers]
+    resp = Response(url=URL_HTTP, response=httpx.Response(200, headers=headers, content=content))
+    vulns = list(module.analyze(req, resp))
+    assert [v.info for v in vulns] == [XFRAME_OPTIONS_NOT_SET]
+    assert [v.finding_class for v in vulns] == [ClickjackingFinding]
+
+
+def test_page_protected_by_frame_ancestors_does_not_hide_another_one(module):
+    """A missing header is reported once per host: a protected page must not use up that report."""
+    protected = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "frame-ancestors 'none'"}
+    assert not list(module.analyze(*create_mock_objects(URL_HTTP + "/protected", protected)))
+
+    vulns = list(module.analyze(*create_mock_objects(URL_HTTP + "/exposed", {"X-Content-Type-Options": "nosniff"})))
+    assert [v.info for v in vulns] == [XFRAME_OPTIONS_NOT_SET]
+    assert vulns[0].request.url == URL_HTTP + "/exposed"
