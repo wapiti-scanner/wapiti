@@ -307,3 +307,16 @@ def test_select_options_without_value_attribute_use_their_text():
     request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
 
     assert request.post_params == [["color", "Dark red"], ["size", "M"]]
+
+
+def test_disabled_select_options_without_value_attribute_are_not_submitted():
+    """Browsers never submit a disabled option, such as a "Choose..." placeholder."""
+    body = (
+        '<form method="POST" action="/search">'
+        '<select name="p"><option selected disabled>Choose...</option><option value="1">One</option></select>'
+        '<select name="q"><option value="1">One</option><option disabled>Sold out</option></select>'
+        '</form>'
+    )
+    request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
+
+    assert request.post_params == [["p", "1"], ["q", "1"]]
