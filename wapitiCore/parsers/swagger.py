@@ -105,6 +105,18 @@ def get_api_url(metadata: Dict[str, Any], base_url: str) -> str:
     return urlunparse((scheme, netloc, path, "", "", ""))
 
 
+def item_to_text(value: Any) -> str:
+    """Convert the item of an array parameter to text, as a header must be a string"""
+    if value is None:
+        return "default"
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, default=str)
+    # A date in a YAML file is not a string but a date object
+    return str(value)
+
+
 class Swagger:
     swagger_dict = None
     routes = None
@@ -186,6 +198,7 @@ class Swagger:
                         # let's pop the first item of the list
                         if isinstance(value, list):
                             value = value[0] if value else "default"
+                        value = item_to_text(value)
 
                     if parameter.location == "header":
                         headers[parameter.name] = value
