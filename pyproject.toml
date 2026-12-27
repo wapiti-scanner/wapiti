@@ -49,7 +49,7 @@ dependencies = [
     "regex>=2024.11.6",
     "sqlalchemy>=2.0.46,<3.0",
     "tld>=0.13,<0.14",
-    "wapiti-swagger>=0.2.1,<0.3.0",
+    "wapiti-swagger>=0.3.0,<0.4.0",
 ]
 
 [project.urls]

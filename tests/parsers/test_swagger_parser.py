@@ -163,7 +163,7 @@ async def test_openapi_file():
         file_params=[]
     )
 
-    params = '{"active": true, "userName": "default", "emailAddress": "default", "role": 1, "networksVisibility": {}}'
+    params = '{"active": true, "userName": "default", "emailAddress": "default", "role": 0, "networksVisibility": {}}'
     request_patch = Request(
         "https://fake.openapi.fr/v1/AdministrationSettings/GroupUsers",
         "PATCH",
@@ -178,7 +178,7 @@ async def test_openapi_file():
         file_params=[]
     )
 
-    params = '[{"active": true, "userName": "default", "emailAddress": "default", "role": 1, "networksVisibility": {}}]'
+    params = '[{"active": true, "userName": "default", "emailAddress": "default", "role": 0, "networksVisibility": {}}]'
     request_put1 = Request(
         "https://fake.openapi.fr/v1/AdministrationSettings/GroupUsers",
         "PUT",
