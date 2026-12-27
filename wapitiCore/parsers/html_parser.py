@@ -26,7 +26,7 @@ from urllib.parse import urlunparse
 from typing import Iterator, List, Optional, Dict, Set, Tuple, Union, Any
 
 from bs4 import BeautifulSoup, ParserRejectedMarkup, XMLParsedAsHTMLWarning
-from bs4.element import Comment, Doctype
+from bs4.element import Comment, Doctype, Tag
 from tld import get_fld
 from tld.exceptions import TldBadUrl, TldDomainNotFound
 
@@ -187,6 +187,18 @@ def form_enctype(enctype: Optional[str], method: str) -> str:
         return ""
     enctype = (enctype or "").strip().lower()
     return enctype if enctype in FORM_ENCTYPES else FORM_ENCTYPES[0]
+
+
+def get_option_value(option: Tag) -> str:
+    """Value a browser submits for an <option>: its value attribute, else its text with whitespace collapsed."""
+    value = option.get("value")
+    if value is None:
+        # Only its own strings: the parser nests the options whose closing tag is omitted
+        text = "".join(
+            string for string in option.find_all(string=True, recursive=False) if not isinstance(string, Comment)
+        )
+        value = re.sub(r"[\t\n\f\r ]+", " ", text).strip(" ")
+    return value
 
 
 class HtmlForm:
@@ -739,11 +751,12 @@ class Html:
             for select in form.find_all("select", attrs={"name": True}):
                 all_values = []
                 selected_value = None
-                for option in select.find_all("option", value=True):
+                for option in select.find_all("option"):
+                    value = get_option_value(option)
                     if "selected" in option.attrs:
-                        selected_value = option["value"]
+                        selected_value = value
                     else:
-                        all_values.append(option["value"])
+                        all_values.append(value)
 
                 all_values = all_values[::-1]
                 if selected_value is not None:
