@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -288,3 +289,76 @@ async def test_swagger_url_without_extension(url, data_file):
 
     requests = await swagger.get_requests()
     assert "https://petstore.swagger.io/v2/store/inventory" in {request.url for request in requests}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "item_type, expected",
+    [("integer", "1"), ("number", "1.0"), ("boolean", "true"), ("string", "default")]
+)
+@pytest.mark.parametrize("location", ["header", "query", "path"])
+async def test_array_parameter(tmp_path, location, item_type, expected):
+    swagger_path = tmp_path / "openapi.json"
+    swagger_path.write_text(json.dumps({
+        "openapi": "3.0.0",
+        "info": {"title": "test", "version": "1"},
+        "paths": {
+            "/items/{x-ids}": {
+                "get": {
+                    "parameters": [{
+                        "name": "x-ids",
+                        "in": location,
+                        "required": True,
+                        "schema": {"type": "array", "items": {"type": item_type}}
+                    }],
+                    "responses": {"200": {"description": "OK"}}
+                }
+            }
+        }
+    }), encoding="utf-8")
+    base_url = "https://fake.openapi.fr/"
+
+    request, = await Swagger(str(swagger_path), base_url, CrawlerConfiguration(Request(base_url))).get_requests()
+
+    if location == "header":
+        assert request.headers["x-ids"] == expected
+    elif location == "query":
+        assert request.get_params == [["x-ids", expected]]
+    else:
+        assert request.path == f"https://fake.openapi.fr/items/{expected}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "schema, expected",
+    [
+        # YAML reads an unquoted date as a date object
+        ("{type: array, items: {type: string, format: date, default: 2024-01-01}}", "2024-01-01"),
+        ("{type: array, items: {type: array, items: {type: string, default: 2024-01-01}}}", '["2024-01-01"]'),
+        ("{type: array, items: {type: array, items: {type: integer}}}", "[1]"),
+        # Nothing is known about the items
+        ("{type: array}", "default"),
+        ("{type: array, items: {}}", "default"),
+    ]
+)
+@pytest.mark.parametrize("location", ["header", "query"])
+async def test_array_parameter_in_yaml(tmp_path, location, schema, expected):
+    swagger_path = tmp_path / "openapi.yaml"
+    swagger_path.write_text(f"""
+openapi: 3.0.0
+info: {{title: test, version: "1"}}
+paths:
+  /items:
+    get:
+      parameters:
+        - {{name: x-ids, in: {location}, schema: {schema}}}
+      responses: {{"200": {{description: OK}}}}
+""", encoding="utf-8")
+    base_url = "https://fake.openapi.fr/"
+
+    request, = await Swagger(str(swagger_path), base_url, CrawlerConfiguration(Request(base_url))).get_requests()
+
+    if location == "header":
+        assert request.headers["x-ids"] == expected
+    else:
+        assert request.get_params == [["x-ids", expected]]
