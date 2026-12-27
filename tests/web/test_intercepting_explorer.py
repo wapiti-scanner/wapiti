@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from wapitiCore.net import Request
-from wapitiCore.net.async_stickycookie import AsyncStickyCookie, default_path, is_public_suffix
+from wapitiCore.net.async_stickycookie import AsyncStickyCookie, default_path, is_public_suffix, path_match
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.cookies import mitm_jar_to_cookiejar
 from wapitiCore.net.crawler import AsyncCrawler
@@ -556,6 +556,40 @@ class TestInterceptingExplorer:
         flow.response = make_response(200, b"", {"Set-Cookie": "a=1; Domain=intranet; Path=/"})
         await addon.response(flow)
         assert dict(addon.jar) == {("intranet", 80, "/"): {"a": "1"}}
+
+    @pytest.mark.asyncio
+    async def test_sticky_cookies_of_a_sibling_path(self):
+        addon = AsyncStickyCookie(CookieJar())
+        flow = Flow(make_request("GET", "http://example.com/admin/login"))
+        flow.response = make_response(200, b"", {"Set-Cookie": "a=1; Path=/admin"})
+        await addon.response(flow)
+
+        flow = Flow(make_request("GET", "http://example.com/admin/users"))
+        await addon.request(flow)
+        assert flow.request.headers["cookie"] == "a=1"
+
+        flow = Flow(make_request("GET", "http://example.com/administrator"))
+        await addon.request(flow)
+        assert "cookie" not in flow.request.headers
+
+    @pytest.mark.parametrize(
+        "target, path, expected",
+        [
+            ("/", "/", True),
+            ("/admin", "/", True),
+            ("/admin", "/admin", True),
+            ("/admin/", "/admin", True),
+            ("/admin/users", "/admin", True),
+            ("/admin?next=/", "/admin", True),
+            ("/admin/users", "/admin/", True),
+            ("/admin", "/admin/", False),
+            ("/administrator", "/admin", False),
+            ("/administrator/", "/admin", False),
+            ("/?next=/admin", "/admin", False),
+        ],
+    )
+    def test_path_match(self, target, path, expected):
+        assert path_match(target, path) is expected
 
     def test_sticky_cookies_initial_jar_without_public_suffixes(self):
         # The jar of a login done by httpx may hold a cookie for .co.uk
