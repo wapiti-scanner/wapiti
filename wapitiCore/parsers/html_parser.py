@@ -752,6 +752,10 @@ class Html:
                 all_values = []
                 selected_value = None
                 for option in select.find_all("option"):
+                    if "disabled" in option.attrs and "value" not in option.attrs:
+                        # Browsers never submit it: often a placeholder such as "Choose..."
+                        continue
+
                     value = get_option_value(option)
                     if "selected" in option.attrs:
                         selected_value = value
