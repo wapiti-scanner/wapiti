@@ -68,6 +68,17 @@ def domain_match(a: str, b: str) -> bool:
     return False
 
 
+def path_match(target: str, path: str) -> bool:
+    """Tell whether a cookie of path is sent with a request to target, see RFC 6265 section 5.1.4.
+
+    A cookie for /admin goes to /admin and /admin/users, but not to /administrator.
+    """
+    request_path = target.split("?", 1)[0].split("#", 1)[0]
+    if not request_path.startswith(path):
+        return False
+    return path.endswith("/") or request_path[len(path):len(path) + 1] in ("", "/")
+
+
 class AsyncStickyCookie:
     def __init__(self, cookie_jar: cookiejar.CookieJar):
         # Structure looks like defaultdict(<class 'dict'>, {('httpbin.org', 80, '/'): {'foo': 'bar'}})
@@ -108,7 +119,7 @@ class AsyncStickyCookie:
             match = [
                 domain_match(host, domain) or domain_match(cookie_host, domain),
                 flow.request.port == port or not port,
-                flow.request.target.startswith(path)
+                path_match(flow.request.target, path)
             ]
             if all(match):
                 cookie_list.extend(c.items())
