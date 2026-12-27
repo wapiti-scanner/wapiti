@@ -294,3 +294,16 @@ def test_login_form_with_an_unusable_action_does_not_hide_the_next_one():
 
     assert login_form.url == "http://perdu.com/login"
     assert login_form.method == "POST"
+
+
+def test_select_options_without_value_attribute_use_their_text():
+    """<option>Red</option> submits "Red": the parameter must not be left out of the request."""
+    body = (
+        '<form method="POST" action="/search">'
+        '<select name="color"><option selected>\n  Dark   red </option><option>Blue</option></select>'
+        '<select name="size"><option>S<option>M</select>'
+        '</form>'
+    )
+    request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
+
+    assert request.post_params == [["color", "Dark red"], ["size", "M"]]

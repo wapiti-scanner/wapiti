@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: a <select> whose <option> tags have no value attribute is now submitted with the text of the option, as browsers do: the parameter was left out of the form, so it was never attacked
     Fixes: a Swagger file (--swagger) with an array of numbers or booleans in a header parameter no longer makes the import of the whole file fail with a TypeError. In the other parameters, a boolean of an array is now sent as true instead of True (#979)
     Fixes: the intercepting proxy (--mitm-port, headless crawl) no longer sends a cookie to a path that merely starts with the one of the cookie: a cookie set with Path=/admin was also sent to /administrator, while browsers only send it to /admin and what is below
     Fixes: the files of a multipart/form-data body described by an OpenAPI 3 file (--swagger) are now sent as files: the body was sent as JSON, so file uploads were never tested. When a request accepts several content types, the Content-Type header now always matches the body (#980)
