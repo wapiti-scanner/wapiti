@@ -18,6 +18,7 @@
 
 import json
 import re
+from itertools import chain
 from typing import Generator, Any
 
 from wapitiCore.attack.modules.passive.base import PassiveModule
@@ -31,6 +32,8 @@ from wapitiCore.net.csp_utils import (
     find_unknown_directives,
     find_unsafe_script_directives,
     get_enforced_csp_meta,
+    least_safe_reading,
+    read_csp_meta,
     split_csp_header,
 )
 from wapitiCore.parsers.html_parser import Html
@@ -65,9 +68,7 @@ def csp_posture(csp_value: str, from_meta: bool = False) -> str:
     # single token bag makes two different policies collide as soon as they happen to share
     # the same tokens, which then hides a genuinely different posture from deduplication.
     # Several policies are enforced separately: each one has its own fingerprint, in any order.
-    # Values are only reordered inside their own directive. A structured serialization is
-    # used because joining tokens with spaces would merge a value that itself contains
-    # spaces with its neighbours, so distinct source lists could fingerprint the same.
+    # Values are only reordered inside their own directive.
     policies = [csp_header_to_dict(without_dynamic)] if from_meta else split_csp_header(without_dynamic)
     fingerprints = {
         json.dumps(
@@ -120,15 +121,15 @@ class ModuleCsp(PassiveModule):
                 )
         else:
             if from_meta:
-                csp_dict = csp_header_to_dict(csp_header_value)
-                for directive in CSP_META_IGNORED_DIRECTIVES:
-                    csp_dict.pop(directive, None)
-                policies = [csp_dict]
+                readings = read_csp_meta(csp_header_value)
+                for csp_dict in chain.from_iterable(readings):
+                    for directive in CSP_META_IGNORED_DIRECTIVES:
+                        csp_dict.pop(directive, None)
             else:
-                policies = split_csp_header(csp_header_value)
+                readings = [split_csp_header(csp_header_value)]
 
             # A dict rather than a set, to keep the order of the directives
-            for directive in dict.fromkeys(name for policy in policies for name in find_unknown_directives(policy)):
+            for directive in dict.fromkeys(name for policy in readings[0] for name in find_unknown_directives(policy)):
                 identifier = (request.netloc, directive, "Unknown", posture)
                 if self.should_report(identifier, CspFinding):
                     info = MSG_CSP_UNKNOWN.format(directive, request.url)
@@ -142,6 +143,7 @@ class ModuleCsp(PassiveModule):
                     )
 
             for policy_name in CSP_CHECK_LISTS:
+                policies = least_safe_reading(policy_name, readings)
                 result = check_policies_values(policy_name, policies)
 
                 findings = []
