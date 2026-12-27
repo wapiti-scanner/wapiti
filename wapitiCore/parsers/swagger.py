@@ -21,7 +21,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlunparse, urlencode
-from typing import Dict, Any
+from typing import Any, Dict, List, Tuple
 from uuid import uuid4
 
 from wapiti_swagger.models import Parameter
@@ -50,6 +50,8 @@ default_string_values = {
     "binary": "hello there",
     "password": "Letm3in_"
 }
+
+DEFAULT_FILE = ("pix.gif", b"GIF89a", "image/gif")
 
 
 # pylint: disable=too-many-return-statements
@@ -106,7 +108,7 @@ def get_api_url(metadata: Dict[str, Any], base_url: str) -> str:
 
 
 def item_to_text(value: Any) -> str:
-    """Convert the item of an array parameter to text, as a header must be a string"""
+    """Convert the value of a parameter or of a multipart field to text: a header must be a string for instance"""
     if value is None:
         return "default"
     if isinstance(value, bool):
@@ -115,6 +117,23 @@ def item_to_text(value: Any) -> str:
         return json.dumps(value, default=str)
     # A date in a YAML file is not a string but a date object
     return str(value)
+
+
+def get_multipart_params(schema: dict, components: dict) -> Tuple[List, List]:
+    """Return the text fields and the files of a multipart/form-data body"""
+    body = generate_request_body_from_schema(schema, components, binary_value=DEFAULT_FILE)
+    post_params = []
+    file_params = []
+    for name, value in body.items() if isinstance(body, dict) else ():
+        # Several files, or several values, are sent as repeated fields: one is enough
+        if isinstance(value, list):
+            value = value[0] if value else None
+        if value is DEFAULT_FILE:
+            file_params.append([name, value])
+        else:
+            # Objects are sent as JSON in a multipart field
+            post_params.append([name, item_to_text(value)])
+    return post_params, file_params
 
 
 class Swagger:
@@ -175,16 +194,23 @@ class Swagger:
             content_type = "application/json"
 
             for parameter in request.parameters:
-                if parameter.location == "body":
+                if parameter.location == "body" and parameter.media_type == "multipart/form-data":
+                    json_body = None
+                    content_type = "multipart/form-data"
+                    post_params, file_params = get_multipart_params(parameter.schema, parsed_swagger.components)
+                elif parameter.location == "body":
+                    file_params = None
+                    post_params = []
                     json_body = generate_request_body_from_schema(
                         parameter.schema,
                         parsed_swagger.components
                     )
                     if parameter.media_type == "application/x-www-form-urlencoded":
-                        json_body = urlencode(json_body, doseq=True)
+                        json_body = urlencode(json_body, doseq=True) if isinstance(json_body, dict) else ""
                         content_type = "application/x-www-form-urlencoded"
                     else:
                         json_body = json.dumps(json_body)
+                        content_type = "application/json"
                 else:
                     value = get_value(parameter) or "1"
 
