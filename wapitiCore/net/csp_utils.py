@@ -21,7 +21,9 @@ from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net.response import Response
 
 
-POLICY_REGEX = re.compile(r"\s*((?:'[^']*')|(?:[^'\s]+))\s*")
+# Only ASCII whitespace separates the parts of a policy: str.split() and \s also accept others like the no-break space
+# https://infra.spec.whatwg.org/#ascii-whitespace
+ASCII_WHITESPACE_REGEX = re.compile(r"[\t\n\f\r ]+")
 
 # A directive name is a sequence of ASCII letters, digits and dashes.
 # Anything else (e.g. a value left orphan by a misplaced semicolon) is not a directive.
@@ -163,17 +165,22 @@ def csp_header_to_dict(header):
 
     Values are returned as written, quotes included, so that the `'self'` keyword can be told
     apart from a host named `self`.
+
+    https://www.w3.org/TR/CSP3/#parse-serialized-policy
     """
     csp_dict = {}
 
     for policy_string in header.split(";"):
-        policy_string = policy_string.strip()
-        if not policy_string:
+        if not policy_string.isascii():
+            # Browsers ignore the whole directive, not only the value with the unexpected character
+            continue
+
+        # Quotes don't group words: the value is split on every whitespace
+        parts = [part for part in ASCII_WHITESPACE_REGEX.split(policy_string) if part]
+        if not parts:
             # We reached the end or an empty segment
             continue
 
-        # The name is separated from its values by any whitespace, not only a space
-        parts = policy_string.split(None, 1)
         # Directive names are case-insensitive
         policy_name = parts[0].lower()
         if not DIRECTIVE_NAME_REGEX.match(policy_name):
@@ -184,11 +191,8 @@ def csp_header_to_dict(header):
             # Browsers keep the first occurrence of a directive and ignore the following ones
             continue
 
-        if len(parts) == 2:
-            csp_dict[policy_name] = POLICY_REGEX.findall(parts[1])
-        else:
-            # Directive without a value (e.g. upgrade-insecure-requests)
-            csp_dict[policy_name] = []
+        # The list is empty for a directive without a value (e.g. upgrade-insecure-requests)
+        csp_dict[policy_name] = parts[1:]
 
     return csp_dict
 
@@ -198,8 +202,24 @@ def split_csp_header(header: str) -> List[Dict[str, List[str]]]:
 
     A header sent several times is received as a single value joined with commas. A comma always ends a policy
     as it can't be used in a value: https://www.w3.org/TR/CSP3/#parse-response-csp
-    This is only true for headers, a <meta> tag holds a single policy."""
+    See read_csp_meta for the policies of a <meta> tag."""
     return [policy for part in header.split(",") if (policy := csp_header_to_dict(part))]
+
+
+def read_csp_meta(content: str) -> List[List[Dict[str, List[str]]]]:
+    """Return the lists of policies that browsers can read in a <meta> tag.
+
+    The specification and Firefox see a single policy, where a comma is part of a value. Chromium and WebKit split it
+    on commas like a header. The page is only protected when it is with both readings."""
+    readings = [[csp_header_to_dict(content)]]
+    if "," in content:
+        readings.append(split_csp_header(content))
+    return readings
+
+
+def least_safe_reading(policy_name, readings):
+    """Return the list of policies protecting the least the given element"""
+    return min(readings, key=lambda policies: check_policies_values(policy_name, policies))
 
 
 def is_broad_source(value: str) -> bool:
@@ -316,5 +336,5 @@ def find_unknown_directives(csp_dict):
 def has_strong_csp(response: Response, page: Html) -> bool:
     """Check if the response has a CSP header that may be difficult to bypass (not weak)"""
     csp_header = get_csp_header(response)
-    policies = split_csp_header(csp_header) if csp_header else [csp_header_to_dict(get_csp_meta(page))]
-    return check_policies_values("script-src", policies) == 1
+    readings = [split_csp_header(csp_header)] if csp_header else read_csp_meta(get_csp_meta(page))
+    return check_policies_values("script-src", least_safe_reading("script-src", readings)) == 1

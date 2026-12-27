@@ -2,6 +2,7 @@ from typing import List
 
 import httpx
 import pytest
+import respx
 
 from wapitiCore.attack.modules.passive.mod_csp import (
     ModuleCsp,
@@ -90,6 +91,77 @@ def test_directive_name_can_be_followed_by_any_whitespace():
     # A tab (or several spaces) between the name and its values is still a valid directive
     csp_dict = csp_header_to_dict("script-src\t'self';object-src   'none'")
     assert csp_dict == {"script-src": ["'self'"], "object-src": ["'none'"]}
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        "\u00a0frame-ancestors 'none'",
+        "frame-ancestors\u00a0'none'",
+        "frame-ancestors 'none'\u00a0",
+        "frame-ancestors 'none' \u00e9.com",
+    ],
+)
+def test_directive_with_non_ascii_characters_is_ignored(policy):
+    # Checked with Chromium, Firefox and WebKit: the page can be framed, only this directive is lost
+    csp_dict = csp_header_to_dict(f"default-src 'self';{policy}; base-uri 'none'")
+    assert csp_dict == {"default-src": ["'self'"], "base-uri": ["'none'"]}
+    assert check_policy_values("frame-ancestors", csp_dict) == -1
+
+
+def test_quotes_do_not_group_words():
+    # Browsers only split on whitespace: * is a source of its own here...
+    assert csp_header_to_dict("frame-ancestors ' * '") == {"frame-ancestors": ["'", "*", "'"]}
+    csp_dict = csp_header_to_dict("script-src 'self' ' * '")
+    assert check_policy_values("script-src", csp_dict) == 0
+
+    # ... and is part of an invalid source, which matches nothing, there
+    csp_dict = csp_header_to_dict("script-src 'self' *'x'")
+    assert csp_dict == {"script-src": ["'self'", "*'x'"]}
+    assert check_policy_values("script-src", csp_dict) == 1
+
+
+@respx.mock
+def test_no_break_space_in_header_is_reported():
+    """A no-break space pasted in the configuration of the server disables the directive."""
+    url = "http://perdu.com/"
+    respx.get(url).mock(
+        return_value=httpx.Response(
+            200,
+            headers=[
+                (b"Content-Type", b"text/html"),
+                (b"Content-Security-Policy", b"default-src 'none'; base-uri 'none';\xc2\xa0frame-ancestors 'none'"),
+            ],
+        )
+    )
+    response = Response(httpx.get(url))
+    infos = [vulnerability.info for vulnerability in ModuleCsp().analyze(Request(url), response)]
+    assert MSG_CSP_MISSING.format("frame-ancestors", url) in infos
+    assert MSG_CSP_MISSING.format("base-uri", url) not in infos
+
+
+@pytest.mark.parametrize(
+    "policy,protected",
+    [
+        # Chromium and WebKit split on commas and run inline scripts, not Firefox
+        ("script-src 'unsafe-inline', 'self'", False),
+        ("script-src 'unsafe-inline',https://cdn.example.com", False),
+        # Firefox sees a single policy and accepts any host, Chromium and WebKit only see 'self'
+        ("script-src 'self', *", False),
+        # Inline scripts are blocked by the three browsers
+        ("script-src 'self', 'unsafe-inline', https://cdn.example.com", True),
+        ("script-src 'self', object-src 'none'", True),
+        ("script-src 'self'", True),
+    ],
+)
+def test_comma_in_meta_policy(policy, protected):
+    url = "http://perdu.com/"
+    content = f'<html><head><meta http-equiv="Content-Security-Policy" content="{policy}"></head></html>'
+    response = Response(httpx.Response(200, headers={"Content-Type": "text/html"}, text=content), url)
+    infos = [vulnerability.info for vulnerability in ModuleCsp().analyze(Request(url), response)]
+    assert (MSG_CSP_UNSAFE.format("script-src", url) not in infos) is protected
+    assert not [info for info in infos if "unknown" in info]
+    assert has_strong_csp(response, Html(content, url)) is protected
 
 
 def test_first_occurrence_of_a_duplicated_directive_wins():
