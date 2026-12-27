@@ -2,9 +2,9 @@
 from http.cookiejar import Cookie, CookieJar
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.attack import Attack
 from wapitiCore.attack.mod_ssrf import ModuleSsrf
@@ -34,12 +34,12 @@ def target_configuration() -> CrawlerConfiguration:
 
 
 def without_proxy(configuration: CrawlerConfiguration) -> CrawlerConfiguration:
-    # respx intercepts requests at the transport level, but no proxy should be involved in these tests
+    # respx2 intercepts requests at the transport level, but no proxy should be involved in these tests
     configuration.proxy = None
     return configuration
 
 
-def assert_no_target_secret(request: httpx.Request):
+def assert_no_target_secret(request: httpx2.Request):
     assert "authorization" not in request.headers
     assert "x-api-key" not in request.headers
     assert "cookie" not in request.headers
@@ -59,10 +59,10 @@ def test_third_party_configuration_keeps_network_settings_only():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wapp_cve_index_download(tmp_path):
-    route = respx.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(
-        return_value=httpx.Response(200, json={"assets": []})
+    route = respx2.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(
+        return_value=httpx2.Response(200, json={"assets": []})
     )
     configuration = without_proxy(target_configuration())
     persister = AsyncMock()
@@ -76,11 +76,11 @@ async def test_wapp_cve_index_download(tmp_path):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_ssrf_endpoint_polling():
-    target_route = respx.get("http://perdu.com/").mock(return_value=httpx.Response(200))
-    endpoint_route = respx.get(url__startswith="https://wapiti3.ovh/get_ssrf.php").mock(
-        return_value=httpx.Response(200, json={})
+    target_route = respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200))
+    endpoint_route = respx2.get(url__startswith="https://wapiti3.ovh/get_ssrf.php").mock(
+        return_value=httpx2.Response(200, json={})
     )
     configuration = without_proxy(target_configuration())
     async with AsyncCrawler.with_configuration(configuration) as crawler:
@@ -97,12 +97,12 @@ async def test_ssrf_endpoint_polling():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_send_to_third_party_keeps_extra_headers_and_follows_redirects():
-    respx.get("https://gitlab.example/technologies/a.json/raw").mock(
-        return_value=httpx.Response(302, headers={"Location": "https://cdn.example/a.json"})
+    respx2.get("https://gitlab.example/technologies/a.json/raw").mock(
+        return_value=httpx2.Response(302, headers={"Location": "https://cdn.example/a.json"})
     )
-    cdn_route = respx.get("https://cdn.example/a.json").mock(return_value=httpx.Response(200, json={"a": 1}))
+    cdn_route = respx2.get("https://cdn.example/a.json").mock(return_value=httpx2.Response(200, json={"a": 1}))
     configuration = without_proxy(target_configuration())
     async with AsyncCrawler.with_configuration(configuration) as crawler:
         module = Attack(crawler, AsyncMock(), {}, configuration)
@@ -115,9 +115,9 @@ async def test_send_to_third_party_keeps_extra_headers_and_follows_redirects():
 
     # The body is still readable once the client is closed
     assert response.json == {"a": 1}
-    first_request = respx.calls[0].request
+    first_request = respx2.calls[0].request
     assert first_request.headers["private_token"] == "gitlab-token"
     assert first_request.headers["user-agent"] == "Custom agent"
-    for call in respx.calls:
+    for call in respx2.calls:
         assert_no_target_secret(call.request)
     assert cdn_route.call_count == 1

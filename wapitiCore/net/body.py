@@ -18,30 +18,30 @@
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 """Reading of HTTP response bodies with a limit on the size kept in memory.
 
-httpx reads a body entirely and decompresses each piece received from the network in one go: a small compressed
+httpx2 reads a body entirely and decompresses each piece received from the network in one go: a small compressed
 response can become gigabytes. The body is read here by small pieces, decompressed by pieces of limited size and
 the reading stops as soon as the limit is passed. The body is then truncated, not dropped.
 """
 import zlib
 from typing import Iterator, List
 
-import httpx
-from httpx._decoders import SUPPORTED_DECODERS
+import httpx2
+from httpx2._decoders import SUPPORTED_DECODERS
 
 try:
     import brotli
 except ImportError:  # pragma: no cover
     brotli = None
 
-# Key of httpx.Response.extensions telling that the body was cut at the size limit
+# Key of httpx2.Response.extensions telling that the body was cut at the size limit
 TRUNCATED = "wapiti_truncated"
 # Size of the pieces of the raw (still compressed) body given to the decoders
 READ_SIZE = 4096
 # Size of the pieces of decompressed data given by the decoders: what may be held over the limit
 PIECE_SIZE = 65536
-# Size of the pieces given to a decoder which can't limit its output: 64 bytes of zstd can't make more than 2 MiB
+# Size of the pieces given to a decoder of httpx2: 64 bytes of zstd can't make more than 2 MiB
 UNBOUNDED_READ_SIZE = 64
-DECODING_ERRORS = (zlib.error, httpx.DecodingError) + ((brotli.error,) if brotli else ())
+DECODING_ERRORS = (zlib.error, httpx2.DecodingError) + ((brotli.error,) if brotli else ())
 # The output of brotli can be limited since the version 1.2 of the library
 BOUNDED_BROTLI = brotli is not None and hasattr(getattr(brotli, "Decompressor", None), "can_accept_more_data")
 
@@ -100,21 +100,21 @@ class BrotliDecoder:
 
 
 class UnboundedDecoder:
-    """Decoder of httpx, for encodings whose library can't limit the output (zstd): it is fed by very small pieces."""
+    """Decoder of httpx2, for the encodings not handled above (zstd): it is fed by very small pieces."""
 
     def __init__(self, decoder):
         self._decoder = decoder
 
     def decode(self, data: bytes) -> Iterator[bytes]:
         for offset in range(0, len(data), UNBOUNDED_READ_SIZE):
-            yield self._decoder.decode(data[offset:offset + UNBOUNDED_READ_SIZE])
+            yield from self._decoder.decode(data[offset:offset + UNBOUNDED_READ_SIZE])
 
     def flush(self) -> bytes:
-        # This is where httpx complains about an incomplete body
-        return self._decoder.flush()
+        # This is where httpx2 complains about an incomplete body
+        return b"".join(self._decoder.flush())
 
 
-def get_decoders(response: httpx.Response) -> List:
+def get_decoders(response: httpx2.Response) -> List:
     """Give the decoders to apply, in that order, to the raw body of the response."""
     decoders = []
     for value in response.headers.get_list("content-encoding", split_commas=True):
@@ -127,7 +127,7 @@ def get_decoders(response: httpx.Response) -> List:
             decoders.append(BrotliDecoder())
         elif encoding != "identity" and encoding in SUPPORTED_DECODERS:
             decoders.append(UnboundedDecoder(SUPPORTED_DECODERS[encoding]()))
-        # Like httpx, an unknown encoding is ignored
+        # Like httpx2, an unknown encoding is ignored
 
     # Content-Encoding lists the encodings in the order they were applied
     decoders.reverse()
@@ -144,15 +144,15 @@ def decode(decoders: List, data: bytes) -> Iterator[bytes]:
         yield from decode(decoders[1:], piece)
 
 
-def is_truncated(response: httpx.Response) -> bool:
+def is_truncated(response: httpx2.Response) -> bool:
     """Tell if the body of the response was cut at the size limit."""
     return bool(response.extensions.get(TRUNCATED))
 
 
-async def read_body(response: httpx.Response, max_size: int) -> bool:
+async def read_body(response: httpx2.Response, max_size: int) -> bool:
     """Read the body of a streamed response and close it, keeping at most max_size bytes once decompressed.
 
-    Without limit (max_size <= 0) httpx reads the whole body. Returns True if the body was truncated."""
+    Without limit (max_size <= 0) httpx2 reads the whole body. Returns True if the body was truncated."""
     if hasattr(response, "_content"):
         return is_truncated(response)
 
@@ -182,15 +182,15 @@ async def read_body(response: httpx.Response, max_size: int) -> bool:
             for index, decoder in enumerate(decoders):
                 chunks.extend(decode(decoders[index + 1:], decoder.flush()))
     except DECODING_ERRORS as exception:
-        if isinstance(exception, httpx.DecodingError):
+        if isinstance(exception, httpx2.DecodingError):
             raise
-        raise httpx.DecodingError(str(exception), request=getattr(response, "_request", None)) from exception
+        raise httpx2.DecodingError(str(exception), request=getattr(response, "_request", None)) from exception
     finally:
         await response.aclose()
 
     content = b"".join(chunks)
     truncated = len(content) > max_size
-    # This is what httpx.Response.aread() does with the whole body
+    # This is what httpx2.Response.aread() does with the whole body
     response._content = content[:max_size]  # pylint: disable=protected-access
     if truncated:
         response.extensions[TRUNCATED] = True

@@ -1,15 +1,15 @@
-import httpx
+import httpx2
 
 from wapitiCore.net.response import Response
 
 
 def make_response(body: bytes) -> Response:
     return Response(
-        httpx.Response(
+        httpx2.Response(
             200,
             headers={"content-type": "application/json"},
             content=body,
-            request=httpx.Request("GET", "http://perdu.com/"),
+            request=httpx2.Request("GET", "http://perdu.com/"),
         )
     )
 

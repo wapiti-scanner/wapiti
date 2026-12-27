@@ -40,7 +40,7 @@ from typing import (
 import json
 from importlib.resources import files
 
-from httpx import ReadTimeout, RequestError
+from httpx2 import ReadTimeout, RequestError
 
 from wapitiCore.definitions import FindingBase
 from wapitiCore.net.web import encode_payload, urlparse
@@ -863,7 +863,7 @@ class XXEUploadMutator:
                 )
 
                 for file_extension in XXE_FILE_EXTENSIONS:
-                    # httpx needs bytes as content value
+                    # httpx2 needs bytes as content value
                     new_file = (
                         f"content.{file_extension}",
                         raw_payload.encode(errors="replace"),

@@ -26,7 +26,7 @@
 import time
 from typing import TextIO
 
-from httpx import Response
+from httpx2 import Response
 
 from wapitiCore.main.log import escape_control_chars
 from wapitiCore.net.response import detail_response

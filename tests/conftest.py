@@ -1,7 +1,7 @@
 """Keep the unit tests off the Internet.
 
 Every connection or name resolution outside the loopback interface is refused, and the test that tried it fails,
-even if the code under test swallowed the error. Mock the remote server with respx instead: a real request makes
+even if the code under test swallowed the error. Mock the remote server with respx2 instead: a real request makes
 a test slow, flaky and dependent on a third-party service.
 
 Tests marked with @pytest.mark.internet are let through: they still download the database of the nikto module and
@@ -40,7 +40,7 @@ def _check_address(sock: socket.socket, address):
     host = address[0] if isinstance(address, tuple) else address
     if not _is_local(host):
         _attempts.append(f"connection to {address!r}")
-        raise OSError(f"Unit tests can't reach {address!r}: mock it with respx")
+        raise OSError(f"Unit tests can't reach {address!r}: mock it with respx2")
 
 
 def _guarded_connect(self, address):
@@ -56,7 +56,7 @@ def _guarded_connect_ex(self, address):
 def _guarded_getaddrinfo(host, *args, **kwargs):
     if not _allowed["internet"] and not _is_local(host):
         _attempts.append(f"resolution of {host!r}")
-        raise socket.gaierror(socket.EAI_NONAME, f"Unit tests can't resolve {host!r}: mock it with respx")
+        raise socket.gaierror(socket.EAI_NONAME, f"Unit tests can't resolve {host!r}: mock it with respx2")
     return _original_getaddrinfo(host, *args, **kwargs)
 
 

@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock
 
-import respx
-import httpx
+import respx2
+import httpx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -11,11 +11,11 @@ from wapitiCore.attack.mod_xss import ModuleXss
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.post(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.post(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []

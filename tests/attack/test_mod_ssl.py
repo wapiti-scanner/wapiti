@@ -10,9 +10,9 @@ import ssl
 from unittest.mock import AsyncMock, patch
 from datetime import datetime, timedelta, UTC
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 from cryptography import x509
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes
@@ -70,12 +70,12 @@ def run_around_tests():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_ssl_scanner():
     # The test HTTPS server is real, the certificate transparency lookup is not
-    respx.route(host="127.0.0.1").pass_through()
-    respx.get(url__startswith="https://crt.sh/?q=").mock(
-        return_value=httpx.Response(200, text="<html><body>Certificate not found: None found</body></html>")
+    respx2.route(host="127.0.0.1").pass_through()
+    respx2.get(url__startswith="https://crt.sh/?q=").mock(
+        return_value=httpx2.Response(200, text="<html><body>Certificate not found: None found</body></html>")
     )
     persister = AsyncMock()
     request = Request("https://127.0.0.1:4443/")
@@ -226,12 +226,12 @@ def generate_cert(include_organization_name: bool = True, include_ocsp_must_stap
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_certificate_transparency():
     cert = generate_cert()
-    respx.get(f'https://crt.sh/?q={cert.serial_number}').mock(
+    respx2.get(f'https://crt.sh/?q={cert.serial_number}').mock(
         # Method GET that serve as a reference
-        return_value=httpx.Response(200, text="Success")
+        return_value=httpx2.Response(200, text="Success")
     )
 
     persister = AsyncMock()

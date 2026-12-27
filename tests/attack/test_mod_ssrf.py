@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock
 
-import httpx
-import respx
+import httpx2
+import respx2
 import pytest
 
 from wapitiCore.attack.attack import ParameterSituation
@@ -14,10 +14,10 @@ from wapitiCore.attack.mod_ssrf import ModuleSsrf
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.route(host="perdu.com").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []
@@ -53,8 +53,8 @@ async def test_whole_stuff():
         module = ModuleSsrf(crawler, persister, options, crawler_configuration)
         module.do_post = True
 
-        respx.get("https://wapiti3.ovh/get_ssrf.php?session_id=" + module._session_id).mock(
-            return_value=httpx.Response(
+        respx2.get("https://wapiti3.ovh/get_ssrf.php?session_id=" + module._session_id).mock(
+            return_value=httpx2.Response(
                 200,
                 json={
                     "3": {
@@ -88,10 +88,10 @@ async def test_whole_stuff():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_query_string_injection():
     # Test attacking raw query string (hex-encoded value of QUERY_STRING should appear in payload)
-    respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.route(host="perdu.com").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []
@@ -117,10 +117,10 @@ async def test_query_string_injection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_finish_with_missing_request_id():
     # finish() must skip request IDs that no longer resolve to a stored request instead of crashing
-    respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.route(host="perdu.com").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
 
@@ -142,8 +142,8 @@ async def test_finish_with_missing_request_id():
         module = ModuleSsrf(crawler, persister, options, crawler_configuration)
         module.do_post = True
 
-        respx.get("https://wapiti3.ovh/get_ssrf.php?session_id=" + module._session_id).mock(
-            return_value=httpx.Response(
+        respx2.get("https://wapiti3.ovh/get_ssrf.php?session_id=" + module._session_id).mock(
+            return_value=httpx2.Response(
                 200,
                 json={
                     # request_id "999" does not exist in persister and must be skipped
@@ -181,10 +181,10 @@ async def test_finish_with_missing_request_id():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_timeout_reported_as_resource_consumption():
     # A timed-out injection must be reported once as a resource consumption anomaly
-    respx.route(host="perdu.com").mock(side_effect=httpx.ReadTimeout("Connection timed out"))
+    respx2.route(host="perdu.com").mock(side_effect=httpx2.ReadTimeout("Connection timed out"))
 
     persister = AsyncMock()
 
@@ -207,10 +207,10 @@ async def test_timeout_reported_as_resource_consumption():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_server_error_reported_as_internal_error():
     # A 500 response to an injection must be reported once as an internal error anomaly
-    respx.route(host="perdu.com").mock(return_value=httpx.Response(500, text="Internal Server Error"))
+    respx2.route(host="perdu.com").mock(return_value=httpx2.Response(500, text="Internal Server Error"))
 
     persister = AsyncMock()
 

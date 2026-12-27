@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock
 
-import httpx
-import respx
+import httpx2
+import respx2
 import pytest
 
 from wapitiCore.net import Request, Response
@@ -11,19 +11,19 @@ from wapitiCore.attack.mod_backup import ModuleBackup
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.get("http://perdu.com/config.php.bak").mock(return_value=httpx.Response(200, text="password = 123456"))
-    respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/config.php.bak").mock(return_value=httpx2.Response(200, text="password = 123456"))
+    respx2.get("http://perdu.com/config.php").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
     request = Request("http://perdu.com/config.php")
     request.path_id = 1
     response = Response(
-        httpx.Response(
+        httpx2.Response(
             status_code=200,
             headers={"content-type": "text/html"},
         ),
@@ -44,19 +44,19 @@ async def test_whole_stuff():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_only_the_file_name_is_replaced():
     # The file name also appears in the host, the port and a directory
-    respx.get("http://512.perdu.com:512/512/512.bak").mock(return_value=httpx.Response(200, text="password = 123456"))
-    respx.get("http://512.perdu.com:512/512/512").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get(url__startswith="http://512.perdu.com:512/512/").mock(return_value=httpx.Response(404))
+    respx2.get("http://512.perdu.com:512/512/512.bak").mock(return_value=httpx2.Response(200, text="password = 123456"))
+    respx2.get("http://512.perdu.com:512/512/512").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get(url__startswith="http://512.perdu.com:512/512/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
     request = Request("http://512.perdu.com:512/512/512")
     request.path_id = 1
     response = Response(
-        httpx.Response(status_code=200, headers={"content-type": "text/html"}),
+        httpx2.Response(status_code=200, headers={"content-type": "text/html"}),
         url="http://512.perdu.com:512/512/512"
     )
 
@@ -66,23 +66,23 @@ async def test_only_the_file_name_is_replaced():
         module.do_get = True
         await module.attack(request, response)
 
-    # Every request stayed in the directory of the file (respx refuses any other URL)
-    assert all(call.request.url.path.startswith("/512/") for call in respx.calls)
+    # Every request stayed in the directory of the file (respx2 refuses any other URL)
+    assert all(call.request.url.path.startswith("/512/") for call in respx2.calls)
     assert persister.add_payload.call_args_list[0][1]["request"].url == "http://512.perdu.com:512/512/512.bak"
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_false_positive():
-    respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(200, text="Default webpage"))
+    respx2.get("http://perdu.com/config.php").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(200, text="Default webpage"))
 
     persister = AsyncMock()
 
     request = Request("http://perdu.com/config.php")
     request.path_id = 1
     response = Response(
-        httpx.Response(
+        httpx2.Response(
             status_code=200,
             headers={"content-type": "text/html"},
         ),
@@ -99,17 +99,17 @@ async def test_false_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_request_error_on_original_fetch():
     """When the initial fetch of the page raises RequestError, network_errors is incremented and we return."""
-    respx.get("http://perdu.com/config.php").mock(side_effect=httpx.RequestError("error"))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/config.php").mock(side_effect=httpx2.RequestError("error"))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/config.php")
     request.path_id = 1
     response = Response(
-        httpx.Response(
+        httpx2.Response(
             status_code=200,
             headers={"content-type": "text/html"},
         ),
@@ -128,18 +128,18 @@ async def test_attack_request_error_on_original_fetch():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_request_error_in_gathered_responses():
     """When one of the backup URL requests raises RequestError, network_errors is incremented and we continue."""
-    respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get("http://perdu.com/config.php.bak").mock(side_effect=httpx.RequestError("error"))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/config.php").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get("http://perdu.com/config.php.bak").mock(side_effect=httpx2.RequestError("error"))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/config.php")
     request.path_id = 1
     response = Response(
-        httpx.Response(
+        httpx2.Response(
             status_code=200,
             headers={"content-type": "text/html"},
         ),
@@ -158,19 +158,19 @@ async def test_attack_request_error_in_gathered_responses():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_attack_skip_when_response_too_similar():
     """When a backup URL returns content too similar to the original page, we skip it."""
     same_content = "Same content"
-    respx.get("http://perdu.com/config.php").mock(return_value=httpx.Response(200, text=same_content))
-    respx.get("http://perdu.com/config.php.bak").mock(return_value=httpx.Response(200, text=same_content))
-    respx.get(url__startswith="http://perdu.com/").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/config.php").mock(return_value=httpx2.Response(200, text=same_content))
+    respx2.get("http://perdu.com/config.php.bak").mock(return_value=httpx2.Response(200, text=same_content))
+    respx2.get(url__startswith="http://perdu.com/").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/config.php")
     request.path_id = 1
     response = Response(
-        httpx.Response(
+        httpx2.Response(
             status_code=200,
             headers={"content-type": "text/html"},
         ),
@@ -188,7 +188,7 @@ async def test_attack_skip_when_response_too_similar():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 @pytest.mark.parametrize("url, expected", [
     ("http://perdu.com/a//b.php", "http://perdu.com/a//b.php.bak"),
     ("http://perdu.com//b.php", "http://perdu.com//b.php.bak"),
@@ -197,11 +197,11 @@ async def test_attack_skip_when_response_too_similar():
 ])
 async def test_rest_of_the_path_is_kept(url, expected):
     def backup_found(request):
-        # Compare the raw target: respx URL patterns don't keep a double slash at the start of the path
+        # Compare the raw target: respx2 URL patterns don't keep a double slash at the start of the path
         found = str(request.url).startswith("http://perdu.com/") and request.url.raw_path.decode() == expected[16:]
-        return httpx.Response(200, text="<?php $password = \"s3cr3t\";") if found else httpx.Response(404, text="nope")
+        return httpx2.Response(200, text="<?php $password = \"s3cr3t\";") if found else httpx2.Response(404, text="nope")
 
-    respx.route().mock(side_effect=backup_found)
+    respx2.route().mock(side_effect=backup_found)
 
     persister = AsyncMock()
     request = Request(url)
@@ -211,7 +211,7 @@ async def test_rest_of_the_path_is_kept(url, expected):
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         module = ModuleBackup(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
         module.do_get = True
-        await module.attack(request, Response(httpx.Response(200, text="page"), url=url))
+        await module.attack(request, Response(httpx2.Response(200, text="page"), url=url))
 
     assert persister.add_payload.call_count == 1
     assert persister.add_payload.call_args_list[0][1]["request"].url == expected

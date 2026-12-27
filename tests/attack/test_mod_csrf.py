@@ -5,9 +5,9 @@ from time import sleep
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qsl
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net import Request, Response
 from wapitiCore.net.crawler import AsyncCrawler
@@ -33,7 +33,7 @@ async def test_csrf_cases():
     all_requests = []
 
     response = Response(
-        httpx.Response(status_code=200),
+        httpx2.Response(status_code=200),
         url="http://127.0.0.1:65086/"
     )
 
@@ -66,7 +66,7 @@ async def test_csrf_cases():
     all_requests.append((request, response))
 
     response = Response(
-        httpx.Response(status_code=200, headers={"x-csrf-token": "testestestest"}),
+        httpx2.Response(status_code=200, headers={"x-csrf-token": "testestestest"}),
         url="http://127.0.0.1:65086/"
     )
 
@@ -75,7 +75,7 @@ async def test_csrf_cases():
     all_requests.append((request, response))
 
     response = Response(
-        httpx.Response(status_code=200),
+        httpx2.Response(status_code=200),
         url="http://127.0.0.1:65086/"
     )
 
@@ -133,7 +133,7 @@ async def test_csrf_present_recognizes_flat_and_bracketed_fields(param_name, exp
             method="POST",
             post_params=[["form[loremipsum]", "hello"], [param_name, "a1b2c3d4e5f6"]],
         )
-        response = Response(httpx.Response(status_code=200), url="http://perdu.com/form")
+        response = Response(httpx2.Response(status_code=200), url="http://perdu.com/form")
 
         assert module.is_csrf_present(request, response) == "a1b2c3d4e5f6"
         assert module.csrf_string == expected_csrf_string
@@ -160,33 +160,33 @@ async def test_csrf_present_ignores_non_token_fields(param_name):
             method="POST",
             post_params=[[param_name, "a1b2c3d4e5f6"]],
         )
-        response = Response(httpx.Response(status_code=200), url="http://perdu.com/form")
+        response = Response(httpx2.Response(status_code=200), url="http://perdu.com/form")
 
         assert module.is_csrf_present(request, response) is None
         assert module.csrf_string is None
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_csrf_attack_bracketed_fields():
     mutated_requests = []
 
-    def validated_endpoint(req: httpx.Request) -> httpx.Response:
+    def validated_endpoint(req: httpx2.Request) -> httpx2.Response:
         params = dict(parse_qsl(req.content.decode()))
         for token_key in ("csrf_token", "form[csrf_token]", "form[_token]"):
             if token_key in params:
                 if params[token_key] == "a1b2c3d4e5f6":
-                    return httpx.Response(200, text="OK")
+                    return httpx2.Response(200, text="OK")
                 mutated_requests.append(params)
-                return httpx.Response(403, text="Invalid CSRF token")
-        return httpx.Response(200, text="OK")
+                return httpx2.Response(403, text="Invalid CSRF token")
+        return httpx2.Response(200, text="OK")
 
-    respx.post("http://perdu.com/form").mock(side_effect=validated_endpoint)
-    respx.post("http://perdu.com/unchecked").mock(return_value=httpx.Response(200, text="OK"))
+    respx2.post("http://perdu.com/form").mock(side_effect=validated_endpoint)
+    respx2.post("http://perdu.com/unchecked").mock(return_value=httpx2.Response(200, text="OK"))
 
     persister = AsyncMock()
     crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
-    response = Response(httpx.Response(status_code=200), url="http://perdu.com/form")
+    response = Response(httpx2.Response(status_code=200), url="http://perdu.com/form")
 
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         module = ModuleCsrf(crawler, persister, {"timeout": 10, "level": 1}, crawler_configuration)
@@ -224,7 +224,7 @@ async def test_csrf_attack_bracketed_fields():
                 method="POST",
                 post_params=[["form[loremipsum]", "hello"], ["form[csrf_token]", "a1b2c3d4e5f6"]],
             ),
-            Response(httpx.Response(status_code=200), url="http://perdu.com/unchecked"),
+            Response(httpx2.Response(status_code=200), url="http://perdu.com/unchecked"),
         )
         # 5. Ordinary bracketed field without token -> missing token warning
         await module.attack(

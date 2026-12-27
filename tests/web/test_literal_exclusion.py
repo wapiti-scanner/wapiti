@@ -2,9 +2,9 @@ import asyncio
 import re
 from collections import deque
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.controller.wapiti import Wapiti
 from wapitiCore.net import Request
@@ -23,15 +23,15 @@ INDEX = (
 
 
 async def _crawl(excluded_urls):
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/":
-            return httpx.Response(200, text=INDEX, headers={"Content-Type": "text/html"})
+            return httpx2.Response(200, text=INDEX, headers={"Content-Type": "text/html"})
         if request.url.path in ("/logout*", "/logout_everywhere", "/profile"):
-            return httpx.Response(200, text=f"page {request.url.path}", headers={"Content-Type": "text/html"})
+            return httpx2.Response(200, text=f"page {request.url.path}", headers={"Content-Type": "text/html"})
         # Anything else, including the soft 404 probes of the explorer
-        return httpx.Response(404, text="not found", headers={"Content-Type": "text/html"})
+        return httpx2.Response(404, text="not found", headers={"Content-Type": "text/html"})
 
-    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+    with respx2.mock(assert_all_mocked=True, assert_all_called=False) as router:
         router.route(url__startswith=BASE + "/").mock(side_effect=handler)
         explorer = Explorer(
             CrawlerConfiguration(Request(BASE + "/")),

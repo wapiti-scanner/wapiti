@@ -45,7 +45,7 @@ HeaderValidator = Callable[[Response, str], bool]
 def _split_header_values(response: Response, header_name: str) -> List[str]:
     """Split a header value the way browsers do.
 
-    Repeated headers arrive joined with a comma (httpx does this), and
+    Repeated headers arrive joined with a comma (httpx2 does this), and
     browsers split on commas, trimming spaces/tabs and matching
     case-insensitively.
     """

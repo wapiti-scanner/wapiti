@@ -5,8 +5,8 @@ from tempfile import NamedTemporaryFile
 import sqlite3
 from unittest.mock import AsyncMock
 
-import httpx
-import respx
+import httpx2
+import respx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -17,11 +17,11 @@ from wapitiCore.attack.mod_sql import ModuleSql, find_pattern_in_response
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.post(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.post(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
     all_requests = []
@@ -55,9 +55,9 @@ async def test_whole_stuff():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_false_positive():
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, text="You have an error in your SQL syntax"))
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200, text="You have an error in your SQL syntax"))
 
     persister = AsyncMock()
 
@@ -76,12 +76,12 @@ async def test_false_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_true_positive():
-    respx.get("http://perdu.com/?foo=bar").mock(return_value=httpx.Response(200, text="Hi there"))
+    respx2.get("http://perdu.com/?foo=bar").mock(return_value=httpx2.Response(200, text="Hi there"))
 
-    respx.get(url__regex=r"http://perdu\.com/\?foo=.*").mock(
-        return_value=httpx.Response(
+    respx2.get(url__regex=r"http://perdu\.com/\?foo=.*").mock(
+        return_value=httpx2.Response(
             200,
             text=(
                 "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version "
@@ -109,7 +109,7 @@ async def test_true_positive():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_blind_detection():
     with NamedTemporaryFile() as database_fd:
         conn = sqlite3.connect(database_fd.name)
@@ -125,7 +125,7 @@ async def test_blind_detection():
             try:
                 user_id = parse_qs(urlparse(str(http_request.url)).query)["user_id"][0]
             except (IndexError, KeyError):
-                return httpx.Response(200, text="Unknown user")
+                return httpx2.Response(200, text="Unknown user")
 
             conn = sqlite3.connect(database_fd.name)
             cursor = conn.cursor()
@@ -136,15 +136,15 @@ async def test_blind_detection():
             except sqlite3.OperationalError:
                 cursor.close()
                 conn.close()
-                return httpx.Response(200, text="Unknown user")
+                return httpx2.Response(200, text="Unknown user")
 
             cursor.close()
             conn.close()
             if row:
-                return httpx.Response(200, text=f"Welcome {row[0]}")
-            return httpx.Response(200, text="Unknown user")
+                return httpx2.Response(200, text=f"Welcome {row[0]}")
+            return httpx2.Response(200, text="Unknown user")
 
-        respx.get(url__regex=r"http://perdu\.com/\?user_id=.*").mock(side_effect=process)
+        respx2.get(url__regex=r"http://perdu\.com/\?user_id=.*").mock(side_effect=process)
 
         persister = AsyncMock()
 
@@ -162,13 +162,13 @@ async def test_blind_detection():
             assert persister.add_payload.call_count
             # One request for error-based, two to sample the normal response (stability check),
             # four to test boolean-based attack
-            assert respx.calls.call_count == 7
+            assert respx2.calls.call_count == 7
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_negative_blind():
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, text="Hello there"))
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200, text="Hello there"))
 
     persister = AsyncMock()
 
@@ -191,11 +191,11 @@ async def test_negative_blind():
         # - 3 requests for each of the 4 OR+comment-based "sessions" (the two "OR false"
         #   tests pass since the response matches the baseline either way, the first
         #   "OR true" test then fails and the last one is skipped)
-        assert respx.calls.call_count == 21
+        assert respx2.calls.call_count == 21
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_blind_detection_parenthesis():
     with NamedTemporaryFile() as database_fd:
         conn = sqlite3.connect(database_fd.name)
@@ -211,7 +211,7 @@ async def test_blind_detection_parenthesis():
             try:
                 username = parse_qs(urlparse(str(http_request.url)).query)["username"][0]
             except (IndexError, KeyError):
-                return httpx.Response(200, text="Unknown user")
+                return httpx2.Response(200, text="Unknown user")
 
             conn = sqlite3.connect(database_fd.name)
             cursor = conn.cursor()
@@ -222,15 +222,15 @@ async def test_blind_detection_parenthesis():
             except sqlite3.OperationalError:
                 cursor.close()
                 conn.close()
-                return httpx.Response(200, text="Unknown user")
+                return httpx2.Response(200, text="Unknown user")
 
             cursor.close()
             conn.close()
             if row:
-                return httpx.Response(200, text=f"Welcome, your user ID is {row[0]}")
-            return httpx.Response(200, text="Unknown user")
+                return httpx2.Response(200, text=f"Welcome, your user ID is {row[0]}")
+            return httpx2.Response(200, text="Unknown user")
 
-        respx.get(url__regex=r"http://perdu\.com/\?username=.*").mock(side_effect=process)
+        respx2.get(url__regex=r"http://perdu\.com/\?username=.*").mock(side_effect=process)
 
         persister = AsyncMock()
 
@@ -253,11 +253,11 @@ async def test_blind_detection_parenthesis():
             # - 1 request for boolean True test without parenthesis => this check fails
             # - 2 requests for boolean False test WITH parenthesis
             # - 2 requests for boolean True test WITH parenthesis
-            assert respx.calls.call_count == 10
+            assert respx2.calls.call_count == 10
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_false_positive_when_rate_limited():
     # Regression test: a server that rate-limits us (HTTP 429) on the "false" boolean
     # requests must not be reported as vulnerable. A 429 differs from the normal page,
@@ -268,10 +268,10 @@ async def test_no_false_positive_when_rate_limited():
         pairs = re.findall(r"(\d+)=(\d+)", values)
         # A boolean "false" payload compares two different numbers (e.g. AND 13=37)
         if any(left != right for left, right in pairs):
-            return httpx.Response(429, text="Too Many Requests")
-        return httpx.Response(200, text="Hello there")
+            return httpx2.Response(429, text="Too Many Requests")
+        return httpx2.Response(200, text="Hello there")
 
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
 
     persister = AsyncMock()
 
@@ -291,7 +291,7 @@ async def test_no_false_positive_when_rate_limited():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detection_via_or_comment_payload_when_and_based_fails():
     # Regression test: some injectable parameters (e.g. a login field compared against a
     # value that structurally never matches any row, or matched via a LIKE pattern) make
@@ -305,10 +305,10 @@ async def test_detection_via_or_comment_payload_when_and_based_fails():
         values = " ".join(value for values in parse_qs(query).values() for value in values)
         match = re.search(r"OR (\d+)=(\d+)", values)
         if match and match.group(1) == match.group(2):
-            return httpx.Response(200, text="Session opened!")
-        return httpx.Response(200, text="Invalid login!")
+            return httpx2.Response(200, text="Session opened!")
+        return httpx2.Response(200, text="Invalid login!")
 
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
 
     persister = AsyncMock()
 
@@ -326,7 +326,7 @@ async def test_detection_via_or_comment_payload_when_and_based_fails():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detection_despite_unrelated_dynamic_content():
     # A page can carry small per-request dynamic content unrelated to the injected value
     # (e.g. a CSRF token) without being genuinely "unstable": the same boolean outcome
@@ -346,9 +346,9 @@ async def test_detection_despite_unrelated_dynamic_content():
             "Result: something interesting was found here in the database" if matched
             else "Sorry, absolutely nothing matched your search criteria today"
         )
-        return httpx.Response(200, text=f"{filler}<input type='hidden' value='csrf-{counter['n']}'>{tail}")
+        return httpx2.Response(200, text=f"{filler}<input type='hidden' value='csrf-{counter['n']}'>{tail}")
 
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
 
     persister = AsyncMock()
 
@@ -366,7 +366,7 @@ async def test_detection_despite_unrelated_dynamic_content():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_false_positive_when_payload_is_reflected():
     # Regression test: a page that reflects the injected value back verbatim (e.g. a
     # search page showing "You searched for '<value>'") makes the "true" and "false"
@@ -377,9 +377,9 @@ async def test_no_false_positive_when_payload_is_reflected():
     def process(http_request):
         query = urlparse(str(http_request.url)).query
         value = parse_qs(query).get("foo", [""])[0]
-        return httpx.Response(200, text=f"You searched for '{value}', no results")
+        return httpx2.Response(200, text=f"You searched for '{value}', no results")
 
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
 
     persister = AsyncMock()
 
@@ -397,7 +397,7 @@ async def test_no_false_positive_when_payload_is_reflected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detection_when_false_payload_triggers_server_error():
     # Regression test: a server that returns HTTP 500 on the "false" boolean requests
     # (e.g. a broken injected query crashing the backend) is a genuine SQLi signal and
@@ -408,10 +408,10 @@ async def test_detection_when_false_payload_triggers_server_error():
         pairs = re.findall(r"(\d+)=(\d+)", values)
         # A boolean "false" payload compares two different numbers (e.g. AND 13=37)
         if any(left != right for left, right in pairs):
-            return httpx.Response(500, text="Internal Server Error")
-        return httpx.Response(200, text="Hello there")
+            return httpx2.Response(500, text="Internal Server Error")
+        return httpx2.Response(200, text="Hello there")
 
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
 
     persister = AsyncMock()
 
@@ -431,7 +431,7 @@ async def test_detection_when_false_payload_triggers_server_error():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_false_positive_on_dynamic_page():
     # Regression test: a page whose content changes between two identical requests is
     # dynamic. Boolean comparison cannot be trusted, so detection must be skipped instead
@@ -440,9 +440,9 @@ async def test_no_false_positive_on_dynamic_page():
 
     def process(http_request):
         counter["n"] += 1
-        return httpx.Response(200, text="unique dynamic content " + "x" * (counter["n"] * 100))
+        return httpx2.Response(200, text="unique dynamic content " + "x" * (counter["n"] * 100))
 
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(side_effect=process)
 
     persister = AsyncMock()
 
@@ -458,7 +458,7 @@ async def test_no_false_positive_on_dynamic_page():
 
         assert not persister.add_payload.call_count
         # 1 error-based request + 2 baseline samples that differ => boolean detection skipped
-        assert respx.calls.call_count == 3
+        assert respx2.calls.call_count == 3
 
 
 @pytest.mark.parametrize(

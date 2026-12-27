@@ -3,8 +3,8 @@ from unittest.mock import AsyncMock, patch
 import re
 
 import pytest
-import respx
-import httpx
+import respx2
+import httpx2
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
@@ -15,10 +15,10 @@ from wapitiCore.attack.mod_upload import ModuleUpload
 logging.basicConfig(level=logging.DEBUG)
 
 
-def upload_callback(request: httpx.Request):
+def upload_callback(request: httpx2.Request):
     match = re.search(r"filename=\"(\w+\.\w+)\"", request.content.decode(encoding="utf-8", errors="ignore"))
     if match and match.group(1).endswith(".phtml"):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             text=(
                 "<a href='/welcome.html'>Welcome stranger</a><br />"
@@ -27,19 +27,19 @@ def upload_callback(request: httpx.Request):
             ),
             headers={"content-type": "text/html"},
         )
-    return httpx.Response(200, text="yolo")
+    return httpx2.Response(200, text="yolo")
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_extension_blacklist():
     with patch("wapitiCore.attack.mod_upload.random_string") as mocked_random_string:
         # Mock random_string() so we control the content of the PHP payload
         mocked_random_string.return_value = "andnowforsomethingcompletelydifferent"
 
         # URL with the form (not really useful, but illustrate the case)
-        respx.get("http://perdu.com/").mock(
-            return_value=httpx.Response(
+        respx2.get("http://perdu.com/").mock(
+            return_value=httpx2.Response(
                 200,
                 text=(
                     "<html><body>"
@@ -53,21 +53,21 @@ async def test_extension_blacklist():
         )
 
         # URL that will be attacked
-        respx.post("http://perdu.com/upload.php").mock(side_effect=upload_callback)
+        respx2.post("http://perdu.com/upload.php").mock(side_effect=upload_callback)
 
         # That URL will be fetched in an attempt to find the uploaded file
-        respx.get("http://perdu.com/welcome.html").mock(
+        respx2.get("http://perdu.com/welcome.html").mock(
             return_value=
-            httpx.Response(
+            httpx2.Response(
                 200,
                 text="Hello there",
             )
         )
 
         # URL where our file was uploaded
-        respx.get("http://perdu.com/upl/yolo.phtml").mock(
+        respx2.get("http://perdu.com/upl/yolo.phtml").mock(
             return_value=
-            httpx.Response(
+            httpx2.Response(
                 200,
                 text="andnowforsomethingcompletelydifferent",
             )
@@ -93,5 +93,5 @@ async def test_extension_blacklist():
         # Make sure vulnerability was found
         assert persister.add_payload.call_args_list[0][1]["parameter"] == "fileToUpload"
         assert persister.add_payload.call_args_list[0][1]["request"].url == "http://perdu.com/upload.php"
-        # Make sure we respected the exclusion list (but otherwise respx would have warned about not mocked request)
-        assert any("logout" in str(call.request.url) for call in respx.calls) is False
+        # Make sure we respected the exclusion list (but otherwise respx2 would have warned about not mocked request)
+        assert any("logout" in str(call.request.url) for call in respx2.calls) is False

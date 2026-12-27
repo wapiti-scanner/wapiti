@@ -14,8 +14,8 @@ clean a payload.
 - Don't normalize, validate, or decode then re-encode a URL, a query string or a body. `../`, `..\`, `//`, `%00`,
   `%ZZ`, overlong UTF-8, `&&`, duplicated parameters and parameters without a value must reach the target as they were
   given.
-- `httpx` removes the dot segments of a URL (`/a/../b` becomes `/b`). `AsyncCrawler._set_target` restores the exact
-  target: don't bypass it, and don't rebuild an attack URL with `httpx.URL`.
+- `httpx2` removes the dot segments of a URL (`/a/../b` becomes `/b`). `AsyncCrawler._set_target` restores the exact
+  target: don't bypass it, and don't rebuild an attack URL with `httpx2.URL`.
 - A request stored in the session database and read back must produce the same bytes. Attack modules mutate stored
   requests.
 - Only the attacked parameter changes in a mutated request, the others keep their original encoding.
@@ -56,7 +56,7 @@ why in the pull request.
 
 - `pylint --rcfile=.pylintrc wapitiCore` must print no message. Read the messages: the score can show 10.00/10 with one
   left, and the CI fails anyway.
-- Run the tests related to the change. Unit tests can't reach the Internet: mock remote servers with `respx`.
+- Run the tests related to the change. Unit tests can't reach the Internet: mock remote servers with `respx2`.
 - Add a line to the `Unreleased` section of `doc/ChangeLog_Wapiti` for a change users can notice.
 - Keep pull requests small, one subject each, rebased on `master`. Commits land on `master` as they are: use short
   messages such as `fix(csp): ...`.

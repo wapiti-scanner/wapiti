@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock
 
 import pytest
-import httpx
+import httpx2
 
 from wapitiCore.attack.modules.passive.mod_unsecure_password import ModuleUnsecurePassword
 from wapitiCore.definitions.cleartext_password_submission import CleartextPasswordSubmissionFinding
@@ -22,7 +22,7 @@ URL_HTTPS = "https://example.com/form"
 def create_mock_objects(url: str, html_content: str):
     """Helper to create Request and Response objects with given HTML content."""
     req = Request(path=url, method="GET")
-    resp_obj = httpx.Response(
+    resp_obj = httpx2.Response(
         status_code=200,
         content=html_content.encode("utf-8"),
         headers={"Content-Type": "text/html"}
