@@ -203,8 +203,15 @@ def _replace_pair_value(raw: str, separators: str, index: int, encoded_value: st
     return f"{raw[:start]}{name}={encoded_value}{raw[end:]}"
 
 
+_SCHEME_SLASHES = re.compile(r"(https?):(.*)", re.IGNORECASE | re.DOTALL)
+_AUTHORITY_SEP = re.compile(r"[/?#]")
+_BACKSLASHES_BEFORE_QUERY = re.compile(r"^[^?#]*")
+_LEADING_SLASHES = re.compile(r"^/{2,}")
+_ASCII_URL_JUNK = {0x09: None, 0x0A: None, 0x0D: None}
+
+
 # pylint: disable=too-many-lines
-def _fix_scheme_slashes(base: str, url: str) -> Optional[str]:
+def _fix_scheme_slashes(base: str, url: str, base_scheme: Optional[str] = None) -> Optional[str]:
     """Rewrite an http(s) URL the way a browser reads the slashes after the scheme.
 
     Browsers do not require the two slashes and ignore extra ones: https:other.url/x and
@@ -212,11 +219,11 @@ def _fix_scheme_slashes(base: str, url: str) -> Optional[str]:
     ///other.url/x. Written with the scheme of the base and fewer than two slashes, what
     follows is a relative reference instead: http:other.url/x on an http page is a path on
     the base host and http:/x an absolute path there. None when there is no host to read."""
-    scheme_match = re.match(r"(https?):(.*)", url, re.IGNORECASE | re.DOTALL)
+    scheme_match = _SCHEME_SLASHES.match(url)
     result: Optional[str] = url
     if scheme_match:
         url_scheme, rest = scheme_match.group(1).lower(), scheme_match.group(2)
-        if not rest.startswith("//") and url_scheme == urlparse(base).scheme:
+        if not rest.startswith("//") and url_scheme == (urlparse(base).scheme if base_scheme is None else base_scheme):
             if not rest:
                 result = base.partition("#")[0]
             elif rest[0] not in "/?#":
@@ -241,7 +248,7 @@ def _authority_has_host(rest: str) -> bool:
     The host is what follows the last "@" of the authority, so an empty user
     name (http://:pw@host/x) still names host, while https::80/x and
     https:user@/x name none."""
-    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    authority = _AUTHORITY_SEP.split(rest, maxsplit=1)[0]
     host = authority.rpartition("@")[2]
     return bool(host) and host[0] not in "?#:" and not host[0].isspace()
 
@@ -262,12 +269,13 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     # Browsers ignore the spaces around an href or src value, and remove
     # every ASCII tab and newline from the URL (WHATWG URL parsing), so
     # "//<TAB>other.url/x" still names the host other.url
-    url = url.strip().translate({0x09: None, 0x0A: None, 0x0D: None})
+    url = url.strip().translate(_ASCII_URL_JUNK)
     if not url:
         return ""
 
     # Browsers treat a backslash as a slash before the query/fragment: \\other.url/x leaves the base host
-    url = re.sub(r"^[^?#]*", lambda match: match.group().replace("\\", "/"), url, count=1)
+    if "\\" in url:
+        url = _BACKSLASHES_BEFORE_QUERY.sub(lambda match: match.group().replace("\\", "/"), url, count=1)
 
     current_url_parts = urlparse(base)
     scheme = current_url_parts.scheme
@@ -275,7 +283,7 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     path = current_url_parts.path
     params = current_url_parts.params
 
-    fixed_url = _fix_scheme_slashes(base, url)
+    fixed_url = _fix_scheme_slashes(base, url, scheme)
     if fixed_url is None:
         return ""
     url = fixed_url
@@ -311,7 +319,8 @@ def make_absolute(base: str, url: str, allow_fragments=True) -> str:
     absolute_url = ""
 
     # https://stackoverflow.com/questions/7816818/why-doesnt-os-normpath-collapse-a-leading-double-slash
-    url_path = re.sub(r"^/{2,}", "/", url_path)
+    if url_path.startswith("//"):
+        url_path = _LEADING_SLASHES.sub("/", url_path)
 
     # normpath removes the trailing slash so we must add it if necessary
     if (parts.path.endswith(('/', '/.', '/..')) or parts.path in ('.', '..')) and not url_path.endswith('/'):

@@ -75,6 +75,10 @@ def test_make_absolute():
         # Browsers remove tabs and newlines from URLs before parsing them
         ("http://base.url/dir/page", "//\tother.url/x", "http://other.url/x"),
         ("http://base.url/dir/page", "ht\ttps://other.url/x", "https://other.url/x"),
+        ("http://base.url/dir/page", "//\nother.url/x", "http://other.url/x"),
+        ("http://base.url/dir/page", "ht\r\ntps://other.url/x", "https://other.url/x"),
+        # A backslash before the query is read as a slash, one written in the query is kept
+        ("http://base.url/dir/page", r"a\b?c=\d", r"http://base.url/dir/a/b?c=\d"),
         # Only an IPv6 address can be in brackets, with nothing around but a port
         ("http://base.url/dir/page", "//[::1]:8080/x", "http://[::1]:8080/x"),
         ("http://base.url/dir/page", "http://user:pw@[::1]/x", "http://user:pw@[::1]/x"),
