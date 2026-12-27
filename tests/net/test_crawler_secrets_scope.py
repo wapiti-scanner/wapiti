@@ -1,9 +1,9 @@
 """The headers given by the operator and the HTTP credentials only go to the hosts of the scan scope."""
 import base64
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net import Request
 from wapitiCore.net.classes import CrawlerConfiguration, HttpCredential
@@ -26,14 +26,14 @@ def configuration(scope: str = "folder", method: str = "basic", url: str = "http
     return config
 
 
-def assert_target_secrets(request: httpx.Request):
+def assert_target_secrets(request: httpx2.Request):
     assert request.headers["authorization"] == BASIC
     assert request.headers["x-api-key"] == "target-key"
     assert request.headers["user-agent"] == "Operator agent"
     assert request.headers["accept-language"] == "fr-FR"
 
 
-def assert_no_target_secret(request: httpx.Request):
+def assert_no_target_secret(request: httpx2.Request):
     assert "authorization" not in request.headers
     assert "x-api-key" not in request.headers
     # Headers sent anyway get their default value back
@@ -41,48 +41,48 @@ def assert_no_target_secret(request: httpx.Request):
     assert request.headers["accept-language"] == "en-US"
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_target_host_gets_the_secrets_outside_of_the_scanned_folder():
-    route = respx.get("http://perdu.com/other/").mock(return_value=httpx.Response(200))
+    route = respx2.get("http://perdu.com/other/").mock(return_value=httpx2.Response(200))
     async with AsyncCrawler.with_configuration(configuration()) as crawler:
         await crawler.async_get(Request("http://perdu.com/other/"))
 
     assert_target_secrets(route.calls.last.request)
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_offsite_redirect_gets_no_secret():
-    respx.get("http://perdu.com/app/swagger.json").mock(
-        return_value=httpx.Response(302, headers={"Location": "https://other.example/x"})
+    respx2.get("http://perdu.com/app/swagger.json").mock(
+        return_value=httpx2.Response(302, headers={"Location": "https://other.example/x"})
     )
-    other_route = respx.get("https://other.example/x").mock(return_value=httpx.Response(200, text="{}"))
+    other_route = respx2.get("https://other.example/x").mock(return_value=httpx2.Response(200, text="{}"))
     async with AsyncCrawler.with_configuration(configuration()) as crawler:
         response = await crawler.async_get(
             Request("http://perdu.com/app/swagger.json"), follow_redirects=True, allow_offsite_redirects=True
         )
 
     assert response.status == 200
-    assert_target_secrets(respx.calls[0].request)
+    assert_target_secrets(respx2.calls[0].request)
     assert_no_target_secret(other_route.calls.last.request)
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_url_out_of_scope_gets_no_secret():
-    route = respx.get("https://docs.example/swagger.json").mock(return_value=httpx.Response(200, text="{}"))
+    route = respx2.get("https://docs.example/swagger.json").mock(return_value=httpx2.Response(200, text="{}"))
     async with AsyncCrawler.with_configuration(configuration()) as crawler:
         await crawler.async_get(Request("https://docs.example/swagger.json"))
 
     assert_no_target_secret(route.calls.last.request)
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_domain_scope_gives_the_secrets_to_subdomains():
-    api_route = respx.get("https://api.perdu.com/").mock(return_value=httpx.Response(200))
-    other_route = respx.get("https://perdu.org/").mock(return_value=httpx.Response(200))
+    api_route = respx2.get("https://api.perdu.com/").mock(return_value=httpx2.Response(200))
+    other_route = respx2.get("https://perdu.org/").mock(return_value=httpx2.Response(200))
     async with AsyncCrawler.with_configuration(configuration("domain")) as crawler:
         await crawler.async_get(Request("https://api.perdu.com/"))
         await crawler.async_get(Request("https://perdu.org/"))
@@ -91,11 +91,11 @@ async def test_domain_scope_gives_the_secrets_to_subdomains():
     assert_no_target_secret(other_route.calls.last.request)
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_without_scope_only_the_base_host_gets_the_secrets():
-    target_route = respx.get("http://perdu.com/").mock(return_value=httpx.Response(200))
-    other_route = respx.get("http://other.example/").mock(return_value=httpx.Response(200))
+    target_route = respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200))
+    other_route = respx2.get("http://other.example/").mock(return_value=httpx2.Response(200))
     config = configuration()
     config.scope = None
     async with AsyncCrawler.with_configuration(config) as crawler:
@@ -106,10 +106,10 @@ async def test_without_scope_only_the_base_host_gets_the_secrets():
     assert_no_target_secret(other_route.calls.last.request)
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_internationalized_target_host_gets_the_secrets():
-    route = respx.get("http://xn--acadmie-franaise-npb1a.fr/").mock(return_value=httpx.Response(200))
+    route = respx2.get("http://xn--acadmie-franaise-npb1a.fr/").mock(return_value=httpx2.Response(200))
     config = configuration(url="http://académie-française.fr/")
     async with AsyncCrawler.with_configuration(config) as crawler:
         await crawler.async_get(Request("http://académie-française.fr/"))
@@ -117,17 +117,17 @@ async def test_internationalized_target_host_gets_the_secrets():
     assert_target_secrets(route.calls.last.request)
 
 
-def digest_challenge(request: httpx.Request) -> httpx.Response:
+def digest_challenge(request: httpx2.Request) -> httpx2.Response:
     if "authorization" in request.headers:
-        return httpx.Response(200, text="OK")
-    return httpx.Response(401, headers={"WWW-Authenticate": 'Digest realm="test", nonce="abc", qop="auth"'})
+        return httpx2.Response(200, text="OK")
+    return httpx2.Response(401, headers={"WWW-Authenticate": 'Digest realm="test", nonce="abc", qop="auth"'})
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_digest_still_works_on_the_target_but_not_elsewhere():
-    target_route = respx.get("http://perdu.com/app/").mock(side_effect=digest_challenge)
-    other_route = respx.get("http://other.example/").mock(side_effect=digest_challenge)
+    target_route = respx2.get("http://perdu.com/app/").mock(side_effect=digest_challenge)
+    other_route = respx2.get("http://other.example/").mock(side_effect=digest_challenge)
     async with AsyncCrawler.with_configuration(configuration(method="digest")) as crawler:
         target_response = await crawler.async_get(Request("http://perdu.com/app/"))
         other_response = await crawler.async_get(Request("http://other.example/"))
@@ -139,16 +139,16 @@ async def test_digest_still_works_on_the_target_but_not_elsewhere():
     assert "authorization" not in other_route.calls.last.request.headers
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_headers_come_back_when_a_redirect_chain_returns_to_the_target():
-    respx.get("http://perdu.com/app/login").mock(
-        return_value=httpx.Response(302, headers={"Location": "https://idp.example/auth"})
+    respx2.get("http://perdu.com/app/login").mock(
+        return_value=httpx2.Response(302, headers={"Location": "https://idp.example/auth"})
     )
-    idp_route = respx.get("https://idp.example/auth").mock(
-        return_value=httpx.Response(302, headers={"Location": "http://perdu.com/app/callback"})
+    idp_route = respx2.get("https://idp.example/auth").mock(
+        return_value=httpx2.Response(302, headers={"Location": "http://perdu.com/app/callback"})
     )
-    callback_route = respx.get("http://perdu.com/app/callback").mock(return_value=httpx.Response(200))
+    callback_route = respx2.get("http://perdu.com/app/callback").mock(return_value=httpx2.Response(200))
     async with AsyncCrawler.with_configuration(configuration()) as crawler:
         response = await crawler.async_get(
             Request("http://perdu.com/app/login"), follow_redirects=True, allow_offsite_redirects=True
@@ -159,11 +159,11 @@ async def test_headers_come_back_when_a_redirect_chain_returns_to_the_target():
     assert_target_secrets(callback_route.calls.last.request)
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_operator_cookie_and_jwt_withheld_but_jar_cookies_kept():
-    target_route = respx.get("http://perdu.com/").mock(return_value=httpx.Response(200))
-    other_route = respx.get("http://other.example/").mock(return_value=httpx.Response(200))
+    target_route = respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200))
+    other_route = respx2.get("http://other.example/").mock(return_value=httpx2.Response(200))
     config = CrawlerConfiguration(
         Request("http://perdu.com/"),
         timeout=1,
@@ -183,10 +183,10 @@ async def test_operator_cookie_and_jwt_withheld_but_jar_cookies_kept():
     assert "authorization" not in other_request.headers
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_header_given_by_a_module_is_kept_out_of_scope():
-    route = respx.post("http://other.example/api").mock(return_value=httpx.Response(200))
+    route = respx2.post("http://other.example/api").mock(return_value=httpx2.Response(200))
     async with AsyncCrawler.with_configuration(configuration()) as crawler:
         await crawler.async_send(
             Request("http://other.example/api", method="POST", post_params=[["a", "b"]]),
@@ -198,20 +198,20 @@ async def test_header_given_by_a_module_is_kept_out_of_scope():
     assert "authorization" not in request.headers
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_header_names_keep_their_case():
-    route = respx.get("http://perdu.com/app/").mock(return_value=httpx.Response(200))
+    route = respx2.get("http://perdu.com/app/").mock(return_value=httpx2.Response(200))
     async with AsyncCrawler.with_configuration(configuration()) as crawler:
         await crawler.async_get(Request("http://perdu.com/app/"))
 
     assert b"X-Api-Key" in [name for name, _ in route.calls.last.request.headers.raw]
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_punk_scope_gives_the_secrets_to_every_host():
-    route = respx.get("http://other.example/").mock(return_value=httpx.Response(200))
+    route = respx2.get("http://other.example/").mock(return_value=httpx2.Response(200))
     async with AsyncCrawler.with_configuration(configuration("punk")) as crawler:
         await crawler.async_get(Request("http://other.example/"))
 
@@ -219,10 +219,10 @@ async def test_punk_scope_gives_the_secrets_to_every_host():
 
 
 @pytest.mark.parametrize("scope", ["folder", "domain"])
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_ipv6_target_gets_the_secrets(scope):
-    route = respx.get("http://[::1]:8080/app/").mock(return_value=httpx.Response(200))
+    route = respx2.get("http://[::1]:8080/app/").mock(return_value=httpx2.Response(200))
     async with AsyncCrawler.with_configuration(configuration(scope, url="http://[::1]:8080/app/")) as crawler:
         await crawler.async_get(Request("http://[::1]:8080/app/"))
 

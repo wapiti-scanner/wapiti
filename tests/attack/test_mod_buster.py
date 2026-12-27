@@ -3,8 +3,8 @@ from unittest import mock
 from unittest.mock import AsyncMock
 from asyncio import sleep
 
-import httpx
-import respx
+import httpx2
+import respx2
 import pytest
 
 from wapitiCore.net import Request
@@ -15,17 +15,17 @@ from tests import AsyncIterator, get_mock_open
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, text="Default page"))
-    respx.get("http://perdu.com/admin").mock(
-        return_value=httpx.Response(301, text="Hello there", headers={"Location": "/admin/"})
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200, text="Default page"))
+    respx2.get("http://perdu.com/admin").mock(
+        return_value=httpx2.Response(301, text="Hello there", headers={"Location": "/admin/"})
     )
-    respx.get("http://perdu.com/admin/").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get("http://perdu.com/config.inc").mock(return_value=httpx.Response(200, text="pass = 123456"))
-    respx.get("http://perdu.com/admin/authconfig.php").mock(return_value=httpx.Response(200, text="Hello there"))
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx.Response(404))
+    respx2.get("http://perdu.com/admin/").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get("http://perdu.com/config.inc").mock(return_value=httpx2.Response(200, text="pass = 123456"))
+    respx2.get("http://perdu.com/admin/authconfig.php").mock(return_value=httpx2.Response(200, text="Hello there"))
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -57,19 +57,19 @@ async def test_whole_stuff():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_soft_404():
     # The server returns a 200 "not found" page for every unknown path (soft 404).
     # Only paths whose body clearly differs from that generic page must be reported.
     soft_404_body = "<html><body><h1>Sorry, this page does not exist</h1></body></html>"
 
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, text="Default page"))
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200, text="Default page"))
     # A real, discoverable page with a distinctive body
-    respx.get("http://perdu.com/secret").mock(
-        return_value=httpx.Response(200, text="Top secret administration console")
+    respx2.get("http://perdu.com/secret").mock(
+        return_value=httpx2.Response(200, text="Top secret administration console")
     )
     # Everything else (the improbable probe and the other candidates) is a soft 404
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx.Response(200, text=soft_404_body))
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx2.Response(200, text=soft_404_body))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/")
@@ -94,18 +94,18 @@ async def test_soft_404():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_catch_all_redirection():
     # The server redirects every unknown path to the same location (catch-all).
     # Such redirections must not be reported as discovered pages.
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, text="Default page"))
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200, text="Default page"))
     # A real page that redirects somewhere specific
-    respx.get("http://perdu.com/login").mock(
-        return_value=httpx.Response(302, headers={"Location": "http://perdu.com/dashboard"})
+    respx2.get("http://perdu.com/login").mock(
+        return_value=httpx2.Response(302, headers={"Location": "http://perdu.com/dashboard"})
     )
     # Everything else is redirected to the generic error page
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(
-        return_value=httpx.Response(302, headers={"Location": "http://perdu.com/not-found"})
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(
+        return_value=httpx2.Response(302, headers={"Location": "http://perdu.com/not-found"})
     )
 
     persister = AsyncMock()
@@ -131,23 +131,23 @@ async def test_catch_all_redirection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_server_errors_are_not_reported():
     # Under the load of the wordlist the target starts answering 503 (rate limiting).
     # A 5xx must never be reported as a discovered page, unlike genuine 200/redirects.
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, text="Default page"))
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200, text="Default page"))
     # A real page
-    respx.get("http://perdu.com/real").mock(return_value=httpx.Response(200, text="Actual content"))
+    respx2.get("http://perdu.com/real").mock(return_value=httpx2.Response(200, text="Actual content"))
     # A real page redirecting to a specific location
-    respx.get("http://perdu.com/login").mock(
-        return_value=httpx.Response(302, headers={"Location": "http://perdu.com/auth"})
+    respx2.get("http://perdu.com/login").mock(
+        return_value=httpx2.Response(302, headers={"Location": "http://perdu.com/auth"})
     )
     # Candidates the server chokes on once the scan ramps up
-    respx.get("http://perdu.com/overloaded").mock(return_value=httpx.Response(503, text="Service Unavailable"))
-    respx.get("http://perdu.com/another").mock(return_value=httpx.Response(503, text="Service Unavailable"))
+    respx2.get("http://perdu.com/overloaded").mock(return_value=httpx2.Response(503, text="Service Unavailable"))
+    respx2.get("http://perdu.com/another").mock(return_value=httpx2.Response(503, text="Service Unavailable"))
     # The improbable baseline probe is sent first and still gets a clean 404,
     # so it does not match the 503 candidates (that is what made the bug slip through).
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/")
@@ -173,12 +173,12 @@ async def test_server_errors_are_not_reported():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_rate_limiting_warning_emitted_once(caplog):
     # A storm of 503 responses must trigger a single warning per host, not one per response.
     caplog.set_level(logging.INFO)
-    respx.get("http://perdu.com/").mock(return_value=httpx.Response(200, text="Default page"))
-    respx.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx.Response(503, text="nope"))
+    respx2.get("http://perdu.com/").mock(return_value=httpx2.Response(200, text="Default page"))
+    respx2.get(url__regex=r"http://perdu\.com/.*").mock(return_value=httpx2.Response(503, text="nope"))
 
     persister = AsyncMock()
     request = Request("http://perdu.com/")
@@ -207,4 +207,4 @@ async def test_rate_limiting_warning_emitted_once(caplog):
 
 async def delayed_response():
     await sleep(15)
-    return httpx.Response(200, text="Hello there")
+    return httpx2.Response(200, text="Hello there")

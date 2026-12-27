@@ -3,8 +3,8 @@ import sys
 from os.path import join as path_join
 from unittest.mock import AsyncMock, patch
 
-import httpx
-import respx
+import httpx2
+import respx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -19,10 +19,10 @@ from wapitiCore.attack.cms.mod_typo3_enum import fetch_source_files as fetch_sou
 
 # Test no Drupal detected
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_drupal():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -31,9 +31,9 @@ async def test_no_drupal():
     )
 
     # Response to check that we have no more false positives
-    respx.get("http://perdu.com/core/misc/drupal.js").mock(return_value=httpx.Response(200))
+    respx2.get("http://perdu.com/core/misc/drupal.js").mock(return_value=httpx2.Response(200))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -51,7 +51,7 @@ async def test_no_drupal():
         assert not persister.add_payload.call_count
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_drupal_version_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -62,16 +62,16 @@ async def test_drupal_version_detected():
         data = changelog.read()
 
     # Response to tell that Drupal is used
-    respx.get("http://perdu.com/core/misc/drupal.js").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/core/misc/drupal.js").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Content-Type": "application/javascript"})
     )
 
     # Response for changelog.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -100,7 +100,7 @@ async def test_drupal_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_drupal_multi_versions_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -111,17 +111,17 @@ async def test_drupal_multi_versions_detected():
         data = maintainers.read()
 
     # Response to tell that Drupal is used
-    respx.get("http://perdu.com/core/misc/drupal.js").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/core/misc/drupal.js").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Content-Type": "application/javascript"}
         )
     )
 
     # Response for  maintainers.txt
-    respx.get("http://perdu.com/core/MAINTAINERS.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/core/MAINTAINERS.txt").mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -148,7 +148,7 @@ async def test_drupal_multi_versions_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_drupal_version_not_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -159,17 +159,17 @@ async def test_drupal_version_not_detected():
         data = changelog.read()
 
     # Response to tell that Drupal is used
-    respx.get("http://perdu.com/misc/drupal.js").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/misc/drupal.js").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Content-Type": "application/javascript"}
         )
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -190,7 +190,7 @@ async def test_drupal_version_not_detected():
         )
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_drupal_plugin_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -201,19 +201,19 @@ async def test_drupal_plugin_detected():
         data = changelog.read()
 
     # Response to tell that Drupal is used
-    respx.get("http://perdu.com/misc/drupal.js").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/misc/drupal.js").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Content-Type": "application/javascript"}
         )
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
     # Response for installed plugin
-    respx.get("http://perdu.com/modules/contrib/ctools/").mock(return_value=httpx.Response(403, content="Forbidden"))
+    respx2.get("http://perdu.com/modules/contrib/ctools/").mock(return_value=httpx2.Response(403, content="Forbidden"))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -236,7 +236,7 @@ async def test_drupal_plugin_detected():
             '{"name": "ctools", "versions": [], "categories": ["Drupal Plugin"], "groups": ["Add-ons"]}'
         )
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_drupal_plugins_403():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -247,19 +247,19 @@ async def test_drupal_plugins_403():
         data = changelog.read()
 
     # Response to tell that Drupal is used
-    respx.get("http://perdu.com/misc/drupal.js").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/misc/drupal.js").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Content-Type": "application/javascript"}
         )
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
     # Response for installed plugin
-    respx.get("http://perdu.com/modules/contrib/ctools/").mock(return_value=httpx.Response(403, content="Forbidden"))
+    respx2.get("http://perdu.com/modules/contrib/ctools/").mock(return_value=httpx2.Response(403, content="Forbidden"))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(403))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(403))
 
     persister = AsyncMock()
 
@@ -281,10 +281,10 @@ async def test_drupal_plugins_403():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_joomla():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -294,7 +294,7 @@ async def test_no_joomla():
 
     # Response to check that we have no more false positives
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -313,7 +313,7 @@ async def test_no_joomla():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_joomla_version_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -324,18 +324,18 @@ async def test_joomla_version_detected():
         data = joomla.read()
 
     # Response to tell that Joomla is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head></head><body>This website use Joomla /administrator/ </body></html>")
     )
 
     # Response for joomla.xml
-    respx.get("http://perdu.com/administrator/manifests/files/joomla.xml").mock(
-        return_value=httpx.Response(200, text=data)
+    respx2.get("http://perdu.com/administrator/manifests/files/joomla.xml").mock(
+        return_value=httpx2.Response(200, text=data)
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -364,7 +364,7 @@ async def test_joomla_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_joomla_multi_versions_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -375,17 +375,17 @@ async def test_joomla_multi_versions_detected():
         data = helpsite.read()
 
     # Response to tell that Joomla is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head></head><body>This website use Joomla /administrator/ </body></html>")
     )
 
     # Response for  maintainers.txt
-    respx.get("http://perdu.com/media/system/js/helpsite.js")\
-        .mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/media/system/js/helpsite.js")\
+        .mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -414,7 +414,7 @@ async def test_joomla_multi_versions_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_joomla_version_not_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -425,18 +425,18 @@ async def test_joomla_version_not_detected():
         data = joomla.read()
 
     # Response to tell that Joomla is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head></head><body>This website use Joomla /administrator/ </body></html>")
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/administrator/manifests/files/joomla.xml").mock(
-        return_value=httpx.Response(200, text=data)
+    respx2.get("http://perdu.com/administrator/manifests/files/joomla.xml").mock(
+        return_value=httpx2.Response(200, text=data)
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -457,10 +457,10 @@ async def test_joomla_version_not_detected():
         )
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_prestashop():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -470,7 +470,7 @@ async def test_no_prestashop():
 
     # Response to check that we have no more false positives
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -489,10 +489,10 @@ async def test_no_prestashop():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_magento():
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -501,9 +501,9 @@ async def test_no_magento():
     )
 
     # Response to check that we have no more false positives
-    respx.get("http://perdu.com/test/file.js").mock(return_value=httpx.Response(200))
+    respx2.get("http://perdu.com/test/file.js").mock(return_value=httpx2.Response(200))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -522,19 +522,19 @@ async def test_no_magento():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_magento_version_not_detected():
 
     # Response to tell that Magento is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body> \
                         <link href='http://perdu.com/skin/frontend/test/default/test.css'> \
                         <h1>Perdu sur l'Internet ?</h1></body></html>")
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -556,18 +556,18 @@ async def test_magento_version_not_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_magento_via_script_src():
     # Response to tell that Magento is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body> \
                     <script src='http//perdu.com/resource/Magento_Theme/test.js'></script> \
                     <h1>Perdu sur l'Internet ?</h1></body></html>")
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -589,17 +589,17 @@ async def test_magento_via_script_src():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_magento_via_cookies():
     # Response to tell that PrestaShop is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website uses Magento",
             headers={"Set-Cookie": "X-Magento=testcookie; Path=/; HttpOnly}"})
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -621,7 +621,7 @@ async def test_magento_via_cookies():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_magento_multi_version_detected():
     # Sample mocked content from the page
     mocked_content = (
@@ -631,8 +631,8 @@ async def test_magento_multi_version_detected():
     )
 
     # Mock async HTTP responses
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(200, content=mocked_content)
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(200, content=mocked_content)
     )
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -642,8 +642,8 @@ async def test_magento_multi_version_detected():
     with open(os.path.join(test_directory, swatches_file), errors="ignore", encoding="utf-8") as swatches:
         data = swatches.read()
 
-    respx.get("http://perdu.com/app/code/Magento/Swatches/view/frontend/web/css/swatches.css").mock(
-        return_value=httpx.Response(200, text=data)
+    respx2.get("http://perdu.com/app/code/Magento/Swatches/view/frontend/web/css/swatches.css").mock(
+        return_value=httpx2.Response(200, text=data)
     )
 
     # Mocking browser behavior - mock playwright_get_content to return a mock page content
@@ -679,7 +679,7 @@ async def test_magento_multi_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_magento_version_detected():
     # Mocked content for the test
     mocked_content = (
@@ -695,13 +695,13 @@ async def test_magento_version_detected():
     with open(path_join(test_directory, swatches_file), errors="ignore", encoding="utf-8") as swatches:
         data = swatches.read()
 
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(200, content=mocked_content)
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(200, content=mocked_content)
     )
-    respx.get("http://perdu.com/app/code/Magento/Swatches/view/frontend/web/css/swatches.css").mock(
-        return_value=httpx.Response(200, text=data)
+    respx2.get("http://perdu.com/app/code/Magento/Swatches/view/frontend/web/css/swatches.css").mock(
+        return_value=httpx2.Response(200, text=data)
     )
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     # Mocking browser behavior - mock playwright_get_content to return a mock page content
     with patch("wapitiCore.attack.cms.mod_magento_enum.playwright_get_content", return_value=mocked_content):
@@ -733,7 +733,7 @@ async def test_magento_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_fetch_source_files():
     test_url = "http://perdu.com/"
 
@@ -749,7 +749,7 @@ async def test_fetch_source_files():
     '''
 
     # Mock HTTP response for the requested page
-    respx.get(test_url).mock(return_value=httpx.Response(200, content=mocked_content))
+    respx2.get(test_url).mock(return_value=httpx2.Response(200, content=mocked_content))
 
     # Mocking browser behavior - mock playwright_get_content to return a mock page content
     with patch("wapitiCore.attack.cms.mod_magento_enum.playwright_get_content", return_value=mocked_content):
@@ -778,7 +778,7 @@ async def test_get_root_url():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_prestashop_version_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -789,18 +789,18 @@ async def test_prestashop_version_detected():
         data = prestashop.read()
 
     # Response to tell that PrestaShop is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Helo</title>\
             </head><body>This website uses Prestashop, prestashop = []</body></html>")
         )
 
     # Response for admin.js
-    respx.get("http://perdu.com/js/admin.js")\
-        .mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/js/admin.js")\
+        .mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -829,7 +829,7 @@ async def test_prestashop_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_prestashop_multi_versions_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -840,17 +840,17 @@ async def test_prestashop_multi_versions_detected():
         data = helpsite.read()
 
     # Response to tell that PrestaShop is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use PrestaShop, prestashop = []")
     )
 
     # Response for  theme.css
-    respx.get("http://perdu.com/themes/classic/assets/css/theme.css")\
-        .mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/themes/classic/assets/css/theme.css")\
+        .mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -877,7 +877,7 @@ async def test_prestashop_multi_versions_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_prestashop_version_not_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -888,16 +888,16 @@ async def test_prestashop_version_not_detected():
         data = prestashop.read()
 
     # Response to tell that PrestaShop is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use Prestashop prestashop = []")
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/themes/classic/assets/css/theme.css").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/themes/classic/assets/css/theme.css").mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -919,7 +919,7 @@ async def test_prestashop_version_not_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spip_version_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -930,17 +930,17 @@ async def test_spip_version_detected():
         data = spip.read()
 
     # Response to tell that SPIP is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use SPIP, your_spip_attribute = ''",
             headers={"composed-by": "SPIP"})
     )
 
     # Response for CHANGELOG.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -969,7 +969,7 @@ async def test_spip_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spip_multi_versions_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -980,18 +980,18 @@ async def test_spip_multi_versions_detected():
         data = ajax.read()
 
     # Response to tell that SPIP is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use SPIP, your_spip_attribute = ''",
             headers={"composed-by": "SPIP"})
     )
 
     # Response for ajaxCallback.js
-    respx.get("http://perdu.com/prive/javascript/ajaxCallback.js")\
-        .mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/prive/javascript/ajaxCallback.js")\
+        .mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1018,7 +1018,7 @@ async def test_spip_multi_versions_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spip_version_not_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1029,17 +1029,17 @@ async def test_spip_version_not_detected():
         data = spip.read()
 
     # Response to tell that SPIP is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use SPIP, your_spip_attribute = ''",
             headers={"composed-by": "SPIP"})
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1059,7 +1059,7 @@ async def test_spip_version_not_detected():
             '{"name": "SPIP", "versions": [], "categories": ["CMS SPIP"], "groups": ["Content"]}'
         )
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spip_plugins():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1070,21 +1070,21 @@ async def test_spip_plugins():
         data = spip.read()
 
     # Response to tell that SPIP is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use SPIP, your_spip_attribute = ''",
             headers={"composed-by": "SPIP"})
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
     # Responses for plugin folders
-    respx.get("http://perdu.com/plugins/oembed/").mock(return_value=httpx.Response(403))
-    respx.get("http://perdu.com/plugins-dist/nuage/").mock(return_value=httpx.Response(403))
+    respx2.get("http://perdu.com/plugins/oembed/").mock(return_value=httpx2.Response(403))
+    respx2.get("http://perdu.com/plugins-dist/nuage/").mock(return_value=httpx2.Response(403))
 
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1111,7 +1111,7 @@ async def test_spip_plugins():
         )
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spip_no_plugins_403_composed_by_header():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1122,21 +1122,21 @@ async def test_spip_no_plugins_403_composed_by_header():
         data = spip.read()
 
     # Response to tell that SPIP is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use SPIP, your_spip_attribute = ''",
             headers={"composed-by": "SPIP"})
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
     # Responses for plugin folders
-    respx.get("http://perdu.com/plugins/oembed/").mock(return_value=httpx.Response(403))
-    respx.get("http://perdu.com/plugins-dist/nuage/").mock(return_value=httpx.Response(403))
+    respx2.get("http://perdu.com/plugins/oembed/").mock(return_value=httpx2.Response(403))
+    respx2.get("http://perdu.com/plugins-dist/nuage/").mock(return_value=httpx2.Response(403))
 
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(403))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(403))
 
     persister = AsyncMock()
 
@@ -1159,7 +1159,7 @@ async def test_spip_no_plugins_403_composed_by_header():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spip_no_plugins_403():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1170,21 +1170,21 @@ async def test_spip_no_plugins_403():
         data = spip.read()
 
     # Response to tell that SPIP is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use SPIP, your_spip_attribute = ''",
             headers={"composed-by": "SPIP"})
     )
 
     # Response for edited changelog.txt
-    respx.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/CHANGELOG.txt").mock(return_value=httpx2.Response(200, text=data))
     # Responses for plugin folders
-    respx.get("http://perdu.com/plugins/oembed/").mock(return_value=httpx.Response(403))
-    respx.get("http://perdu.com/plugins-dist/nuage/").mock(return_value=httpx.Response(403))
+    respx2.get("http://perdu.com/plugins/oembed/").mock(return_value=httpx2.Response(403))
+    respx2.get("http://perdu.com/plugins-dist/nuage/").mock(return_value=httpx2.Response(403))
 
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(403))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(403))
 
     persister = AsyncMock()
 
@@ -1207,7 +1207,7 @@ async def test_spip_no_plugins_403():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_typo3_version_not_detected():
     mocked_content = (
         '<html><head><link rel="stylesheet" type="text/css" '
@@ -1216,19 +1216,19 @@ async def test_typo3_version_not_detected():
     )
 
     # Response to tell that TYPO3 is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use TYPO3, <img src=typo3conf />")
     )
 
-    respx.get("http://perdu.com/typo3/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use TYPO3, Login page <img src=typo3conf />")
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     # Mocking browser behavior - mock playwright_get_content to return a mock page content
     with patch("wapitiCore.attack.cms.mod_typo3_enum.playwright_get_content", return_value=mocked_content):
@@ -1256,7 +1256,7 @@ async def test_typo3_version_not_detected():
             )
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_typo3_via_script_tag():
     mocked_content = (
         '<html><head><script src="/typo3conf/ext/some-extension/script.js"></script>'
@@ -1264,19 +1264,19 @@ async def test_typo3_via_script_tag():
     )
 
     # Response to tell that TYPO3 is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content='This website use TYPO3, <script src="typo3temp/assets/js/main.js"></script>')
     )
 
-    respx.get("http://perdu.com/typo3/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3/").mock(
+        return_value=httpx2.Response(
             200,
             content='This website use TYPO3, Login page <script src="typo3temp/assets/js/main.js"></script>')
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     # Mocking browser behavior - mock playwright_get_content to return a mock page content
     with patch("wapitiCore.attack.cms.mod_typo3_enum.playwright_get_content", return_value=mocked_content):
@@ -1304,7 +1304,7 @@ async def test_typo3_via_script_tag():
             )
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_typo3_via_image_svg():
     mocked_content = (
         '<html><head><script src="/typo3conf/ext/some-extension/script.js"></script>'
@@ -1312,20 +1312,20 @@ async def test_typo3_via_image_svg():
     )
 
     # Response to tell that TYPO3 is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content='Hello World')
     )
 
-    respx.get("http://perdu.com/typo3/sysext/core/Resources/Public/Images/typo3_orange.svg").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3/sysext/core/Resources/Public/Images/typo3_orange.svg").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Content-Type": "image/svg+xml"},
             content='image svg typo3')
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     # Mocking browser behavior - mock playwright_get_content to return a mock page content
     with patch("wapitiCore.attack.cms.mod_typo3_enum.playwright_get_content", return_value=mocked_content):
@@ -1355,7 +1355,7 @@ async def test_typo3_via_image_svg():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_typo3_version_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1366,24 +1366,24 @@ async def test_typo3_version_detected():
         data = typo.read()
 
     # Response to tell that TYPO3 is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use TYPO3, <img src=typo3conf />")
     )
 
-    respx.get("http://perdu.com/typo3/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use TYPO3, Login page <img src=typo3conf />")
     )
 
     # Response for es-module-shims.js
-    respx.get("http://perdu.com/typo3/sysext/core/Resources/Public/JavaScript/Contrib/es-module-shims.js").mock(
-        return_value=httpx.Response(200, text=data)
+    respx2.get("http://perdu.com/typo3/sysext/core/Resources/Public/JavaScript/Contrib/es-module-shims.js").mock(
+        return_value=httpx2.Response(200, text=data)
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1412,7 +1412,7 @@ async def test_typo3_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_typo3_multi_versions_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1423,23 +1423,23 @@ async def test_typo3_multi_versions_detected():
         data = requirejs.read()
 
     # Response to tell that TYPO3 is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use TYPO3, <img src=typo3conf />")
     )
 
-    respx.get("http://perdu.com/typo3/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use TYPO3, Login page <img src=typo3conf />")
     )
 
     # Response for require.js
-    respx.get("http://perdu.com/typo3/sysext/core/Resources/Public/JavaScript/Contrib/require.js")\
-        .mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/typo3/sysext/core/Resources/Public/JavaScript/Contrib/require.js")\
+        .mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1466,7 +1466,7 @@ async def test_typo3_multi_versions_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_typo3_extension():
     mocked_content = (
         '<html><head><link rel="stylesheet" type="text/css" '
@@ -1475,25 +1475,25 @@ async def test_typo3_extension():
     )
 
     # Response to tell that TYPO3 is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use TYPO3, <img src=typo3conf />")
     )
 
-    respx.get("http://perdu.com/typo3/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3/").mock(
+        return_value=httpx2.Response(
             200,
             content="This website use TYPO3, Login page <img src=typo3conf />")
     )
 
-    respx.get("http://perdu.com/typo3conf/ext/blog/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3conf/ext/blog/").mock(
+        return_value=httpx2.Response(
             403,
             content="Forbidden")
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     # Mocking browser behavior - mock playwright_get_content to return a mock page content
     with patch("wapitiCore.attack.cms.mod_typo3_enum.playwright_get_content", return_value=mocked_content):
@@ -1525,7 +1525,7 @@ async def test_typo3_extension():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_typo3_no_extension_403():
     mocked_content = (
         '<html><head><meta name="generator" content="TYPO3 CMS 11.5.2">'
@@ -1534,25 +1534,25 @@ async def test_typo3_no_extension_403():
     )
 
     # Response to tell that TYPO3 is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content='<html><head><meta name="generator" content="TYPO3 CMS 11.5.2"></head><body>hello</body></html>')
     )
 
-    respx.get("http://perdu.com/typo3/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3/").mock(
+        return_value=httpx2.Response(
             200,
             content='<html><head><meta name="generator" content="TYPO3 CMS 11.5.2"></head><body>hello</body></html>')
     )
 
-    respx.get("http://perdu.com/typo3conf/ext/blog/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/typo3conf/ext/blog/").mock(
+        return_value=httpx2.Response(
             403,
             content="Forbidden")
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(403))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(403))
 
     # Mocking browser behavior - mock playwright_get_content to return a mock page content
     with patch("wapitiCore.attack.cms.mod_typo3_enum.playwright_get_content", return_value=mocked_content):
@@ -1577,7 +1577,7 @@ async def test_typo3_no_extension_403():
             assert persister.add_payload.call_count == 1
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_fetch_source_files_typo3():
     base_url = "http://perdu.com/"
 
@@ -1613,7 +1613,7 @@ async def test_fetch_source_files_typo3():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_version_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1624,8 +1624,8 @@ async def test_wp_version_detected():
         data = wp_style.read()
 
     # Response to tell that WordPress is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Ce site utilise Wordpress .... /wp-content</h2> \
@@ -1633,11 +1633,11 @@ async def test_wp_version_detected():
     )
 
     # Response for media-views-rtl.min.css
-    respx.get("http://perdu.com/wp-includes/css/media-views-rtl.min.css").mock(
-        return_value=httpx.Response(200, text=data)
+    respx2.get("http://perdu.com/wp-includes/css/media-views-rtl.min.css").mock(
+        return_value=httpx2.Response(200, text=data)
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1666,7 +1666,7 @@ async def test_wp_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_multi_versions_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1677,8 +1677,8 @@ async def test_wp_multi_versions_detected():
         data = wp_style.read()
 
     # Response to tell that WordPress is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Ce site utilise Wordpress .... /wp-content</h2> \
@@ -1686,10 +1686,10 @@ async def test_wp_multi_versions_detected():
     )
 
     # Response for style.min.css
-    respx.get("http://perdu.com/wp-includes/css/dist/block-library/style.min.css")\
-        .mock(return_value=httpx.Response(200, text=data))
+    respx2.get("http://perdu.com/wp-includes/css/dist/block-library/style.min.css")\
+        .mock(return_value=httpx2.Response(200, text=data))
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1716,7 +1716,7 @@ async def test_wp_multi_versions_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_no_version_detected():
 
     base_dir = os.path.dirname(sys.modules["wapitiCore"].__file__)
@@ -1727,8 +1727,8 @@ async def test_wp_no_version_detected():
         data = wp_style.read()
 
     # Response to tell that WordPress is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Ce site utilise Wordpress .... /wp-content</h2> \
@@ -1736,11 +1736,11 @@ async def test_wp_no_version_detected():
     )
 
     # Response for media-views-rtl.min.css
-    respx.get("http://perdu.com/wp-includes/css/media-views-rtl.min.css").mock(
-        return_value=httpx.Response(200, text=data)
+    respx2.get("http://perdu.com/wp-includes/css/media-views-rtl.min.css").mock(
+        return_value=httpx2.Response(200, text=data)
     )
 
-    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1763,12 +1763,12 @@ async def test_wp_no_version_detected():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_false_positive_403():
 
     # Response to tell that WordPress is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Ce site utilise Wordpress .... /wp-content</h2> \
@@ -1776,8 +1776,8 @@ async def test_wp_false_positive_403():
     )
 
     # Response for versioned plugin
-    respx.get("http://perdu.com/wp-content/plugins/bbpress/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/bbpress/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -1788,13 +1788,13 @@ async def test_wp_false_positive_403():
     )
 
     # Response for plugin detected without version (403 forbiden response)
-    respx.get("http://perdu.com/wp-content/plugins/wp-reset/readme.txt").mock(
-        return_value=httpx.Response(403)
+    respx2.get("http://perdu.com/wp-content/plugins/wp-reset/readme.txt").mock(
+        return_value=httpx2.Response(403)
     )
 
     # Response for bad format readme.txt of plugin
-    respx.get("http://perdu.com/wp-content/plugins/unyson/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/unyson/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -1805,8 +1805,8 @@ async def test_wp_false_positive_403():
     )
 
     # Response for versioned theme
-    respx.get("http://perdu.com/wp-content/themes/twentynineteen/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/twentynineteen/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
                <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -1817,13 +1817,13 @@ async def test_wp_false_positive_403():
     )
 
     # Response for theme detected without version (403 forbidden response)
-    respx.get("http://perdu.com/wp-content/themes/seedlet/readme.txt").mock(
-        return_value=httpx.Response(403)
+    respx2.get("http://perdu.com/wp-content/themes/seedlet/readme.txt").mock(
+        return_value=httpx2.Response(403)
     )
 
     # Response for bad format readme.txt of theme
-    respx.get("http://perdu.com/wp-content/themes/customify/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/customify/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -1833,9 +1833,9 @@ async def test_wp_false_positive_403():
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx.Response(403))
-    respx.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx.Response(403))
-    respx.get(url__regex=r"http://perdu.com.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx2.Response(403))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx2.Response(403))
+    respx2.get(url__regex=r"http://perdu.com.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1875,12 +1875,12 @@ async def test_wp_false_positive_403():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_false_positive_success():
 
     # Response to tell that WordPress is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Ce site utilise Wordpress .... /wp-content</h2> \
@@ -1888,8 +1888,8 @@ async def test_wp_false_positive_success():
     )
 
     # Response for versioned plugin
-    respx.get("http://perdu.com/wp-content/plugins/bbpress/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/bbpress/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -1900,13 +1900,13 @@ async def test_wp_false_positive_success():
     )
 
     # Response for plugin detected without version (403 forbiden response)
-    respx.get("http://perdu.com/wp-content/plugins/wp-reset/readme.txt").mock(
-        return_value=httpx.Response(403)
+    respx2.get("http://perdu.com/wp-content/plugins/wp-reset/readme.txt").mock(
+        return_value=httpx2.Response(403)
     )
 
     # Response for bad format readme.txt of plugin
-    respx.get("http://perdu.com/wp-content/plugins/unyson/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/unyson/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -1917,8 +1917,8 @@ async def test_wp_false_positive_success():
     )
 
     # Response for versioned theme
-    respx.get("http://perdu.com/wp-content/themes/twentynineteen/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/twentynineteen/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
                <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -1929,13 +1929,13 @@ async def test_wp_false_positive_success():
     )
 
     # Response for theme detected without version (403 forbidden response)
-    respx.get("http://perdu.com/wp-content/themes/seedlet/readme.txt").mock(
-        return_value=httpx.Response(403)
+    respx2.get("http://perdu.com/wp-content/themes/seedlet/readme.txt").mock(
+        return_value=httpx2.Response(403)
     )
 
     # Response for bad format readme.txt of theme
-    respx.get("http://perdu.com/wp-content/themes/customify/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/customify/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -1945,9 +1945,9 @@ async def test_wp_false_positive_success():
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx.Response(200))
-    respx.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx.Response(200))
-    respx.get(url__regex=r"http://perdu.com.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx2.Response(200))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx2.Response(200))
+    respx2.get(url__regex=r"http://perdu.com.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -1987,12 +1987,12 @@ async def test_wp_false_positive_success():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_plugin():
 
     # Response to tell that WordPress is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Ce site utilise Wordpress .... /wp-content</h2> \
@@ -2000,8 +2000,8 @@ async def test_wp_plugin():
     )
 
     # Response for versioned plugin
-    respx.get("http://perdu.com/wp-content/plugins/bbpress/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/bbpress/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -2012,8 +2012,8 @@ async def test_wp_plugin():
     )
 
     # Response for plugin detected without version (403 forbiden response)
-    respx.get("http://perdu.com/wp-content/plugins/wp-reset/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/wp-reset/readme.txt").mock(
+        return_value=httpx2.Response(
             403,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -2024,8 +2024,8 @@ async def test_wp_plugin():
     )
 
     # Response for bad format readme.txt of plugin
-    respx.get("http://perdu.com/wp-content/plugins/unyson/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/plugins/unyson/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -2035,9 +2035,9 @@ async def test_wp_plugin():
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -2074,12 +2074,12 @@ async def test_wp_plugin():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_wp_theme():
 
     # Response to tell that WordPress is used
-    respx.get("http://perdu.com/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/").mock(
+        return_value=httpx2.Response(
             200,
             content="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Ce site utilise Wordpress .... /wp-content</h2> \
@@ -2087,8 +2087,8 @@ async def test_wp_theme():
     )
 
     # Response for versioned theme
-    respx.get("http://perdu.com/wp-content/themes/twentynineteen/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/twentynineteen/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
                <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -2099,8 +2099,8 @@ async def test_wp_theme():
     )
 
     # Response for theme detected without version (403 forbidden response)
-    respx.get("http://perdu.com/wp-content/themes/seedlet/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/seedlet/readme.txt").mock(
+        return_value=httpx2.Response(
             403,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -2111,8 +2111,8 @@ async def test_wp_theme():
     )
 
     # Response for bad format readme.txt of theme
-    respx.get("http://perdu.com/wp-content/themes/customify/readme.txt").mock(
-        return_value=httpx.Response(
+    respx2.get("http://perdu.com/wp-content/themes/customify/readme.txt").mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va wordpress vous aider</h2> \
@@ -2122,9 +2122,9 @@ async def test_wp_theme():
         )
     )
 
-    respx.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx.Response(404))
-    respx.get(url__regex=r"http://perdu.com.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/plugins/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com/wp-content/themes/.*?/readme.txt").mock(return_value=httpx2.Response(404))
+    respx2.get(url__regex=r"http://perdu.com.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 

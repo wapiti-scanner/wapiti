@@ -3,11 +3,12 @@ import gzip
 import tracemalloc
 import zlib
 from collections import deque
+from typing import Iterator
 
 import brotli
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net import Request, body as body_module
 from wapitiCore.net.body import READ_SIZE
@@ -15,6 +16,14 @@ from wapitiCore.net.classes import CrawlerConfiguration, MAX_PAGE_SIZE
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.explorer import Explorer
 from wapitiCore.net.scope import Scope
+
+try:
+    # Same library as httpx2: part of Python since the version 3.14
+    from compression import zstd
+except ImportError:
+    zstd = None
+
+needs_zstd = pytest.mark.skipif(zstd is None, reason="needs Python 3.14")
 
 BASE = "http://example.test"
 LIMIT = 100_000
@@ -36,8 +45,8 @@ ENCODERS = {
 }
 
 
-class Stream(httpx.AsyncByteStream):
-    """Body given piece by piece like a real connection does (a body given as bytes is decoded by httpx at once)."""
+class Stream(httpx2.AsyncByteStream):
+    """Body given piece by piece like a real connection does (a body given as bytes is decoded by httpx2 at once)."""
 
     def __init__(self, body: bytes, size: int = 65536):
         self._body = body
@@ -51,11 +60,11 @@ class Stream(httpx.AsyncByteStream):
             yield chunk
 
 
-def streamed(body: bytes, encoding: str = "identity", status: int = 200, **headers) -> httpx.Response:
+def streamed(body: bytes, encoding: str = "identity", status: int = 200, **headers) -> httpx2.Response:
     headers.setdefault("Content-Type", "text/html")
     if encoding != "identity":
         headers["Content-Encoding"] = "deflate" if encoding == "raw deflate" else encoding
-    return httpx.Response(status, headers=headers, stream=Stream(body))
+    return httpx2.Response(status, headers=headers, stream=Stream(body))
 
 
 def crawler(max_page_size: int = LIMIT) -> AsyncCrawler:
@@ -68,9 +77,9 @@ def test_default_limit():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("encoding", ENCODERS)
-@respx.mock
+@respx2.mock
 async def test_small_body_is_complete(encoding):
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(ENCODERS[encoding](PAGE), encoding))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(ENCODERS[encoding](PAGE), encoding))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"))
@@ -82,11 +91,11 @@ async def test_small_body_is_complete(encoding):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("encoding", ENCODERS)
-@respx.mock
+@respx2.mock
 async def test_large_body_is_truncated_at_the_limit(encoding):
     body = b"<html>" + b"A" * (50 * 1024 * 1024)
     compressed = ENCODERS[encoding](body)
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(compressed, encoding))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(compressed, encoding))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"))
@@ -97,11 +106,11 @@ async def test_large_body_is_truncated_at_the_limit(encoding):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_compressed_bomb_is_not_expanded_in_memory():
     bomb = gzip.compress(b"\0" * (300 * 1024 * 1024))
     assert len(bomb) < MAX_PAGE_SIZE
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(bomb, "gzip"))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(bomb, "gzip"))
 
     async with crawler(MAX_PAGE_SIZE) as client:
         tracemalloc.start()
@@ -118,10 +127,10 @@ async def test_compressed_bomb_is_not_expanded_in_memory():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_reading_stops_at_the_limit():
     stream = Stream(b"A" * (10 * 1024 * 1024), size=READ_SIZE)
-    respx.get(BASE + "/").mock(return_value=httpx.Response(200, stream=stream))
+    respx2.get(BASE + "/").mock(return_value=httpx2.Response(200, stream=stream))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"))
@@ -132,9 +141,9 @@ async def test_reading_stops_at_the_limit():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_body_of_exactly_the_limit_is_not_truncated():
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(gzip.compress(b"A" * LIMIT), "gzip"))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(gzip.compress(b"A" * LIMIT), "gzip"))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"))
@@ -145,10 +154,10 @@ async def test_body_of_exactly_the_limit_is_not_truncated():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("max_size", [0, 3 * LIMIT])
-@respx.mock
+@respx2.mock
 async def test_limit_given_for_a_request(max_size):
     body = b"A" * (2 * LIMIT)
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(gzip.compress(body), "gzip"))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(gzip.compress(body), "gzip"))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"), max_size=max_size)
@@ -158,9 +167,9 @@ async def test_limit_given_for_a_request(max_size):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_post_response_is_truncated_too():
-    respx.post(BASE + "/form").mock(side_effect=lambda request: streamed(gzip.compress(b"A" * (2 * LIMIT)), "gzip"))
+    respx2.post(BASE + "/form").mock(side_effect=lambda request: streamed(gzip.compress(b"A" * (2 * LIMIT)), "gzip"))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/form", method="POST", post_params=[["a", "b"]]))
@@ -170,12 +179,12 @@ async def test_post_response_is_truncated_too():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_body_of_a_followed_redirect_is_truncated_too():
-    respx.get(BASE + "/").mock(
+    respx2.get(BASE + "/").mock(
         side_effect=lambda request: streamed(gzip.compress(b"A" * (2 * LIMIT)), "gzip", 302, Location="/end")
     )
-    respx.get(BASE + "/end").mock(side_effect=lambda request: streamed(PAGE))
+    respx2.get(BASE + "/end").mock(side_effect=lambda request: streamed(PAGE))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"), follow_redirects=True)
@@ -186,9 +195,9 @@ async def test_body_of_a_followed_redirect_is_truncated_too():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_streamed_response_is_read_up_to_the_limit():
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(gzip.compress(b"A" * (2 * LIMIT)), "gzip"))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(gzip.compress(b"A" * (2 * LIMIT)), "gzip"))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"), stream=True)
@@ -200,12 +209,12 @@ async def test_streamed_response_is_read_up_to_the_limit():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("encoding", ["gzip", "deflate", "br"])
-@respx.mock
+@respx2.mock
 async def test_invalid_compressed_body_is_a_request_error(encoding):
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(b"\x01\x02 not compressed " * 50, encoding))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(b"\x01\x02 not compressed " * 50, encoding))
 
     async with crawler() as client:
-        with pytest.raises(httpx.RequestError):
+        with pytest.raises(httpx2.RequestError):
             await client.async_send(Request(BASE + "/"))
 
 
@@ -213,14 +222,14 @@ async def test_invalid_compressed_body_is_a_request_error(encoding):
 async def test_explorer_keeps_the_links_of_a_truncated_page():
     index = b"<html><body><a href='/next'>next</a>" + b"A" * (2 * LIMIT) + b"<a href='/late'>late</a></body></html>"
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/":
             return streamed(gzip.compress(index), "gzip")
         if request.url.path in ("/next", "/late"):
             return streamed(b"page " + request.url.path.encode())
         return streamed(b"not found", status=404)
 
-    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+    with respx2.mock(assert_all_mocked=True, assert_all_called=False) as router:
         router.route(url__startswith=BASE + "/").mock(side_effect=handler)
         explorer = Explorer(
             CrawlerConfiguration(Request(BASE + "/"), max_page_size=LIMIT),
@@ -244,41 +253,42 @@ async def test_explorer_keeps_the_links_of_a_truncated_page():
 
 
 class BufferingDecoder:
-    """Stands for a decoder of httpx without output limit (zstd): it keeps its first input before giving anything."""
+    """Stands for a decoder of httpx2 (zstd): it keeps its first input before giving anything."""
 
     def __init__(self):
         self._kept = None
 
-    def decode(self, data: bytes) -> bytes:
+    def decode(self, data: bytes) -> Iterator[bytes]:
         if self._kept is None:
             self._kept = data
-            return b""
+            return
         data, self._kept = self._kept + data, b""
-        return data
+        yield data
 
-    def flush(self) -> bytes:
+    def flush(self) -> Iterator[bytes]:
         data, self._kept = self._kept or b"", b""
-        return data
+        yield data
 
 
 class FailingDecoder:
-    def decode(self, data: bytes) -> bytes:
-        raise httpx.DecodingError("broken stream")
+    def decode(self, data: bytes) -> Iterator[bytes]:
+        yield b""
+        raise httpx2.DecodingError("broken stream")
 
-    def flush(self) -> bytes:
-        return b""
+    def flush(self) -> Iterator[bytes]:
+        yield b""
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("encoding", ["x-test", "gzip, x-test"])
-@respx.mock
+@respx2.mock
 async def test_encoding_decoded_by_httpx_is_truncated_too(monkeypatch, encoding):
     monkeypatch.setitem(body_module.SUPPORTED_DECODERS, "x-test", BufferingDecoder)
     body = b"A" * (3 * LIMIT)
     # x-test is the last encoding applied, so the first one removed: this decoder gives nothing for its first input
     raw = body + b"B" * READ_SIZE if encoding == "x-test" else gzip.compress(body) + b"B" * READ_SIZE
-    respx.get(BASE + "/").mock(
-        side_effect=lambda request: httpx.Response(200, headers={"Content-Encoding": encoding}, stream=Stream(raw))
+    respx2.get(BASE + "/").mock(
+        side_effect=lambda request: httpx2.Response(200, headers={"Content-Encoding": encoding}, stream=Stream(raw))
     )
 
     async with crawler() as client:
@@ -289,25 +299,25 @@ async def test_encoding_decoded_by_httpx_is_truncated_too(monkeypatch, encoding)
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_decoding_error_of_httpx_is_kept(monkeypatch):
     monkeypatch.setitem(body_module.SUPPORTED_DECODERS, "x-test", FailingDecoder)
-    respx.get(BASE + "/").mock(
-        side_effect=lambda request: httpx.Response(200, headers={"Content-Encoding": "x-test"}, stream=Stream(PAGE))
+    respx2.get(BASE + "/").mock(
+        side_effect=lambda request: httpx2.Response(200, headers={"Content-Encoding": "x-test"}, stream=Stream(PAGE))
     )
 
     async with crawler() as client:
-        with pytest.raises(httpx.DecodingError, match="broken stream"):
+        with pytest.raises(httpx2.DecodingError, match="broken stream"):
             await client.async_send(Request(BASE + "/"))
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("encoding", ["identity", "x-unknown", "x-unknown, gzip"])
-@respx.mock
+@respx2.mock
 async def test_identity_and_unknown_encodings_are_ignored(encoding):
     raw = gzip.compress(PAGE) if "gzip" in encoding else PAGE
-    respx.get(BASE + "/").mock(
-        side_effect=lambda request: httpx.Response(200, headers={"Content-Encoding": encoding}, stream=Stream(raw))
+    respx2.get(BASE + "/").mock(
+        side_effect=lambda request: httpx2.Response(200, headers={"Content-Encoding": encoding}, stream=Stream(raw))
     )
 
     async with crawler() as client:
@@ -318,9 +328,9 @@ async def test_identity_and_unknown_encodings_are_ignored(encoding):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_empty_body():
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(b"", "gzip", 204))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(b"", "gzip", 204))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"))
@@ -330,9 +340,9 @@ async def test_empty_body():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_explorer_limit_can_be_changed():
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(b"A" * (2 * LIMIT)))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(b"A" * (2 * LIMIT)))
     explorer = Explorer(
         CrawlerConfiguration(Request(BASE + "/")), Scope(Request(BASE + "/"), "folder"), asyncio.Event()
     )
@@ -358,18 +368,18 @@ class ClosingStream(Stream):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_redirect_loop_does_not_keep_a_response_open():
     streams = []
 
     def redirect(request):
         streams.append(ClosingStream(b"moved"))
-        return httpx.Response(302, headers={"Location": "/loop"}, stream=streams[-1])
+        return httpx2.Response(302, headers={"Location": "/loop"}, stream=streams[-1])
 
-    respx.get(BASE + "/loop").mock(side_effect=redirect)
+    respx2.get(BASE + "/loop").mock(side_effect=redirect)
 
     async with crawler() as client:
-        with pytest.raises(httpx.TooManyRedirects):
+        with pytest.raises(httpx2.TooManyRedirects):
             await client.async_send(Request(BASE + "/loop"), follow_redirects=True)
 
     assert len(streams) > 1
@@ -389,12 +399,12 @@ CHAINS = {
 @pytest.mark.asyncio
 @pytest.mark.parametrize("encoding", ["identity", "gzip", "br", *CHAINS])
 @pytest.mark.parametrize("size", [LIMIT - 1, LIMIT, LIMIT + 1])
-@respx.mock
+@respx2.mock
 async def test_body_around_the_limit(encoding, size):
     # Data which compresses badly: the intermediate (still compressed) data is then nearly as large as the body
     body = bytes((index * 7919 + index // 251) % 256 for index in range(size))
     raw = {**ENCODERS, **CHAINS}[encoding](body)
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(raw, encoding))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(raw, encoding))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"))
@@ -404,11 +414,11 @@ async def test_body_around_the_limit(encoding, size):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_nested_bomb_is_not_expanded():
     # 200 MB of zeros compressed twice: the intermediate data must not be fully decoded either
     raw = gzip.compress(gzip.compress(b"\0" * 200_000_000))
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(raw, "gzip, gzip"))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(raw, "gzip, gzip"))
 
     async with crawler() as client:
         tracemalloc.start()
@@ -424,10 +434,10 @@ async def test_nested_bomb_is_not_expanded():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_old_brotli_library_is_left_to_httpx(monkeypatch):
     monkeypatch.setattr(body_module, "BOUNDED_BROTLI", False)
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(brotli.compress(PAGE), "br"))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(brotli.compress(PAGE), "br"))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"))
@@ -435,12 +445,25 @@ async def test_old_brotli_library_is_left_to_httpx(monkeypatch):
     assert response.bytes == PAGE
 
 
+@needs_zstd
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
+async def test_zstd_page_is_decoded():
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(zstd.compress(PAGE), "zstd"))
+
+    async with crawler() as client:
+        response = await client.async_send(Request(BASE + "/"))
+
+    assert response.bytes == PAGE
+    assert not response.is_truncated
+
+
+@needs_zstd
+@pytest.mark.asyncio
+@respx2.mock
 async def test_zstd_bomb_is_truncated():
-    zstandard = pytest.importorskip("zstandard")
-    raw = zstandard.ZstdCompressor().compress(b"\0" * 300_000_000)
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(raw, "zstd"))
+    raw = zstd.compress(b"\0" * 300_000_000)
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(raw, "zstd"))
 
     async with crawler() as client:
         tracemalloc.start()
@@ -455,22 +478,22 @@ async def test_zstd_bomb_is_truncated():
     assert peak < 10_000_000
 
 
+@needs_zstd
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_incomplete_zstd_body_is_an_error():
-    zstandard = pytest.importorskip("zstandard")
-    raw = zstandard.ZstdCompressor().compress(PAGE)[:-10]
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(raw, "zstd"))
+    raw = zstd.compress(PAGE)[:-10]
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(raw, "zstd"))
 
     async with crawler() as client:
-        with pytest.raises(httpx.DecodingError):
+        with pytest.raises(httpx2.DecodingError):
             await client.async_send(Request(BASE + "/"))
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_truncated_body_is_not_read_twice():
-    respx.get(BASE + "/").mock(side_effect=lambda request: streamed(b"A" * (2 * LIMIT)))
+    respx2.get(BASE + "/").mock(side_effect=lambda request: streamed(b"A" * (2 * LIMIT)))
 
     async with crawler() as client:
         response = await client.async_send(Request(BASE + "/"), stream=True)

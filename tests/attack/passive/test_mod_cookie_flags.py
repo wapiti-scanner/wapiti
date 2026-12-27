@@ -18,7 +18,7 @@ import unittest
 from typing import List, Tuple, Union
 from unittest.mock import MagicMock
 
-import httpx
+import httpx2
 
 from wapitiCore.net import Request, Response
 from wapitiCore.definitions.secure_cookie import SecureCookieFinding
@@ -55,14 +55,14 @@ def create_mock_objects(
 
         response = Response(
             url=url,
-            response=httpx.Response(
+            response=httpx2.Response(
                 status_code=200, headers=httpx_headers, content=b""
             ),
         )
     else:
         response = Response(
             url=url,
-            response=httpx.Response(status_code=200, content=b"", headers=headers),
+            response=httpx2.Response(status_code=200, content=b"", headers=headers),
         )
     return request, response
 
@@ -108,7 +108,7 @@ class TestModuleCookieFlags(unittest.TestCase):
 
     def test_get_cookies_from_response_multiple_cookies(self):
         """Tests the parsing of multiple cookies in different headers."""
-        # Now using a list of tuples as expected by httpx
+        # Now using a list of tuples as expected by httpx2
         headers = [
             ("Set-Cookie", "id_user=123; HttpOnly"),
             ("Set-Cookie", "theme=dark; Secure"),

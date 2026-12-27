@@ -30,7 +30,7 @@ from http.cookiejar import CookieJar
 import inspect
 import json
 
-import httpx
+import httpx2
 # pylint: disable=protected-access
 from playwright._impl._errors import TargetClosedError
 from playwright.async_api import async_playwright, Error as PlaywrightError
@@ -125,7 +125,7 @@ def mitm_to_wapiti_request(proxy_request: ProxyRequest) -> Optional[Request]:
         post_params=post_params or None,
         file_params=file_params or None,
         enctype=enctype,
-        headers=httpx.Headers(proxy_request.headers.multi_items()),
+        headers=httpx2.Headers(proxy_request.headers.multi_items()),
     )
 
 
@@ -187,10 +187,10 @@ class MitmFlowToWapitiRequests:
                 return
 
             wapiti_response = Response(
-                httpx.Response(
+                httpx2.Response(
                     status_code=response.status_code,
                     headers=response.headers.multi_items(),
-                    # httpx expect the raw content (not decompressed)
+                    # httpx2 expect the raw content (not decompressed)
                     content=response.content,
                 ),
                 url=flow.request.url
@@ -712,7 +712,7 @@ async def launch_headless_explorer(  # pylint: disable=too-many-positional-argum
                     else:
                         try:
                             response = await crawler.async_send(request, timeout=crawler.timeout.connect)
-                        except httpx.RequestError as exception:
+                        except httpx2.RequestError as exception:
                             logging.error("%s generated an exception: %s", request, type(exception).__name__)
                             continue
 
@@ -970,7 +970,7 @@ class InterceptingExplorer(Explorer):
                     # trailing-slash variant would be skipped by must_attack as a directory
                     # redirection.
                     response = await seed_crawler.async_send(request, follow_redirects=True)
-                except (ConnectionError, httpx.RequestError) as exception:
+                except (ConnectionError, httpx2.RequestError) as exception:
                     logging.error("[!] %s while seeding %s", type(exception).__name__, request.url)
                     continue
 

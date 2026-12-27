@@ -29,7 +29,7 @@ from http.client import IncompleteRead
 from typing import List, Optional
 
 # Third-parties
-import httpx
+import httpx2
 
 from wapitiCore.net.body import is_truncated, read_body
 from wapitiCore.net.web import make_absolute
@@ -39,7 +39,7 @@ warnings.filterwarnings(action='ignore', category=UserWarning, module='bs4')
 
 
 class Response:
-    def __init__(self, response: httpx.Response, url: Optional[str] = None, max_size: int = 0):
+    def __init__(self, response: httpx2.Response, url: Optional[str] = None, max_size: int = 0):
         """Create a new Response object.
 
         @type response: Response
@@ -50,7 +50,7 @@ class Response:
         self._url = url or str(self._response.url)
         self._fallback_text: Optional[str] = None
 
-    # Responses rebuilt by the persister or the intercepting proxy wrap an httpx.Response without a request,
+    # Responses rebuilt by the persister or the intercepting proxy wrap an httpx2.Response without a request,
     # whose url property would raise: the URL is given explicitly in that case.
     @property
     def url(self) -> str:
@@ -69,7 +69,7 @@ class Response:
         return [Response(response) for response in self._response.history]
 
     @property
-    def headers(self) -> httpx.Headers:
+    def headers(self) -> httpx2.Headers:
         """Returns the dictionary of HTTP headers as sent by the web-server.
 
         @rtype: dict
@@ -125,20 +125,20 @@ class Response:
             return self._fallback_text
 
         try:
-            # httpx trusts any charset that Python knows as a codec. Some are not text encodings (bz2, hex, rot13...),
+            # httpx2 trusts any charset that Python knows as a codec. Some are not text encodings (bz2, hex, rot13...),
             # some are unknown to browsers and give another text (punycode, utf-7...), some refuse the body
             # (utf-16 without BOM). The target chooses that header, it must not be able to make the body unreadable
             # or different from what a browser displays: such charset is ignored, as a browser does.
             if is_usable_charset(self._response.charset_encoding):
                 return self._response.text
-        except (httpx.ConnectError, OSError, IncompleteRead):
+        except (httpx2.ConnectError, OSError, IncompleteRead):
             return ""
         except (AssertionError, TypeError, ValueError, LookupError):
             pass
 
         try:
             body = self._response.content
-        except (httpx.ConnectError, OSError, IncompleteRead):
+        except (httpx2.ConnectError, OSError, IncompleteRead):
             return ""
 
         self._fallback_text = decode_like_a_browser(body, self._response.charset_encoding)
@@ -278,14 +278,14 @@ PYTHON_ONLY_CODECS = {
 
 
 def is_usable_charset(charset: Optional[str]) -> bool:
-    """Tell if httpx can be left to decode a body with the charset declared by the server."""
+    """Tell if httpx2 can be left to decode a body with the charset declared by the server."""
     if not charset:
         return True
 
     try:
         codec = codecs.lookup(charset)
     except LookupError:
-        # httpx uses its default encoding for a charset unknown to Python
+        # httpx2 uses its default encoding for a charset unknown to Python
         return True
 
     # _is_text_encoding is what bytes.decode() itself checks

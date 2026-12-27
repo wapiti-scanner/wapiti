@@ -4,15 +4,15 @@ from typing import Dict
 from unittest import mock
 from unittest.mock import MagicMock, mock_open
 
-import respx
-import httpx
+import respx2
+import httpx2
 import pytest
 
 from wapitiCore.wappalyzer.wappalyzer import ApplicationData, ApplicationDataException, Wappalyzer
 from wapitiCore.net.response import Response
 
 
-@respx.mock
+@respx2.mock
 @pytest.mark.asyncio
 async def test_applicationdata():
     categories_file_path = "categories.txt"
@@ -185,8 +185,8 @@ async def test_applicationdata():
 
     target_url = "http://perdu.com/"
 
-    respx.get(target_url).mock(
-        return_value=httpx.Response(
+    respx2.get(target_url).mock(
+        return_value=httpx2.Response(
             200,
             text="<html><head><title>Vous Etes Perdu ?</title></head><body><adev-root ng-version=\"20.3.4\" _nghost-ng-c1178817259=\"\" ng-server-context=\"ssg\"><h1>Perdu sur l'Internet ?</h1> \
             <h2>Pas de panique, on va vous aider</h2> \
@@ -199,7 +199,7 @@ async def test_applicationdata():
             ]
         )
     )
-    client = httpx.Client(cookies= {"merchello":"RANDOM"})
+    client = httpx2.Client(cookies= {"merchello":"RANDOM"})
     resp = client.get(target_url, follow_redirects=False)
     page = Response(resp)
 
@@ -293,7 +293,7 @@ def test_applicationdata_null_categories_raises():
 def test_cookies_sharing_a_name():
     application_data = MagicMock()
     response = Response(
-        httpx.Response(
+        httpx2.Response(
             200,
             headers=[
                 ("set-cookie", "market_id=1; Path=/"),
@@ -301,7 +301,7 @@ def test_cookies_sharing_a_name():
                 ("set-cookie", "lang=fr"),
             ],
             text="<html></html>",
-            request=httpx.Request("GET", "http://perdu.com/shop/item"),
+            request=httpx2.Request("GET", "http://perdu.com/shop/item"),
         ),
     )
 
@@ -324,8 +324,8 @@ def _write_database(folder, technologies: dict) -> ApplicationData:
 
 
 def _response(content: str) -> Response:
-    request = httpx.Request("GET", "http://perdu.com/")
-    return Response(httpx.Response(200, text=content, request=request), "http://perdu.com/")
+    request = httpx2.Request("GET", "http://perdu.com/")
+    return Response(httpx2.Response(200, text=content, request=request), "http://perdu.com/")
 
 
 LIMITS = "wapitiCore.wappalyzer.wappalyzer"

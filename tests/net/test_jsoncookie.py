@@ -2,7 +2,7 @@ from http.cookiejar import CookieJar, Cookie
 from unittest import mock
 from unittest.mock import MagicMock
 import pytest
-import respx
+import respx2
 
 from tests import get_mock_open
 from wapitiCore.net.jsoncookie import JsonCookie
@@ -46,7 +46,7 @@ cookie_domain_2 = "127.0.0.1"
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_jsoncookie():
 
     files = {

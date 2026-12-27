@@ -1,8 +1,8 @@
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from tests import AsyncIterator
 from wapitiCore.attack.attack import Parameter, ParameterSituation, PayloadType
@@ -16,17 +16,17 @@ values = ["iamgroot"]
 
 
 def return_stored_values(_):
-    return httpx.Response(200, text="\n".join(values), headers={"Content-Type": "text/html"})
+    return httpx2.Response(200, text="\n".join(values), headers={"Content-Type": "text/html"})
 
 
 def add_value(request):
     values.append(request.url.params.get("message"))
-    return httpx.Response(200, text="Comment saved")
+    return httpx2.Response(200, text="Comment saved")
 
 
 def store_and_return_stored_value(request):
     values.append(request.url.params.get("message"))
-    return httpx.Response(
+    return httpx2.Response(
         200,
         text="\n".join(values + ['<div id="iamgroot">success</div>']),
         headers={"Content-Type": "text/html"}
@@ -34,10 +34,10 @@ def store_and_return_stored_value(request):
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_second_order_injection():
-    respx.get("http://perdu.com/").mock(side_effect=return_stored_values)
-    respx.get(url__regex=r"http://perdu\.com/comment\.php\?message=.*").mock(side_effect=add_value)
+    respx2.get("http://perdu.com/").mock(side_effect=return_stored_values)
+    respx2.get(url__regex=r"http://perdu\.com/comment\.php\?message=.*").mock(side_effect=add_value)
 
     # We should succeed at escaping the title tag
     persister = AsyncMock()
@@ -72,10 +72,10 @@ async def test_second_order_injection():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_first_order_injection():
     # Injection and rendering occurs in the same webpage
-    respx.get(url__regex=r"http://perdu\.com/comment\.php\?message=.*").mock(side_effect=store_and_return_stored_value)
+    respx2.get(url__regex=r"http://perdu\.com/comment\.php\?message=.*").mock(side_effect=store_and_return_stored_value)
 
     # We should succeed at escaping the title tag
     persister = AsyncMock()

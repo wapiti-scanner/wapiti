@@ -1,10 +1,10 @@
 import asyncio
 import os
 from unittest.mock import AsyncMock
-from httpx import Response as HttpxResponse
+from httpx2 import Response as HttpxResponse
 
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.mod_spring4shell import ModuleSpring4Shell
 from wapitiCore.net.crawler import AsyncCrawler
@@ -25,7 +25,7 @@ def make_persister():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detect_spring4shell():
 
     persister = make_persister()
@@ -34,8 +34,8 @@ async def test_detect_spring4shell():
     request.path_id = 1
     options = {"timeout": 10, "level": 2}
 
-    respx.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
-    respx.post("http://perdu.com/").mock(return_value=HttpxResponse(500, request=request))
+    respx2.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(return_value=HttpxResponse(500, request=request))
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -52,7 +52,7 @@ async def test_detect_spring4shell():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_detect_spring4shell_get():
 
     persister = make_persister()
@@ -61,11 +61,11 @@ async def test_detect_spring4shell_get():
     request.path_id = 1
     options = {"timeout": 10, "level": 2}
 
-    respx.get("http://perdu.com/?class.module.classLoader[wapiti]=wapiti").mock(
+    respx2.get("http://perdu.com/?class.module.classLoader[wapiti]=wapiti").mock(
         return_value=HttpxResponse(500, request=request)
     )
-    respx.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
-    respx.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -76,7 +76,7 @@ async def test_detect_spring4shell_get():
         assert await module._check_spring4shell("POST", request, payload) is False
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_spring4shell():
 
     persister = make_persister()
@@ -85,8 +85,8 @@ async def test_no_spring4shell():
     request.path_id = 1
     options = {"timeout": 10, "level": 2}
 
-    respx.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
-    respx.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -98,7 +98,7 @@ async def test_no_spring4shell():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spring4shell_attack_preserves_original_post_params():
     """Going through attack() (the real entry point, not _check_spring4shell
     directly) a POST request that already carries real form params must
@@ -120,8 +120,8 @@ async def test_spring4shell_attack_preserves_original_post_params():
 
     # GET is checked first by attack(): make it report not-vulnerable so
     # the POST branch actually runs
-    respx.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
-    respx.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -129,7 +129,7 @@ async def test_spring4shell_attack_preserves_original_post_params():
         module = ModuleSpring4Shell(crawler, persister, options, crawler_configuration)
         await module.attack(request, None)
 
-    post_calls = [call for call in respx.calls if call.request.method == "POST"]
+    post_calls = [call for call in respx2.calls if call.request.method == "POST"]
     # the first POST is the baseline (original fields, no payload), the
     # second is the actual malicious probe built by _check_spring4shell
     malicious_body = post_calls[-1].request.content.decode()
@@ -138,7 +138,7 @@ async def test_spring4shell_attack_preserves_original_post_params():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spring4shell_post_raw_body_does_not_crash():
     """A POST body that isn't a parseable param list (e.g. JSON or XML)
     must not crash the module: request.post_params then returns the raw
@@ -159,7 +159,7 @@ async def test_spring4shell_post_raw_body_does_not_crash():
     request.path_id = 1
     options = {"timeout": 10, "level": 2}
 
-    respx.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
@@ -170,13 +170,13 @@ async def test_spring4shell_post_raw_body_does_not_crash():
         result = await module._check_spring4shell("POST", request, payload)
         assert result is False
 
-    post_calls = [call for call in respx.calls if call.request.method == "POST"]
+    post_calls = [call for call in respx2.calls if call.request.method == "POST"]
     malicious_body = post_calls[-1].request.content.decode()
     assert malicious_body == "class.module.classLoader%5Bwapiti%5D=wapiti"
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_spring4shell_baseline_includes_original_fields():
     """If the original POST fields alone make the server answer with a
     different status than a request with no fields at all, the probe must
@@ -205,8 +205,8 @@ async def test_spring4shell_baseline_includes_original_fields():
             return HttpxResponse(500)
         return HttpxResponse(200)
 
-    respx.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
-    respx.post("http://perdu.com/").mock(side_effect=post_responder)
+    respx2.get("http://perdu.com/").mock(return_value=HttpxResponse(200, request=request))
+    respx2.post("http://perdu.com/").mock(side_effect=post_responder)
 
     crawler_configuration = CrawlerConfiguration(request)
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:

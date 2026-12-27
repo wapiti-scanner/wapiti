@@ -27,14 +27,13 @@ import asyncio
 import ssl
 
 # Third-parties
-import httpx
-# https://github.com/ulodciv/httpx-ntlm
-from httpx_ntlm import HttpNtlmAuth
+import httpx2
 
 # Internal libraries
 from wapitiCore.net import web
 from wapitiCore.net.body import read_body
 from wapitiCore.net.classes import CrawlerConfiguration, MAX_PAGE_SIZE
+from wapitiCore.net.ntlm_auth import HttpNtlmAuth
 from wapitiCore.net.web import ascii_hostname, urlparse
 
 from wapitiCore.net.response import Response
@@ -46,6 +45,10 @@ if TYPE_CHECKING:
 warnings.filterwarnings(action='ignore', category=UserWarning, module='bs4')
 
 DEFAULT_PORTS = {"http": 80, "https": 443}
+
+# Maximum number of redirect hops wapiti follows itself (see AsyncCrawler._send). This is not httpx2's own
+# max_redirects: wapiti always calls httpx2 with follow_redirects=False and follows redirects on its own.
+MAX_REDIRECTS = 5
 
 
 def retry(delay=1, times=3):
@@ -69,9 +72,9 @@ def retry(delay=1, times=3):
                 try:
                     value = await function(*args, **kwargs)
                     return value
-                except httpx.NetworkError as exception:
+                except httpx2.NetworkError as exception:
                     raise exception
-                except httpx.TimeoutException as exception:
+                except httpx2.TimeoutException as exception:
                     final_excep = exception
 
             if final_excep is not None:
@@ -93,7 +96,7 @@ async def drop_cookies_from_request(request):
 
 
 # Headers to send to a given host (AsyncCrawler.headers_for_host): those of the operator only go to the scope
-HeadersForHost = Callable[[str], httpx.Headers]
+HeadersForHost = Callable[[str], httpx2.Headers]
 
 
 def secrets_receiver_check(configuration: CrawlerConfiguration) -> Callable[[str], bool]:
@@ -111,21 +114,21 @@ def secrets_receiver_check(configuration: CrawlerConfiguration) -> Callable[[str
     return lambda hostname: ascii_hostname(hostname.lower()) == base_host
 
 
-class ScopedAuth(httpx.Auth):
+class ScopedAuth(httpx2.Auth):
     """HTTP authentication applied only to the hosts allowed to receive the credentials of the target.
 
     A redirect followed out of the target, or a URL given by the operator outside the scope (--swagger),
     is sent without credentials.
     """
 
-    def __init__(self, auth: httpx.Auth, is_allowed: Callable[[str], bool]):
+    def __init__(self, auth: httpx2.Auth, is_allowed: Callable[[str], bool]):
         self._auth = auth
         self._is_allowed = is_allowed
         # Digest and NTLM read the 401 response to compute their answer
         self.requires_request_body = auth.requires_request_body
         self.requires_response_body = auth.requires_response_body
 
-    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
+    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
         if self._is_allowed(request.url.host):
             yield from self._auth.auth_flow(request)
         else:
@@ -135,20 +138,20 @@ class ScopedAuth(httpx.Auth):
 class OperatorHeadersGuard:
     """Request hook keeping the headers given by the operator (-H, --jwt, --cookie-value...) for the scope.
 
-    httpx calls it right before sending each request, every hop of a redirect included. The host of the request
+    httpx2 calls it right before sending each request, every hop of a redirect included. The host of the request
     decides: _restore on a host allowed by is_allowed (see secrets_receiver_check), _withhold elsewhere.
 
     The hook can't tell where a header comes from, so it compares values:
-    - The operator headers are headers of the httpx client: async_send copies them into every request and lets
+    - The operator headers are headers of the httpx2 client: async_send copies them into every request and lets
       the headers given by a module for this request override them.
-    - httpx builds the request of a redirect from the headers of the previous request: a request to the target
+    - httpx2 builds the request of a redirect from the headers of the previous request: a request to the target
       that follows a hop through another host carries what the hook left on that hop.
 
     _withhold, on a host that may not receive the secrets:
     - only a header still holding the operator's value is touched: a value given by a module is kept;
     - a header that the crawler sends anyway (User-Agent, Accept...) gets its default value back instead of
       being removed;
-    - Cookie: httpx only fills the Cookie header from the jar when the request has none, so the operator's
+    - Cookie: httpx2 only fills the Cookie header from the jar when the request has none, so the operator's
       header took the place of the cookies that the jar holds for this host. They are put back once it is
       removed (an identity provider keeps its session during a login).
 
@@ -163,11 +166,11 @@ class OperatorHeadersGuard:
         self._defaults = {name.lower(): (name, value) for name, value in default_headers.items()}
         self.is_allowed = is_allowed
         # Cookie jar of the client, set once the client exists
-        self.cookies: Optional[httpx.Cookies] = None
+        self.cookies: Optional[httpx2.Cookies] = None
 
-    def public_headers(self, headers: httpx.Headers) -> httpx.Headers:
+    def public_headers(self, headers: httpx2.Headers) -> httpx2.Headers:
         """Return a copy of the given headers without those given by the operator."""
-        headers = httpx.Headers(headers)
+        headers = httpx2.Headers(headers)
         for lower_name in self._operator:
             if lower_name in self._defaults:
                 headers[self._defaults[lower_name][0]] = self._defaults[lower_name][1]
@@ -175,13 +178,13 @@ class OperatorHeadersGuard:
                 headers.pop(lower_name, None)
         return headers
 
-    async def __call__(self, request: httpx.Request):
+    async def __call__(self, request: httpx2.Request):
         if self.is_allowed(request.url.host):
             self._restore(request)
         else:
             self._withhold(request)
 
-    def _restore(self, request: httpx.Request):
+    def _restore(self, request: httpx2.Request):
         for lower_name, (name, value) in self._operator.items():
             current = request.headers.get(lower_name)
             if lower_name == "cookie":
@@ -191,7 +194,7 @@ class OperatorHeadersGuard:
             elif current is None or (lower_name in self._defaults and current == self._defaults[lower_name][1]):
                 request.headers[name] = value
 
-    def _withhold(self, request: httpx.Request):
+    def _withhold(self, request: httpx2.Request):
         for lower_name, (_, value) in self._operator.items():
             if request.headers.get(lower_name) != value:
                 continue
@@ -209,7 +212,7 @@ class OperatorHeadersGuard:
 
 
 def _group_multipart_fields(params) -> dict:
-    """Group [name, value] pairs by name for httpx multipart encoding, so duplicate names are all sent."""
+    """Group [name, value] pairs by name for httpx2 multipart encoding, so duplicate names are all sent."""
     fields = {}
     for name, value in params:
         fields.setdefault(name, []).append(value)
@@ -228,7 +231,7 @@ class AsyncCrawler:
     def __init__(
             self,
             base_request: web.Request,
-            client: httpx.AsyncClient,
+            client: httpx2.AsyncClient,
             timeout: float = 10.0,
             scope: Optional["Scope"] = None,
             max_page_size: int = MAX_PAGE_SIZE,
@@ -243,11 +246,11 @@ class AsyncCrawler:
         # Apply the configured timeout to every phase, including read. A None read
         # timeout lets a stalled/slow-trickling server block `response.read()`
         # forever (the whole scan hangs unless --max-scan-time / --max-attack-time
-        # is set). httpx's read timeout is per-chunk, so a large but progressing
+        # is set). httpx2's read timeout is per-chunk, so a large but progressing
         # download is unaffected; only a genuine stall (no data for `timeout`s)
         # is interrupted. This also matches the per-call timeout paths below,
-        # which already build httpx.Timeout(timeout) with every phase set.
-        self._timeout = httpx.Timeout(timeout)
+        # which already build httpx2.Timeout(timeout) with every phase set.
+        self._timeout = httpx2.Timeout(timeout)
 
         self.is_logged_in = False
         # Set by with_configuration when the operator gave headers
@@ -283,7 +286,7 @@ class AsyncCrawler:
         if "cookie" in headers:
             del headers["cookie"]
 
-        ssl_context = httpx.create_ssl_context()
+        ssl_context = httpx2.create_ssl_context()
         ssl_context.check_hostname = configuration.secure
         ssl_context.verify_mode = ssl.CERT_REQUIRED if configuration.secure else ssl.CERT_NONE
 
@@ -293,12 +296,12 @@ class AsyncCrawler:
         auth = None
         if configuration.http_credential:
             if configuration.http_credential.method == "basic":
-                auth = httpx.BasicAuth(
+                auth = httpx2.BasicAuth(
                     configuration.http_credential.username,
                     configuration.http_credential.password
                 )
             elif configuration.http_credential.method == "digest":
-                auth = httpx.DigestAuth(
+                auth = httpx2.DigestAuth(
                     configuration.http_credential.username,
                     configuration.http_credential.password
                 )
@@ -320,7 +323,7 @@ class AsyncCrawler:
         if configuration.drop_cookies:
             request_hooks.append(drop_cookies_from_request)
 
-        client = httpx.AsyncClient(
+        client = httpx2.AsyncClient(
             auth=auth,
             headers=headers,
             cookies=configuration.cookies,
@@ -330,7 +333,13 @@ class AsyncCrawler:
             event_hooks={"request": request_hooks} if request_hooks else None,
         )
 
-        client.max_redirects = 5
+        # wapiti follows redirects itself (see _send), always calling httpx2 with follow_redirects=False, so
+        # httpx2 never follows a redirect here. Its max_redirects then only caps the sub-requests httpx2
+        # issues inside a single send() while driving an auth handshake: NTLM sends several (negotiate then
+        # authenticate, restarted when the pool answers over another connection), and they all count against
+        # this limit. Keep it well above that handshake budget so authentication does not raise
+        # TooManyRedirects; the real redirect-chain limit is MAX_REDIRECTS, enforced in _send.
+        client.max_redirects = 20
         crawler = cls(
             configuration.base_request,
             client,
@@ -365,10 +374,10 @@ class AsyncCrawler:
         return self._timeout
 
     @staticmethod
-    def _effective_port(url: httpx.URL) -> Optional[int]:
+    def _effective_port(url: httpx2.URL) -> Optional[int]:
         return url.port or DEFAULT_PORTS.get(url.scheme)
 
-    def is_redirect_allowed(self, origin: httpx.URL, destination: httpx.URL) -> bool:
+    def is_redirect_allowed(self, origin: httpx2.URL, destination: httpx2.URL) -> bool:
         """Tell whether a redirect from origin may be followed to destination.
 
         The target decides where it redirects, so following blindly would let it drive the scanner to hosts
@@ -383,10 +392,10 @@ class AsyncCrawler:
         return self._scope is not None and self._scope.check(str(destination))
 
     @staticmethod
-    def _set_target(httpx_request: httpx.Request, request: web.Request):
-        """Make httpx write the request target computed by the Request object instead of its own rewrite of the URL.
+    def _set_target(httpx_request: httpx2.Request, request: web.Request):
+        """Make httpx2 write the request target computed by the Request object instead of its own rewrite of the URL.
 
-        httpx removes the dot segments of the path (/a/../b is sent as /b), which defeats path traversal
+        httpx2 removes the dot segments of the path (/a/../b is sent as /b), which defeats path traversal
         payloads, and offers no public way to opt out. The path and query are set on the URL it already parsed:
         everything derived from the URL (request line, absolute form for a proxy, digest authentication,
         resolution of a relative redirect) then agrees with what is sent.
@@ -398,12 +407,12 @@ class AsyncCrawler:
 
     async def _send(
             self,
-            request: httpx.Request,
+            request: httpx2.Request,
             stream: bool,
             follow_redirects: bool,
             allow_offsite_redirects: bool,
             max_size: int,
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         """Send the request, following redirects ourselves so each hop goes through is_redirect_allowed.
 
         With allow_offsite_redirects the check is skipped: this is for URLs the operator gave explicitly
@@ -432,10 +441,10 @@ class AsyncCrawler:
                     logging.debug("Not following the redirect from %s to %s", request.url, next_request.url)
                 break
 
-            if len(history) >= self._client.max_redirects:
+            if len(history) >= MAX_REDIRECTS:
                 # The response was obtained in stream mode: its connection is held until it is closed
                 await response.aclose()
-                raise httpx.TooManyRedirects("Exceeded maximum allowed redirects.", request=next_request)
+                raise httpx2.TooManyRedirects("Exceeded maximum allowed redirects.", request=next_request)
 
             await read_body(response, max_size)
             history.append(response)
@@ -461,15 +470,15 @@ class AsyncCrawler:
         self._client.headers["User-Agent"] = value
 
     @property
-    def headers(self) -> httpx.Headers:
+    def headers(self) -> httpx2.Headers:
         """Returns the headers kept on the HTTP client"""
         return self._client.headers
 
-    def headers_for_host(self, hostname: str) -> httpx.Headers:
+    def headers_for_host(self, hostname: str) -> httpx2.Headers:
         """Returns the headers kept on the HTTP client, without those given by the operator if the host may not
         receive them (see OperatorHeadersGuard)"""
         if self.headers_guard is None or self.headers_guard.is_allowed(hostname):
-            return httpx.Headers(self._client.headers)
+            return httpx2.Headers(self._client.headers)
         return self.headers_guard.public_headers(self._client.headers)
 
     @property
@@ -518,7 +527,7 @@ class AsyncCrawler:
         if headers:
             final_headers.update(headers)
 
-        timeout = self.timeout if timeout is None else httpx.Timeout(timeout)
+        timeout = self.timeout if timeout is None else httpx2.Timeout(timeout)
         max_size = self.max_page_size if max_size is None else max_size
         try:
             final_httpx_request = self._client.build_request(
@@ -526,24 +535,24 @@ class AsyncCrawler:
             )
             self._set_target(final_httpx_request, resource)
         except UnicodeEncodeError as exc:
-            raise httpx.InvalidURL(f"Request contains non-encodable characters: {exc}") from exc
+            raise httpx2.InvalidURL(f"Request contains non-encodable characters: {exc}") from exc
         resource.set_sent_headers(final_httpx_request.headers)
 
         try:
             response = await self._send(
                 final_httpx_request, stream, follow_redirects, allow_offsite_redirects, max_size
             )
-        except httpx.TransportError as exception:
+        except httpx2.TransportError as exception:
             if "Read timed out" in str(exception):
-                raise httpx.ReadTimeout("Request time out", request=final_httpx_request)
+                raise httpx2.ReadTimeout("Request time out", request=final_httpx_request)
 
             raise exception
         except ssl.SSLError as exception:
-            raise httpx.ConnectError(str(exception), request=final_httpx_request) from exception
-        except httpx.RequestError:
+            raise httpx2.ConnectError(str(exception), request=final_httpx_request) from exception
+        except httpx2.RequestError:
             raise
         except Exception as exception:
-            raise httpx.ConnectError(repr(exception), request=final_httpx_request) from exception
+            raise httpx2.ConnectError(repr(exception), request=final_httpx_request) from exception
 
         return Response(response, max_size=max_size)
 
@@ -579,7 +588,7 @@ class AsyncCrawler:
         if form.enctype and not form.is_multipart:
             form_headers.setdefault("Content-Type", form.enctype)
 
-        if isinstance(headers, (dict, httpx.Headers)) and headers:
+        if isinstance(headers, (dict, httpx2.Headers)) and headers:
             form_headers.update(headers)
 
         max_size = self.max_page_size if max_size is None else max_size
@@ -603,7 +612,7 @@ class AsyncCrawler:
                 # The request is its own serializer: the body is sent as it describes it
                 content = form.body_bytes or None
                 if content and isinstance(form.post_params_ref, list):
-                    # httpx used to set it when it encoded the form itself
+                    # httpx2 used to set it when it encoded the form itself
                     form_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
 
             final_httpx_request = self._client.build_request(
@@ -613,28 +622,28 @@ class AsyncCrawler:
                 content=content,
                 files=file_params,
                 headers=form_headers,
-                timeout=self.timeout if timeout is None else httpx.Timeout(timeout)
+                timeout=self.timeout if timeout is None else httpx2.Timeout(timeout)
             )
             self._set_target(final_httpx_request, form)
         except UnicodeEncodeError as exc:
-            raise httpx.InvalidURL(f"Request contains non-encodable characters: {exc}") from exc
+            raise httpx2.InvalidURL(f"Request contains non-encodable characters: {exc}") from exc
         form.set_sent_headers(final_httpx_request.headers)
 
         try:
             response = await self._send(
                 final_httpx_request, stream, follow_redirects, allow_offsite_redirects, max_size
             )
-        except httpx.TransportError as exception:
+        except httpx2.TransportError as exception:
             if "Read timed out" in str(exception):
-                raise httpx.ReadTimeout("Request time out", request=final_httpx_request)
+                raise httpx2.ReadTimeout("Request time out", request=final_httpx_request)
 
             raise exception
         except ssl.SSLError as exception:
-            raise httpx.ConnectError(str(exception), request=final_httpx_request) from exception
-        except httpx.RequestError:
+            raise httpx2.ConnectError(str(exception), request=final_httpx_request) from exception
+        except httpx2.RequestError:
             raise
         except Exception as exception:
-            raise httpx.ConnectError(repr(exception), request=final_httpx_request) from exception
+            raise httpx2.ConnectError(repr(exception), request=final_httpx_request) from exception
 
         return Response(response, max_size=max_size)
 

@@ -1,8 +1,8 @@
 import xml.etree.ElementTree as ET
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.attack import Mutator, Parameter, ParameterSituation
 from wapitiCore.model import PayloadInfo, str_to_payloadinfo
@@ -397,9 +397,9 @@ def test_mutator_gives_the_parameter_name_as_hex():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_soap_request_is_sent_like_the_original():
-    route = respx.post("http://perdu.com/ws").mock(return_value=httpx.Response(200, text="ok"))
+    route = respx2.post("http://perdu.com/ws").mock(return_value=httpx2.Response(200, text="ok"))
     content_type = 'application/soap+xml; charset=UTF-8; action="urn:Shop/GetUser"'
     request = Request(
         "http://perdu.com/ws",

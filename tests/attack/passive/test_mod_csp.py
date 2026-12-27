@@ -1,8 +1,8 @@
 from typing import List
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.attack.modules.passive.mod_csp import (
     ModuleCsp,
@@ -121,12 +121,12 @@ def test_quotes_do_not_group_words():
     assert check_policy_values("script-src", csp_dict) == 1
 
 
-@respx.mock
+@respx2.mock
 def test_no_break_space_in_header_is_reported():
     """A no-break space pasted in the configuration of the server disables the directive."""
     url = "http://perdu.com/"
-    respx.get(url).mock(
-        return_value=httpx.Response(
+    respx2.get(url).mock(
+        return_value=httpx2.Response(
             200,
             headers=[
                 (b"Content-Type", b"text/html"),
@@ -134,7 +134,7 @@ def test_no_break_space_in_header_is_reported():
             ],
         )
     )
-    response = Response(httpx.get(url))
+    response = Response(httpx2.get(url))
     infos = [vulnerability.info for vulnerability in ModuleCsp().analyze(Request(url), response)]
     assert MSG_CSP_MISSING.format("frame-ancestors", url) in infos
     assert MSG_CSP_MISSING.format("base-uri", url) not in infos
@@ -157,7 +157,7 @@ def test_no_break_space_in_header_is_reported():
 def test_comma_in_meta_policy(policy, protected):
     url = "http://perdu.com/"
     content = f'<html><head><meta http-equiv="Content-Security-Policy" content="{policy}"></head></html>'
-    response = Response(httpx.Response(200, headers={"Content-Type": "text/html"}, text=content), url)
+    response = Response(httpx2.Response(200, headers={"Content-Type": "text/html"}, text=content), url)
     infos = [vulnerability.info for vulnerability in ModuleCsp().analyze(Request(url), response)]
     assert (MSG_CSP_UNSAFE.format("script-src", url) not in infos) is protected
     assert not [info for info in infos if "unknown" in info]
@@ -387,7 +387,7 @@ def create_mock_objects(
         headers=request_headers,
     )
 
-    response_obj = httpx.Response(
+    response_obj = httpx2.Response(
         status_code=response_status,
         headers=response_headers,
         content=response_content.encode("utf-8"),
@@ -725,7 +725,7 @@ STRICT_POLICY = "default-src 'self'; base-uri 'none'; form-action 'self'; object
 
 def _response_with_policies(*policies: str) -> Response:
     return Response(
-        httpx.Response(
+        httpx2.Response(
             200,
             headers=[("Content-Type", "text/html")] + [("Content-Security-Policy", policy) for policy in policies],
             content=b"<html></html>",

@@ -1,8 +1,8 @@
 from argparse import Namespace
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.main.wapiti import build_attack_options_from_args
@@ -145,10 +145,10 @@ def test_build_attack_options_with_invalid_external_endpoint_raises():
     assert "--external-endpoint" in str(exc_info.value)
 
 
-@respx.mock
+@respx2.mock
 def test_build_attack_options_with_internal_endpoint_not_accessible_raises():
     """Case where '--internal-endpoint' is valid but can't be joined."""
-    respx.get("http://192.0.2.1/private/").mock(side_effect=httpx.ConnectError("unreachable"))
+    respx2.get("http://192.0.2.1/private/").mock(side_effect=httpx2.ConnectError("unreachable"))
     args = Namespace(
         level=1, timeout=5, tasks=1, headless=False, excluded_urls=[], max_attack_time=30,
         update=False, wapp_url=None, wapp_dir=None, cms=None, modules=[], skipped_parameters=[],

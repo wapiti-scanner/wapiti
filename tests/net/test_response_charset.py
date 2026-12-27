@@ -1,6 +1,6 @@
 import codecs
 
-import httpx
+import httpx2
 import pytest
 
 from wapitiCore.net.response import Response, decode_like_a_browser, is_usable_charset
@@ -10,11 +10,11 @@ BODY = b"<html><body>You said <script>alert(1)</script></body></html>"
 
 def make_response(charset: str, body: bytes = BODY) -> Response:
     return Response(
-        httpx.Response(
+        httpx2.Response(
             200,
             headers={"content-type": f"text/html; charset={charset}"},
             content=body,
-            request=httpx.Request("GET", "http://perdu.com/"),
+            request=httpx2.Request("GET", "http://perdu.com/"),
         )
     )
 

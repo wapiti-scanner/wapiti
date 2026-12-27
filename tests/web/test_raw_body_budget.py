@@ -4,7 +4,7 @@ A raw body (JSON, XML, GraphQL...) has no parameter name, so ``Request.parameter
 is 0 and ``has_too_many_parameters`` never applies to it. These tests drive the real
 admission paths to check that the number of such requests kept for one endpoint stays
 bounded: the standard crawler is exercised through ``async_explore`` against a fake
-transport (respx, no socket is opened), the intercepting one through ``process_requests``
+transport (respx2, no socket is opened), the intercepting one through ``process_requests``
 fed with in-memory request/response pairs (no proxy, no browser).
 
 The budget is also part of the crawl state, which the crawler now stores as JSON: the
@@ -21,9 +21,9 @@ import logging
 import pathlib
 from collections import defaultdict, deque
 
-import httpx
+import httpx2
 import pytest
-import respx
+import respx2
 
 from wapitiCore.net import Request
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -84,7 +84,7 @@ async def explore(batches, explorer: Explorer = None):
     sent = []
     yielded = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         sent.append(
             {
                 "method": request.method,
@@ -92,9 +92,9 @@ async def explore(batches, explorer: Explorer = None):
                 "body": request.content.decode("utf-8", "replace"),
             }
         )
-        return httpx.Response(200, content=b"ok", headers={"Content-Type": "text/plain"})
+        return httpx2.Response(200, content=b"ok", headers={"Content-Type": "text/plain"})
 
-    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+    with respx2.mock(assert_all_mocked=True, assert_all_called=False) as router:
         router.route(url__startswith=BASE + "/").mock(side_effect=handler)
         router.route(url__startswith=OTHER + "/").mock(side_effect=handler)
         try:
@@ -511,7 +511,7 @@ def fill_intercept_queue(explorer, requests):
     explorer._queue = asyncio.Queue()
     for request in requests:
         response = Response(
-            httpx.Response(200, content=b"ok", headers={"Content-Type": "text/plain"}),
+            httpx2.Response(200, content=b"ok", headers={"Content-Type": "text/plain"}),
             url=request.url,
         )
         explorer._queue.put_nowait((request, response))

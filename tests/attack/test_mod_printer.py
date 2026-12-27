@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock
 
-import httpx
-import respx
+import httpx2
+import respx2
 import pytest
 
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -11,16 +11,16 @@ from wapitiCore.attack.mod_printer import ModulePrinter
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_no_printer_detected_via_html():
-    respx.get("http://printer.local/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/").mock(
+        return_value=httpx2.Response(
             200,
             headers={},
             content="<html><head><title>Unknown Device</title></head><body>No Printer Here</body></html>"
         )
     )
-    respx.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -38,11 +38,11 @@ async def test_no_printer_detected_via_html():
         assert persister.add_payload.call_count == 0
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_hp_model_detection_from_html():
     # Mock the root endpoint with no Server header but model info in HTML
-    respx.get("http://printer.local/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/").mock(
+        return_value=httpx2.Response(
             200,
             headers={},  # No Server header
             content="""
@@ -58,7 +58,7 @@ async def test_hp_model_detection_from_html():
     )
 
     # Block other endpoints with 404
-    respx.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -81,16 +81,16 @@ async def test_hp_model_detection_from_html():
         assert persister.add_payload.call_args_list[0][1]["module"] == "printer"
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_hp_laserjet_detection():
-    respx.get("http://printer.local/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Server": "HP LaserJet 400 M401dne"},
             content="<html><head><title>HP LaserJet 400 M401dne</title></head><body>HP Printer</body></html>"
         )
     )
-    respx.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -113,10 +113,10 @@ async def test_hp_laserjet_detection():
         assert persister.add_payload.call_args_list[0][1]["module"] == "printer"
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_hp_laserjet_detection_with_firmware_version():
-    respx.get("http://printer.local/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Server": "HP LaserJet 400 M401dne"},
             content="<html><head><title>HP LaserJet 400 M401dne</title></head><body>HP Printer</body></html>"
@@ -137,13 +137,13 @@ async def test_hp_laserjet_detection_with_firmware_version():
 	</prdcfgdyn:ProductInformation>
 	</prdcfgdyn2:ProductConfigDyn>"""
 
-    respx.get("http://printer.local/DevMgmt/ProductConfigDyn.xml").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/DevMgmt/ProductConfigDyn.xml").mock(
+        return_value=httpx2.Response(
             200,
             content=xml_content
         )
     )
-    respx.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -166,16 +166,16 @@ async def test_hp_laserjet_detection_with_firmware_version():
         assert persister.add_payload.call_args_list[0][1]["module"] == "printer"
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_epson_l6290_detection():
-    respx.get("http://printer.local/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Server": "EPSON L6290 Series"},
             content="<html><head><title></title></head><body>Home page Printer</body></html>"
         )
     )
-    respx.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -198,18 +198,18 @@ async def test_epson_l6290_detection():
         assert persister.add_payload.call_args_list[0][1]["module"] == "printer"
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_epson_l6290_detection_with_fw_version():
-    respx.get("http://printer.local/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Server": "EPSON L6290 Series"},
             content="<html><head><title></title></head><body>Home page Printer</body></html>"
         )
     )
 
-    respx.get("http://printer.local/PRESENTATION/HTML/TOP/INDEX.html").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/PRESENTATION/HTML/TOP/INDEX.html").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Server": "EPSON L6290 Series"},
             content='<html><head><title></title></head><body><div class="section main-menu-section-nolink clearfix">'
@@ -217,7 +217,7 @@ async def test_epson_l6290_detection_with_fw_version():
                     '</div></body></html>"'
         )
     )
-    respx.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -242,10 +242,10 @@ async def test_epson_l6290_detection_with_fw_version():
 
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_canon_printer_through_html():
-    respx.get("http://printer.local/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Server": "Canon Web Server"},
             content=(
@@ -255,7 +255,7 @@ async def test_canon_printer_through_html():
         )
     )
 
-    respx.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 
@@ -278,17 +278,17 @@ async def test_canon_printer_through_html():
         assert persister.add_payload.call_args_list[0][1]["module"] == "printer"
 
 @pytest.mark.asyncio
-@respx.mock
+@respx2.mock
 async def test_canon_printer_via_headers():
-    respx.get("http://printer.local/").mock(
-        return_value=httpx.Response(
+    respx2.get("http://printer.local/").mock(
+        return_value=httpx2.Response(
             200,
             headers={"Server": "Canon MF633C Caster"},
             content='<html><head><title></title><body>Canon Printer</body></html>'
         )
     )
 
-    respx.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx.Response(404))
+    respx2.get(url__regex=r"http://printer.local/.*?").mock(return_value=httpx2.Response(404))
 
     persister = AsyncMock()
 

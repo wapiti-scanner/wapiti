@@ -1,6 +1,6 @@
 """Unit tests for the HTTP headers passive module.
 
-Every test builds in-memory ``httpx.Response`` objects. The autouse
+Every test builds in-memory ``httpx2.Response`` objects. The autouse
 ``forbid_tcp_connect`` fixture rejects the TCP ``connect`` seam only for the
 duration of a test and pytest's monkeypatch support undoes it afterwards;
 DNS, UDP and other socket APIs are out of scope for this test-local guard.
@@ -8,7 +8,7 @@ DNS, UDP and other socket APIs are out of scope for this test-local guard.
 import socket
 from unittest.mock import MagicMock
 
-import httpx
+import httpx2
 import pytest
 
 from wapitiCore.net import Request, Response
@@ -68,7 +68,7 @@ def create_mock_objects(url: str, headers: dict | list[tuple[str, str]] | None =
         headers = {}
 
     req = Request(path=url, method="GET")
-    resp_obj = httpx.Response(
+    resp_obj = httpx2.Response(
         status_code=200, headers=headers, content=b"<html></html>"
     )
     resp = Response(url=url, response=resp_obj)
@@ -453,7 +453,7 @@ def test_x_frame_options_not_needed_with_frame_ancestors(module, xfo_headers, cs
 def test_x_frame_options_needed_without_effective_frame_ancestors(module, csp_headers, content):
     req = Request(URL_HTTP)
     headers = [("Content-Type", "text/html"), ("X-Content-Type-Options", "nosniff"), *csp_headers]
-    resp = Response(url=URL_HTTP, response=httpx.Response(200, headers=headers, content=content))
+    resp = Response(url=URL_HTTP, response=httpx2.Response(200, headers=headers, content=content))
     vulns = list(module.analyze(req, resp))
     assert [v.info for v in vulns] == [XFRAME_OPTIONS_NOT_SET]
     assert [v.finding_class for v in vulns] == [ClickjackingFinding]
