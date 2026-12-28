@@ -9,6 +9,7 @@ import pytest
 import respx
 import httpx
 
+from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.main.getcookie import args_to_crawlerconfiguration, build_parser, getcookie_main, save_cookies
 from wapitiCore.net.jsoncookie import JsonCookie
 from wapitiCore.net.cookies import headless_cookies_to_cookiejar
@@ -610,3 +611,18 @@ def test_getcookie_explicit_auth_user_wins_over_url_credentials(tmp_path):
     assert args.url == "http://www.example.com/"
     assert configuration.http_credential.username == "alice"
     assert configuration.http_credential.password == "secret"
+
+
+def test_headers_from_args():
+    args = build_parser().parse_args(
+        ["-u", "http://perdu.com/", "-c", "cookies.json", "-H", "X-Name: caf\u00e9: 1", "-H", "ignored", "-A", "\u00e9"]
+    )
+    configuration = args_to_crawlerconfiguration(args)
+    assert configuration.headers == {"X-Name": "caf\u00e9: 1"}
+    assert configuration.user_agent == "\u00e9"
+
+
+def test_non_ascii_header_name_is_refused():
+    args = build_parser().parse_args(["-u", "http://perdu.com/", "-c", "cookies.json", "-H", "\u00e9: 1"])
+    with pytest.raises(InvalidOptionValue, match="-H"):
+        args_to_crawlerconfiguration(args)

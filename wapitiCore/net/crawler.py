@@ -92,6 +92,37 @@ async def drop_cookies_from_request(request):
         pass
 
 
+def header_bytes(text: str) -> bytes:
+    """Bytes of a header given on the command line. httpx only accepts ASCII text, but sends bytes as they are.
+
+    surrogateescape: Python decodes the arguments with it, so bytes which are not UTF-8 are sent as they were typed.
+    """
+    return text.encode("utf-8", "surrogateescape")
+
+
+def raw_header(headers: httpx.Headers, name: str) -> Optional[bytes]:
+    """Value of a header, not decoded: the text given by httpx depends on the other headers."""
+    values = [value for key, value in headers.raw if key.lower() == name.lower().encode()]
+    return b", ".join(values) if values else None
+
+
+def with_raw_header(headers: httpx.Headers, name: str, value: bytes) -> httpx.Headers:
+    """Return a copy of the headers where this one has the given value, at the same place if it was there."""
+    name = name.encode()
+    result = []
+    found = False
+    for key, current in headers.raw:
+        if key.lower() != name.lower():
+            result.append((key, current))
+        elif not found:
+            result.append((name, value))
+            found = True
+
+    if not found:
+        result.append((name, value))
+    return httpx.Headers(result)
+
+
 # Headers to send to a given host (AsyncCrawler.headers_for_host): those of the operator only go to the scope
 HeadersForHost = Callable[[str], httpx.Headers]
 
@@ -158,9 +189,10 @@ class OperatorHeadersGuard:
     """
 
     def __init__(self, operator_headers: dict, default_headers: dict, is_allowed: Callable[[str], bool]):
-        # Lowercase name -> (name as given, value): the case of the names is kept on the wire
-        self._operator = {name.lower(): (name, value) for name, value in operator_headers.items()}
-        self._defaults = {name.lower(): (name, value) for name, value in default_headers.items()}
+        # Lowercase name -> (name as given, value): the case of the names is kept on the wire.
+        # The values are compared as bytes: a difference of decoding would send the secrets to another host.
+        self._operator = {name.lower(): (name, header_bytes(value)) for name, value in operator_headers.items()}
+        self._defaults = {name.lower(): (name, header_bytes(value)) for name, value in default_headers.items()}
         self.is_allowed = is_allowed
         # Cookie jar of the client, set once the client exists
         self.cookies: Optional[httpx.Cookies] = None
@@ -170,7 +202,7 @@ class OperatorHeadersGuard:
         headers = httpx.Headers(headers)
         for lower_name in self._operator:
             if lower_name in self._defaults:
-                headers[self._defaults[lower_name][0]] = self._defaults[lower_name][1]
+                headers = with_raw_header(headers, *self._defaults[lower_name])
             else:
                 headers.pop(lower_name, None)
         return headers
@@ -183,17 +215,17 @@ class OperatorHeadersGuard:
 
     def _restore(self, request: httpx.Request):
         for lower_name, (name, value) in self._operator.items():
-            current = request.headers.get(lower_name)
+            current = raw_header(request.headers, lower_name)
             if lower_name == "cookie":
                 # As always, the operator's Cookie header replaces the cookies of the jar on the target
                 if current != value:
-                    request.headers[name] = value
+                    request.headers = with_raw_header(request.headers, name, value)
             elif current is None or (lower_name in self._defaults and current == self._defaults[lower_name][1]):
-                request.headers[name] = value
+                request.headers = with_raw_header(request.headers, name, value)
 
     def _withhold(self, request: httpx.Request):
         for lower_name, (_, value) in self._operator.items():
-            if request.headers.get(lower_name) != value:
+            if raw_header(request.headers, lower_name) != value:
                 continue
 
             if lower_name == "cookie":
@@ -202,8 +234,7 @@ class OperatorHeadersGuard:
                 if self.cookies is not None:
                     self.cookies.set_cookie_header(request)
             elif lower_name in self._defaults:
-                default_name, default_value = self._defaults[lower_name]
-                request.headers[default_name] = default_value
+                request.headers = with_raw_header(request.headers, *self._defaults[lower_name])
             else:
                 del request.headers[lower_name]
 
@@ -322,7 +353,7 @@ class AsyncCrawler:
 
         client = httpx.AsyncClient(
             auth=auth,
-            headers=headers,
+            headers={header_bytes(name): header_bytes(value) for name, value in headers.items()},
             cookies=configuration.cookies,
             verify=ssl_context,
             proxy=cls._fix_proxy_url(configuration.proxy),
@@ -330,6 +361,8 @@ class AsyncCrawler:
             event_hooks={"request": request_hooks} if request_hooks else None,
         )
 
+        # httpx remembers the encoding of its own headers (ASCII) and couldn't read ours: let it detect it again
+        client.headers.encoding = None
         client.max_redirects = 5
         crawler = cls(
             configuration.base_request,

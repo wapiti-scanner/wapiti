@@ -237,3 +237,34 @@ async def test_public_headers_leave_out_the_operator_headers():
         assert "x-api-key" not in public_headers
         assert public_headers["user-agent"] == "Wapiti test"
         assert crawler.headers["x-api-key"] == "target-key"
+
+
+@pytest.mark.parametrize("value", ["cl\u00e9", b"cl\xe9".decode("utf-8", "surrogateescape")])
+@respx.mock
+@pytest.mark.asyncio
+async def test_non_ascii_operator_headers_stay_on_the_target(value):
+    """target -> other host -> target: the other host gets none of the values, they are back on the target"""
+    raw_value = value.encode("utf-8", "surrogateescape")
+    first = respx.get("http://perdu.com/app/").mock(
+        return_value=httpx.Response(302, headers={"Location": "https://other.example/"})
+    )
+    other = respx.get("https://other.example/").mock(
+        return_value=httpx.Response(302, headers={"Location": "http://perdu.com/app/back"})
+    )
+    back = respx.get("http://perdu.com/app/back").mock(return_value=httpx.Response(200))
+    config = configuration()
+    config.headers = {"X-Api-Key": value, "User-Agent": value, "Cookie": value}
+    async with AsyncCrawler.with_configuration(config) as crawler:
+        await crawler.async_get(
+            Request("http://perdu.com/app/"), follow_redirects=True, allow_offsite_redirects=True
+        )
+        assert raw_value not in [value for _, value in crawler.headers_for_host("other.example").raw]
+
+    names = {b"x-api-key", b"user-agent", b"cookie"}
+    for route in (first, back):
+        sent = {name.lower(): value for name, value in route.calls.last.request.headers.raw}
+        assert {name: sent.get(name) for name in names} == dict.fromkeys(names, raw_value)
+
+    sent = {name.lower(): value for name, value in other.calls.last.request.headers.raw}
+    assert raw_value not in sent.values()
+    assert sent[b"user-agent"] == b"Wapiti test"

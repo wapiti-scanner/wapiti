@@ -202,6 +202,39 @@ async def test_non_ascii_header_is_sent_byte_for_byte():
 
 
 @pytest.mark.asyncio
+async def test_non_ascii_operator_headers_are_sent_byte_for_byte():
+    """The values of -H, -A and -C: Python decodes the bytes which are not UTF-8 with surrogateescape"""
+    headers = {
+        "X-City": "Orl\u00e9ans",
+        "X-Latin": b"Orl\xe9ans".decode("utf-8", "surrogateescape"),
+        "User-Agent": "\u65e5\u672c",
+        "Cookie": "a=\u00e9",
+    }
+    expected = [
+        b"X-City: Orl\xc3\xa9ans",
+        b"X-Latin: Orl\xe9ans",
+        b"User-Agent: \xe6\x97\xa5\xe6\x9c\xac",
+        b"Cookie: a=\xc3\xa9",
+    ]
+    async with RecordingServer() as server:
+        root = f"http://127.0.0.1:{server.port}"
+        async with _crawler(root, headers=headers) as crawler:
+            await crawler.async_send(Request(f"{root}/a"))
+            await crawler.async_send(Request(f"{root}/b", post_params=[["x", "y"]]))
+            await crawler.async_send(Request(f"{root}/redirect"), follow_redirects=True)
+            # Attack modules replace some headers
+            await crawler.async_send(Request(f"{root}/c"), headers={"User-Agent": "payload"})
+
+        assert len(server.heads) == 5
+        for head in server.heads[:4]:
+            lines = head.split(b"\r\n")
+            assert [line for line in expected if lines.count(line) != 1] == []
+            assert head.lower().count(b"\r\nuser-agent:") == 1
+        assert b"\r\nUser-Agent: payload\r\n" in server.heads[4]
+        assert expected[1] in server.heads[4]
+
+
+@pytest.mark.asyncio
 async def test_followed_redirect_is_sent_to_its_own_target():
     async with RecordingServer() as server:
         root = f"http://127.0.0.1:{server.port}"
