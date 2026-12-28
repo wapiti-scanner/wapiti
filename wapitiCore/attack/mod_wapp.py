@@ -17,6 +17,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import json
+import lzma
 import os
 import asyncio
 import shutil
@@ -147,6 +148,24 @@ def get_tests(data: dict):
         yield tests
 
 
+def _is_valid_cve_data(content: bytes) -> bool:
+    try:
+        cves = json.loads(lzma.decompress(content))
+    except (lzma.LZMAError, ValueError, RecursionError):
+        return False
+
+    # An empty list would silently remove all the findings
+    return isinstance(cves, list) and bool(cves) and all(isinstance(cve, dict) and "id" in cve for cve in cves)
+
+
+def _is_valid_cve_file(file_path: str) -> bool:
+    if not os.path.isfile(file_path):
+        return False
+
+    with open(file_path, "rb") as file:
+        return _is_valid_cve_data(file.read())
+
+
 class ModuleWapp(Attack):
     """
     Identify web technologies used by the web server using Wappalyzer database.
@@ -199,8 +218,15 @@ class ModuleWapp(Attack):
 
     async def update_nvd(self):
         """Update NVD archives from GitHub releases."""
+        try:
+            # Cached: without this, an unreachable API would be tried again for each software
+            await self.get_nvd_release_data()
+        except RequestError as exception:
+            logging.error("Could not fetch wapiti-scanner/nvd-web-cves CVE index: %s", exception)
+            return
+
         for software_name in SUPPORTED_SOFTWARES:
-            await self.download_latest_release_asset(software_name, self.user_config_dir)
+            await self.download_latest_release_asset(software_name, self.user_config_dir, refresh=True)
 
     async def update_wappalyzer(self):
         """Update the Wappalizer from the web and load the patterns."""
@@ -586,12 +612,16 @@ class ModuleWapp(Attack):
         self._nvd_release_data = data if isinstance(data, dict) else {}
         return self._nvd_release_data
 
-    async def download_latest_release_asset(self, software_name: str, dest_folder: str) -> bool:
+    async def download_latest_release_asset(self, software_name: str, dest_folder: str, refresh: bool = False) -> bool:
+        """Download the CVE data of a software. A valid existing file is kept, unless refresh is set.
+
+        Returns False if the download was needed and failed."""
         # Ensure the destination folder exists
         os.makedirs(os.path.join(dest_folder, CVE_DIRECTORY), exist_ok=True)
         file_name = software_name.lower().replace(".", "").replace("-", "") + ".json.xz"
         file_path = os.path.join(dest_folder, CVE_DIRECTORY, file_name)
-        if os.path.isfile(file_path):
+        # Previous versions saved error pages as CVE data
+        if not refresh and _is_valid_cve_file(file_path):
             return True
 
         log_blue(f"Downloading CVE data for {software_name}")
@@ -621,8 +651,15 @@ class ModuleWapp(Attack):
             logging.error("Could not fetch CVE data for %s: %s", software_name, exception)
             return False
 
-        # Save the downloaded content to the file
-        with open(file_path, "wb") as file:
+        if download_response.status != 200 or not _is_valid_cve_data(download_response.bytes):
+            logging.error(
+                "Invalid CVE data received for %s (HTTP status %s)", software_name, download_response.status
+            )
+            return False
+
+        # Written next to the file then renamed, so that a failed write doesn't leave truncated data
+        with open(file_path + ".tmp", "wb") as file:
             file.write(download_response.bytes)
+        os.replace(file_path + ".tmp", file_path)
 
         return True

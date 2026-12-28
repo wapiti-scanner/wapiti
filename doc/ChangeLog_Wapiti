@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: --update now really updates the CVE data of the wapp module: a file already present was never replaced, so the vulnerabilities published since the first download were missed. Run wapiti --update -m wapp to get the current data. The existing file is kept when the download fails, and an error page is no longer saved as CVE data: the wapp module crashed when reading it. Such a file is now downloaded again
     Fixes: the headless crawler (--headless) no longer loses the pages whose response, or request, has a non-ASCII header: such a page was neither reported as found nor attacked
     Fixes: the nikto module no longer replaces its database with an empty one when the download fails (when GitHub answers with an error page for example): the module found nothing during this scan, without an error message, then crashed at each following scan. The current database is now kept, and an empty one is downloaded again
     Fixes: a Swagger file (--swagger) with a non-ASCII value (é) in a header parameter no longer makes the import of the whole file fail: the value is sent encoded in UTF-8
