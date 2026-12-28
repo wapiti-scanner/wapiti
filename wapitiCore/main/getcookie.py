@@ -22,7 +22,7 @@ from getpass import getpass
 from http.cookiejar import CookieJar
 import mimetypes
 import os
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 from urllib.parse import urlunparse
 import argparse
 import sys
@@ -75,6 +75,8 @@ def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
 
 # Fields the operator is not asked about: their value is the one of the page (a CSRF token for example)
 SILENT_FIELD_TYPES = {"hidden", "submit", "image"}
+# Only one button is pressed: when several share a name, the first one is kept
+BUTTON_FIELD_TYPES = {"submit", "button_submit"}
 # Fields whose value only comes from the page or the operator: no made-up value is ever proposed
 TYPED_FIELD_TYPES = {
     "text", "password", "email", "search", "tel", "url", "number", "textarea",
@@ -108,6 +110,10 @@ def ask_field_value(field: HtmlFormField) -> Any:
         return os.path.basename(path), content, mimetypes.guess_type(path)[0] or "application/octet-stream"
 
     default = default_field_value(field)
+    if field.tag_type == "checkbox":
+        answer = input(escape_control_chars(f"{field.name} ({default}, n to leave the box unchecked) : "))
+        return None if answer.strip().lower() == "n" else answer or default
+
     choices = ""
     if field.tag_type in ("radio", "select") and isinstance(field.value, list):
         choices = f" [{' | '.join(field.value)}]"
@@ -117,14 +123,10 @@ def ask_field_value(field: HtmlFormField) -> Any:
     return ask(escape_control_chars(prompt)) or default
 
 
-def form_to_request(form: HtmlForm, values: Dict[str, Any]) -> Request:
-    """Build the request a browser would send for form filled with values (field name to value)."""
+def form_to_request(form: HtmlForm, values: List[Tuple[HtmlFormField, Any]]) -> Request:
+    """Build the request a browser would send for form filled with values (one per field: names can be shared)."""
     get_params, post_params, file_params = [], [], []
-    for field in form.fields:
-        if field.name not in values:
-            continue
-
-        value = values[field.name]
+    for field, value in values:
         if field.tag_type == "file" and form.method == "POST" and "multipart" in form.enctype:
             file_params.append([field.name, value])
             continue
@@ -192,10 +194,16 @@ async def interactive_login(
     print("Please enter values for the following form (empty answer keeps the value in brackets): ")
     print(f"url = {escape_control_chars(form.action)}")
 
-    values = {}
+    values = []
+    button_names = set()
     for field in form.fields:
-        if get_input_field_value(field) is None or field.name in values:
+        if get_input_field_value(field) is None:
             continue
+
+        if field.tag_type in BUTTON_FIELD_TYPES:
+            if field.name in button_names:
+                continue
+            button_names.add(field.name)
 
         if field.tag_type in SILENT_FIELD_TYPES:
             value = default_field_value(field)
@@ -203,7 +211,7 @@ async def interactive_login(
             value = ask_field_value(field)
 
         if value is not None:
-            values[field.name] = value
+            values.append((field, value))
 
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         # Interactive tool, the operator picked the form: follow the login wherever it goes

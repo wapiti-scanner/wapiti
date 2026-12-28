@@ -1,4 +1,5 @@
 Unreleased
+    Wapiti-getcookie: the fields of a form sharing the same name are asked one by one, and a checkbox ("remember me") can be left unchecked by answering n
     Fixes: the fields of a form sharing the same name (id[], a checkbox doubled by a hidden field) are now sent with their own value: all of them received the value of the last one
     Fixes: the takeover module no longer crashes on a CNAME or NS record holding a character such as [: the target could use one to hide its other records
     Fixes: -H, -A and -C accept values holding non-ASCII characters, sent as they were typed, instead of crashing

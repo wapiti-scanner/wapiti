@@ -2,7 +2,7 @@ from http.cookiejar import Cookie, CookieJar
 from tempfile import NamedTemporaryFile
 import json
 import urllib.request
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlparse
 from unittest.mock import patch
 
 import pytest
@@ -10,9 +10,14 @@ import respx
 import httpx
 
 from wapitiCore.controller.exceptions import InvalidOptionValue
-from wapitiCore.main.getcookie import args_to_crawlerconfiguration, build_parser, getcookie_main, save_cookies
+from wapitiCore.main.getcookie import args_to_crawlerconfiguration, build_parser, getcookie_main, interactive_login, \
+    save_cookies
+from wapitiCore.net import Request
+from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.jsoncookie import JsonCookie
 from wapitiCore.net.cookies import headless_cookies_to_cookiejar
+
+REMEMBER_ME = '<input type="hidden" name="remember" value="0"><input type="checkbox" name="remember" value="1">'
 
 
 @pytest.mark.asyncio
@@ -626,3 +631,40 @@ def test_non_ascii_header_name_is_refused():
     args = build_parser().parse_args(["-u", "http://perdu.com/", "-c", "cookies.json", "-H", "\u00e9: 1"])
     with pytest.raises(InvalidOptionValue, match="-H"):
         args_to_crawlerconfiguration(args)
+
+
+@pytest.mark.parametrize(
+    "fields, answers, sent",
+    [
+        # One question for each visible field
+        ('<input name="code[]"><input name="code[]">', ["1", "2"], [["code[]", "1"], ["code[]", "2"]]),
+        # The hidden field doubling a checkbox does not hide it
+        (REMEMBER_ME, [""], [["remember", "0"], ["remember", "1"]]),
+        (REMEMBER_ME, ["n"], [["remember", "0"]]),
+        (REMEMBER_ME, ["N "], [["remember", "0"]]),
+        (REMEMBER_ME, ["yes"], [["remember", "0"], ["remember", "yes"]]),
+        # "n" is only special for a checkbox
+        ('<input name="user">', ["n"], [["user", "n"]]),
+        # Two hidden fields keep their own value, without any question
+        (
+            '<input type="hidden" name="id[]" value="1"><input type="hidden" name="id[]" value="2">',
+            [], [["id[]", "1"], ["id[]", "2"]],
+        ),
+        # A single button is pressed
+        (
+            '<input type="submit" name="go" value="Login"><input type="submit" name="go" value="Cancel">',
+            [], [["go", "Login"]],
+        ),
+        ('<button name="go" value="Login"></button><button name="go" value="Cancel"></button>', [""], [["go", "Login"]]),
+    ],
+)
+@respx.mock
+@pytest.mark.asyncio
+async def test_interactive_login_with_fields_sharing_a_name(fields, answers, sent):
+    route = respx.post("http://perdu.com/login").mock(return_value=httpx.Response(200))
+    page = f'<form method="POST" action="/login">{fields}</form>'
+    with patch("builtins.input", side_effect=["0", *answers]) as mock_input:
+        await interactive_login(CrawlerConfiguration(Request("http://perdu.com/")), page, "http://perdu.com/")
+
+    assert mock_input.call_count == 1 + len(answers)
+    assert [list(pair) for pair in parse_qsl(route.calls.last.request.content.decode())] == sent
