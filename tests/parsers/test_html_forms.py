@@ -333,3 +333,23 @@ def test_fields_sharing_a_name_keep_their_own_value():
     request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
 
     assert request.post_params == [["remember", "0"], ["remember", "1"], ["id[]", "10"], ["id[]", "20"]]
+
+
+@pytest.mark.parametrize(
+    "buttons, expected",
+    [
+        ('<button name="login">Sign in</button>', [["login", ""]]),
+        ('<button type="submit" name="do" value="login">Sign in</button><button name="do" value="reset">R</button>',
+         [["do", "login"]]),
+        ('<button type="button" name="show">Show</button><button name="login" value="1">Sign in</button>',
+         [["login", "1"]]),
+        # The form is submitted by its first submit button: the next one is not sent
+        ('<input type="submit" value="Sign in"><button name="register">Register</button>', []),
+    ],
+)
+def test_login_form_sends_its_submit_button(buttons, expected):
+    """Servers often check which button was used, as with PHP isset($_POST['login'])."""
+    body = f'<form action="/login" method="POST">{USER_FIELD}{PASSWORD_FIELD}{buttons}</form>'
+    login_form, _, _ = Html(body, LOGIN_URL).find_login_form()
+
+    assert login_form.post_params == [["username", "u1"], ["password", "p1"]] + expected
