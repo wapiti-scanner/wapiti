@@ -294,6 +294,20 @@ class TestInterceptingExplorer:
         assert flow.response.streamed is False
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", ["Orl\u00e9ans".encode("utf-8"), "Orl\u00e9ans".encode("latin-1")])
+    async def test_mitm_flow_addon_non_ascii_headers(self, value):
+        """A page must not be lost because of a header which is not ASCII, in the request or in the response"""
+        queue = asyncio.Queue()
+        flow = Flow(make_request("GET", "http://example.com/page", headers={b"X-City": value}))
+        flow.response = make_response(200, b"<html></html>", {"Content-Type": "text/html", b"X-Author": value})
+
+        await make_addon(queue).response(flow)
+
+        request, response = queue.get_nowait()
+        assert (b"X-City", value) in request.headers.raw
+        assert (b"X-Author", value) in response.headers.raw
+
+    @pytest.mark.asyncio
     async def test_mitm_flow_addon_media_type_case(self, flow):
         # A media type is case-insensitive
         queue = asyncio.Queue()
