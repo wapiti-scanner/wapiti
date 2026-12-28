@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 import respx
+from httpx import ConnectTimeout, RequestError
 
 from wapitiCore.attack.active_scanner import (
     ActiveScanner,
@@ -18,6 +19,7 @@ from wapitiCore.attack.active_scanner import (
 )
 from wapitiCore.attack.attack import Attack, AttackProtocol
 from wapitiCore.attack.passive_scanner import PassiveScanner
+from wapitiCore.controller.exceptions import InvalidOptionValue, UpdateError
 from wapitiCore.controller.wapiti import Wapiti
 from wapitiCore.net import Request, Response
 from wapitiCore.net.classes import CrawlerConfiguration, HttpCredential
@@ -373,24 +375,67 @@ def test_load_attack_modules_broken_module(
     )
 
 
+def _updatable_modules(**updates):
+    """Fake import_module: each module only has an update method, with the given side effect"""
+    def fake_import(path):
+        name = path.rsplit("mod_", 1)[1]
+        class_name = f"Module{name.capitalize()}"
+        class_ = type(class_name, (), {"__init__": lambda *args: None, "update": updates[name]})
+        return types.SimpleNamespace(**{class_name: class_})
+    return fake_import
+
+
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        (UpdateError("HTTP 429"), "HTTP 429"),
+        (RequestError("unreachable"), "unreachable"),
+        # Some network errors have no message
+        (ConnectTimeout(""), "ConnectTimeout"),
+        (ValueError("not a database"), "not a database"),
+        (OSError(28, "No space left on device"), "No space left on device"),
+        (InvalidOptionValue("--wapp-url", "htp:/perdu"), "Invalid argument for option --wapp-url : htp:/perdu"),
+    ],
+)
 @pytest.mark.asyncio
-@patch("wapitiCore.attack.active_scanner.import_module")
-@patch("wapitiCore.main.log.logging.error")
-async def test_update_raises_error_from_module(mock_log_error, mock_import_module):
-    """Ensure errors inside module.update bubble up."""
-    fake_module = types.SimpleNamespace()
-    fake_module.ModuleFoo = lambda *args, **kwargs: types.SimpleNamespace(
-        name="foo", update=AsyncMock(side_effect=ValueError("boom"))
-    )
-    mock_import_module.return_value = fake_module
+async def test_failed_update_is_reported(error, message, caplog):
+    """The failure is shown without traceback, and the next modules are still updated."""
+    foo, bar = AsyncMock(side_effect=error), AsyncMock()
+    scanner = ActiveScanner(MagicMock(), CrawlerConfiguration(Request("http://example.com/")))
+    with (
+        patch("wapitiCore.attack.active_scanner.import_module", side_effect=_updatable_modules(foo=foo, bar=bar)),
+        patch("wapitiCore.attack.active_scanner.log_green") as mock_log_green,
+    ):
+        assert await scanner.update("foo,bar") is False
 
-    persister = MagicMock()
+    assert "Update of module foo failed: " in caplog.text
+    assert message in caplog.text
+    assert "Traceback" not in caplog.text
+    bar.assert_awaited_once()
+    # Only for bar
+    mock_log_green.assert_called_once_with("Update done.")
+
+
+@pytest.mark.parametrize("module_name", ["nikto", "htp", "wapp"])
+@pytest.mark.asyncio
+async def test_config_directory_cannot_be_created(tmp_path, module_name, caplog):
+    # The parent is a file
+    (tmp_path / "file").touch()
     scanner = ActiveScanner(
-        persister, CrawlerConfiguration(Request("http://example.com/"))
+        MagicMock(CONFIG_DIR=str(tmp_path / "file" / "config")),
+        CrawlerConfiguration(Request("http://example.com/")),
     )
+    assert await scanner.update(module_name) is False
+    assert f"Update of module {module_name} failed: " in caplog.text
 
-    await scanner.update("foo")
-    mock_log_error.assert_called_with("[!] Module %s seems broken and will be skipped", "foo", exc_info=True)
+
+@pytest.mark.asyncio
+async def test_unexpected_update_error_is_not_hidden():
+    scanner = ActiveScanner(MagicMock(), CrawlerConfiguration(Request("http://example.com/")))
+    foo = AsyncMock(side_effect=AttributeError("bug"))
+    with patch("wapitiCore.attack.active_scanner.import_module", side_effect=_updatable_modules(foo=foo)):
+        with pytest.raises(AttributeError):
+            await scanner.update("foo")
 
 
 @pytest.mark.asyncio
@@ -398,16 +443,12 @@ async def test_update_raises_error_from_module(mock_log_error, mock_import_modul
 async def test_update_success(mock_import_module):
     """Ensure update() calls module.update when available."""
     fake_update = AsyncMock()
-    fake_module = types.SimpleNamespace()
-    fake_module.ModuleFoo = lambda *a, **k: types.SimpleNamespace(
-        name="foo", update=fake_update
-    )
-    mock_import_module.return_value = fake_module
+    mock_import_module.side_effect = _updatable_modules(foo=fake_update)
 
     scanner = ActiveScanner(
         MagicMock(), CrawlerConfiguration(Request("http://example.com/"))
     )
-    await scanner.update("foo")
+    assert await scanner.update("foo") is True
 
     fake_update.assert_awaited()
 

@@ -14,7 +14,7 @@ from uuid import uuid1
 from httpx import RequestError, InvalidURL, __version__ as httpx_version
 
 from wapitiCore import WAPITI_VERSION
-from wapitiCore.controller.exceptions import InvalidOptionValue
+from wapitiCore.controller.exceptions import InvalidOptionValue, UpdateError
 from wapitiCore.main.log import logging, log_green, log_blue, log_yellow
 from wapitiCore.attack.attack import Attack, AttackProtocol
 from wapitiCore.attack.modules.core import all_modules, ModuleActivationSettings
@@ -200,36 +200,40 @@ class ActiveScanner:
 
         return sorted(modules, key=attrgetter("PRIORITY"))
 
-    async def update(self, requested_modules: str = "all"):
-        """Update modules that implement an update method"""
+    async def update(self, requested_modules: str = "all") -> bool:
+        """Update modules that implement an update method. Returns False if at least one update failed."""
+        success = True
         modules = all_modules if (not requested_modules or requested_modules == "all") else requested_modules.split(",")
 
         async with AsyncCrawler.with_configuration(self.crawler_configuration) as crawler:
             for mod_name in modules:
                 try:
                     mod = import_module("wapitiCore.attack.mod_" + mod_name)
-                    class_name = module_to_class_name(mod_name)
-                    class_instance = getattr(mod, class_name)(
+                except ImportError:
+                    continue
+
+                class_ = getattr(mod, module_to_class_name(mod_name))
+                if not hasattr(class_, "update"):
+                    continue
+
+                logging.info("Updating module %s", mod_name)
+                try:
+                    # Creating the module can fail too: it creates the config directory
+                    class_instance = class_(
                         crawler,
                         self.persister,
                         self.attack_options,
                         self.crawler_configuration,
                     )
-                    if hasattr(class_instance, "update"):
-                        logging.info("Updating module %s", mod_name)
-                        try:
-                            await class_instance.update()
-                            log_green("Update done.")
-                        except (RequestError, InvalidOptionValue, ValueError) as exception:
-                            logging.error(exception)
-                            raise
+                    await class_instance.update()
+                except (UpdateError, RequestError, InvalidOptionValue, ValueError, OSError) as exception:
+                    # Failures the modules expect. Anything else is a bug, and must not be hidden.
+                    logging.error("[!] Update of module %s failed: %s", mod_name, str(exception) or repr(exception))
+                    success = False
+                else:
+                    log_green("Update done.")
 
-                except ImportError:
-                    continue
-                except Exception:  # pylint: disable=broad-except
-                    # Catch every possible exception and print it
-                    logging.exception("[!] Module %s seems broken and will be skipped", mod_name)
-                    continue
+        return success
 
     async def load_resources_for_module(self, module: Attack) -> AsyncIterator[Tuple[Request, Response]]:
         """

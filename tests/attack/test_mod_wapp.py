@@ -12,7 +12,7 @@ import pytest
 import respx
 
 from wapitiCore.attack.mod_wapp import ModuleWapp, CVE_DIRECTORY, SUPPORTED_SOFTWARES
-from wapitiCore.controller.exceptions import InvalidOptionValue
+from wapitiCore.controller.exceptions import InvalidOptionValue, UpdateError
 from wapitiCore.language.vulnerability import INFO_LEVEL, HIGH_LEVEL, MEDIUM_LEVEL
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -1326,8 +1326,10 @@ async def test_get_vulnerabilities():
         httpx.Response(200, json={"assets": [{"name": "apache.json.xz", "browser_download_url": "https://perdu.com/"}]}),
         # The API of GitHub limits the number of requests per IP address
         httpx.Response(403, json={"message": "API rate limit exceeded"}),
+        httpx.Response(200, json={"assets": None}),
+        httpx.Response(200, json={"assets": ["wordpress.json.xz", {}, {"name": "wordpress.json.xz"}]}),
     ],
-    ids=["other-software", "rate-limit"],
+    ids=["other-software", "rate-limit", "no-assets", "malformed-assets"],
 )
 @pytest.mark.asyncio
 @respx.mock
@@ -1484,6 +1486,61 @@ async def test_failed_write_keeps_the_current_cve_data(tmp_path):
     assert cve_file.read_bytes() == _cve_data("old")
 
 
+async def _update_wapp(config_dir, **options):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(config_dir)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        await ModuleWapp(crawler, persister, {"timeout": 10, "level": 2, **options}, crawler_configuration).update()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_update_tells_which_cve_data_failed(tmp_path):
+    # The release only has the file of WordPress
+    _mock_cve_release(return_value=httpx.Response(200, content=_cve_data("new")))
+
+    with patch.object(ModuleWapp, "update_wappalyzer"):
+        with pytest.raises(UpdateError) as exc_info:
+            await _update_wapp(tmp_path)
+
+    assert "drupal" in str(exc_info.value)
+    assert "wordpress" not in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_update_fails_on_missing_wappalyzer_file(tmp_path):
+    respx.get(url__regex=r"http://perdu.com/src/technologies/.*").mock(return_value=httpx.Response(200, json={}))
+    respx.get("http://perdu.com/src/groups.json").mock(return_value=httpx.Response(200, json={"1": {}}))
+    respx.get("http://perdu.com/src/categories.json").mock(return_value=httpx.Response(404))
+
+    with patch.object(ModuleWapp, "update_nvd"):
+        with pytest.raises(ValueError, match="Non-200 status code for http://perdu.com/src/categories.json"):
+            await _update_wapp(tmp_path, wapp_url="http://perdu.com/")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_unwritable_wappalyzer_database(tmp_path, caplog):
+    respx.get(url__regex=r"http://perdu.com/.*").mock(return_value=httpx.Response(200, json={"1": {}}))
+    # Can't be written: it is a directory
+    (tmp_path / ModuleWapp.WAPP_TECHNOLOGIES).mkdir()
+
+    with patch.object(ModuleWapp, "update_nvd"):
+        with pytest.raises(UpdateError, match="Error writing wapp database"):
+            await _update_wapp(tmp_path, wapp_url="http://perdu.com/")
+
+    # A scan goes on without the module
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        options = {"timeout": 10, "level": 2, "wapp_url": "http://perdu.com/"}
+        await ModuleWapp(crawler, persister, options, crawler_configuration).attack(Request("http://perdu.com/"))
+    assert "Error writing wapp database" in caplog.text
+
+
 @pytest.mark.asyncio
 @respx.mock
 async def test_update_stops_when_the_cve_index_is_unreachable(tmp_path, caplog):
@@ -1491,12 +1548,35 @@ async def test_update_stops_when_the_cve_index_is_unreachable(tmp_path, caplog):
         side_effect=httpx.ConnectError("Connection refused")
     )
 
-    persister = AsyncMock()
-    persister.CONFIG_DIR = str(tmp_path)
-    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
-    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
-        await ModuleWapp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration).update_nvd()
+    with patch.object(ModuleWapp, "update_wappalyzer") as mock_update_wappalyzer:
+        with pytest.raises(UpdateError, match="Could not fetch wapiti-scanner/nvd-web-cves CVE index"):
+            await _update_wapp(tmp_path)
 
+    # The other database is still updated
+    mock_update_wappalyzer.assert_awaited_once()
     # Not one attempt per software: the crawler already tries again by itself
     assert release.call_count < len(SUPPORTED_SOFTWARES)
     assert caplog.text.count("Could not fetch") == 1
+
+
+@pytest.mark.asyncio
+async def test_wapp_dir_with_a_list(tmp_path):
+    (tmp_path / "wapp" / "technologies").mkdir(parents=True)
+    (tmp_path / "wapp" / "technologies" / "a.json").write_text("[1, 2]", encoding="utf-8")
+
+    with patch.object(ModuleWapp, "update_nvd"):
+        with pytest.raises(ValueError, match="Something went wrong with files"):
+            await _update_wapp(tmp_path / "config", wapp_dir=str(tmp_path / "wapp"))
+
+
+@pytest.mark.asyncio
+async def test_unwritable_cve_directory(tmp_path):
+    with (
+        patch.object(ModuleWapp, "update_nvd", side_effect=PermissionError(13, "Permission denied")),
+        patch.object(ModuleWapp, "update_wappalyzer") as mock_update_wappalyzer,
+        pytest.raises(PermissionError),
+    ):
+        await _update_wapp(tmp_path)
+
+    # The other database is still updated
+    mock_update_wappalyzer.assert_awaited_once()

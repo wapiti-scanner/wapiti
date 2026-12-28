@@ -27,7 +27,8 @@ from typing import Dict, List, Tuple, Optional
 from itertools import chain
 
 from httpx import RequestError
-from wapitiCore.attack.attack import Attack
+from wapitiCore.attack.attack import Attack, valid_release_assets
+from wapitiCore.controller.exceptions import UpdateError
 from wapitiCore.definitions.fingerprint_webserver import WebServerVersionDisclosureFinding
 from wapitiCore.main.log import log_blue, logging
 from wapitiCore.net.response import Response
@@ -86,8 +87,9 @@ class ModuleHtp(Attack):
             await self._build_htp_database(
                 os.path.join(self.user_config_dir, self.HTP_DATABASE)
             )
-        except (IOError, ValueError) as exception:
-            logging.error("Error downloading htp database: %s", exception)
+        except (IOError, ValueError, sqlite3.Error) as exception:
+            # HTTP error, unexpected release content or unwritable config directory
+            raise UpdateError(f"Error downloading htp database: {exception}") from exception
 
     async def must_attack(self, request: Request, response: Optional[Response] = None):
         if self.finished or request.method == "POST":
@@ -274,8 +276,8 @@ class ModuleHtp(Attack):
         release = await self._fetch_json(self.HTP_RELEASE_API_URL)
         urls = [
             asset["browser_download_url"]
-            for asset in release.get("assets", [])
-            if asset.get("name", "").endswith(self.HTP_ASSET_SUFFIX)
+            for asset in valid_release_assets(release)
+            if asset["name"].endswith(self.HTP_ASSET_SUFFIX)
         ]
 
         if not urls:
@@ -324,7 +326,13 @@ class ModuleHtp(Attack):
     @staticmethod
     def _insert_technology(db: sqlite3.Connection, technology: str, hash_file: dict):
         """Fill the three tables from one technology JSON file (HashThePlanet format_version 2)."""
-        versions = hash_file.get("_meta", {}).get("sorted_versions", [])
+        meta, files = hash_file.get("_meta", {}), hash_file.get("files", {})
+        if not isinstance(meta, dict) or not isinstance(files, dict) or \
+                not isinstance(meta.get("sorted_versions", []), list) or \
+                not all(isinstance(hashes, dict) for hashes in files.values()):
+            raise ValueError(f"Unexpected content in the hash file of {technology}")
+
+        versions = meta.get("sorted_versions", [])
         # Version rows are read back in insertion order (rowid), so keep the sorted order of the file
         db.executemany(
             "INSERT INTO Version (technology, version) VALUES (?, ?)",
@@ -332,7 +340,7 @@ class ModuleHtp(Attack):
         )
 
         hash_rows = []
-        for path, hashes in hash_file.get("files", {}).items():
+        for path, hashes in files.items():
             db.execute("INSERT INTO File (path) VALUES (?)", (path,))
             for file_hash, file_versions in hashes.items():
                 # The reader decodes this column twice (json.loads(json.loads(...))), so encode it twice
@@ -365,9 +373,8 @@ class ModuleHtp(Attack):
         logging.info("Downloading from the web...")
         try:
             await self.update()
-        except (RequestError, sqlite3.Error, KeyError) as exception:
-            # Network error, unwritable config directory or unexpected release content
-            logging.error("Error downloading htp database: %s", exception)
+        except (RequestError, UpdateError) as exception:
+            logging.error("[!] Update of module htp failed: %s", exception)
         # A failed download leaves the previous file (if any) as it was
         return self._is_database_usable(htp_database_path)
 

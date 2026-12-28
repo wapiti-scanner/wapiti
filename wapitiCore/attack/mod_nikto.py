@@ -29,6 +29,7 @@ from httpx import RequestError
 from wapitiCore.net.web import urlparse
 from wapitiCore.main.log import logging, log_verbose, log_red
 from wapitiCore.attack.attack import Attack, random_string
+from wapitiCore.controller.exceptions import UpdateError
 from wapitiCore.definitions.dangerous_resource import DangerousResourceFinding
 from wapitiCore.net import Request, Response
 from wapitiCore.net.request_repr import http_repr
@@ -89,8 +90,7 @@ class ModuleNikto(Attack):
 
         # Keep the current database if the response is an error page
         if response.status != 200:
-            logging.error("Error downloading nikto database: HTTP %s", response.status)
-            return
+            raise UpdateError(f"Error downloading nikto database: HTTP {response.status}")
 
         csv.register_dialect("nikto", quoting=csv.QUOTE_ALL, doublequote=False, escapechar="\\")
         try:
@@ -98,12 +98,10 @@ class ModuleNikto(Attack):
             # Shorter lines are ignored by the attack
             lines = [line for line in reader if len(line) >= 10 and line[0].isdigit()]
         except csv.Error as exception:
-            logging.error("Error reading the downloaded nikto database: %s", exception)
-            return
+            raise UpdateError(f"Error reading the downloaded nikto database: {exception}") from exception
 
         if not lines:
-            logging.error("Error downloading nikto database: the response doesn't hold any test")
-            return
+            raise UpdateError("Error downloading nikto database: the response doesn't hold any test")
 
         # Written next to the database then renamed, so that a failed write doesn't leave a truncated database
         temporary_path = self._database_path + ".tmp"
@@ -113,7 +111,7 @@ class ModuleNikto(Attack):
                 writer.writerows(lines)
             os.replace(temporary_path, self._database_path)
         except IOError as exception:
-            logging.error("Error writing nikto database: %s", exception)
+            raise UpdateError(f"Error writing nikto database: {exception}") from exception
 
     @property
     def _database_path(self) -> str:
@@ -161,6 +159,8 @@ class ModuleNikto(Attack):
             except RequestError as exception:
                 self.network_errors += 1
                 logging.error("Error downloading nikto database: %s", exception)
+            except UpdateError as exception:
+                logging.error(exception)
 
             if not self._has_database():
                 self.finished = True
