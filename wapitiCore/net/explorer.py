@@ -142,7 +142,6 @@ class Explorer:
         self._scope = scope
         self._max_depth = 20
         self._bad_params = set()
-        self._max_per_depth = 0
         self._max_files_per_dir = 0
         self._qs_limit = 0
         self._hostnames = set()
@@ -196,14 +195,6 @@ class Explorer:
     @forbidden_parameters.setter
     def forbidden_parameters(self, value: set):
         self._bad_params = value
-
-    @property
-    def max_requests_per_depth(self) -> int:
-        return self._max_per_depth
-
-    @max_requests_per_depth.setter
-    def max_requests_per_depth(self, value: int):
-        self._max_per_depth = value
 
     @property
     def max_files_per_dir(self) -> int:
@@ -648,7 +639,6 @@ class Explorer:
                     if success:
                         yield request, response
 
-                    accepted_urls = 0
                     for unfiltered_request in resources:
                         if BAD_URL_REGEX.search(unfiltered_request.file_path):
                             # Malformed link due to HTML issues
@@ -666,7 +656,6 @@ class Explorer:
                         ):
                             to_explore.append(unfiltered_request)
                             to_explore_set.add(unfiltered_request)
-                            accepted_urls += 1
 
                 # remove the now completed task
                 del task_to_request[task]

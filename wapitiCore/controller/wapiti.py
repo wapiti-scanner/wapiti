@@ -84,7 +84,6 @@ class Wapiti:
         self._excluded_urls = []
         self._bad_params = set()
         self._max_depth = 40
-        self._max_links_per_page = 0
         self._max_files_per_dir = 0
         self._scan_force = "normal"
         self._max_scan_time = None
@@ -246,7 +245,6 @@ class Wapiti:
         async def run_explorer(explorer: Explorer) -> bool:
             explorer.max_depth = self._max_depth
             explorer.max_files_per_dir = self._max_files_per_dir
-            explorer.max_requests_per_depth = self._max_links_per_page
             explorer.forbidden_parameters = self._bad_params
             explorer.qs_limit = SCAN_FORCE_VALUES[self._scan_force]
             explorer.load_saved_state(self.crawler_state_file)
@@ -482,9 +480,6 @@ class Wapiti:
     def set_max_depth(self, limit: int):
         """Set how deep the scanner should explore the website"""
         self._max_depth = limit
-
-    def set_max_links_per_page(self, limit: int):
-        self._max_links_per_page = limit
 
     def set_max_files_per_dir(self, limit: int):
         self._max_files_per_dir = limit

@@ -88,7 +88,7 @@ Yes, most of the payloads are stored in plain text, .ini or JSON files in the `w
 ### Launched a Wapiti scan, it takes sooooooo muuuuuuuuch time ####
 
 Yes it can happen if there is a lot of webpages and/or forms or urls with a lot of inputs.  
-There is a lot of available options to reduce the amount of scanned pages or to limit the time of the scan (`--scope`, `-d`, `--max-links-per-page`, `--max-files-per-dir`, `--max-parameters`, `--max-scan-time`, `--max-attack-time`...).  
+There is a lot of available options to reduce the amount of scanned pages or to limit the time of the scan (`--scope`, `-d`, `--max-files-per-dir`, `--max-parameters`, `--max-scan-time`, `--max-attack-time`...).  
 See the [Crawler limitations and request throttling](https://github.com/wapiti-scanner/wapiti/wiki/Crawler-Limitations-and-Request-Throttling) page of the wiki.
 
 ### Why should I use Wapiti and not another vulnerability scanner ? ###

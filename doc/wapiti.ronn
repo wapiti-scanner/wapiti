@@ -70,7 +70,6 @@ CRAWLING:
   * `-r`, `--remove` <PARAMETER>
   * `--skip` <PARAMETER>
   * `-d`, `--depth` <DEPTH>
-  * `--max-links-per-page` <MAX_LINKS_PER_PAGE>
   * `--max-files-per-dir` <MAX_FILES_PER_DIR>
   * `--max-scan-time` <MAX_SCAN_TIME>
   * `--max-attack-time` <MAX_ATTACK_TIME>
@@ -288,16 +287,10 @@ Following options allows you to bypass this behavior:
     This limit make sure the scan will stop at some time.  
     For a fast scan a depth inferior to 5 is recommended.  
 
-  * `--max-links-per-page` <MAX>  
-    This is another option to be able to reduce the number of URLs discovered by the crawler.  
-    Only the first MAX links of each webpage will be extracted.  
-    This option is not really effective as the same link may appear on different webpages.  
-    It should be useful is rare conditions, for example when there is a lot a webpages without query string.  
-
   * `--max-files-per-dir` <MAX>  
     Limit the number of URLs to crawl under each folder found on the webserver.  
     Note that a URL with a trailing slash in the path is not necessarily a folder with Wapiti will treat it as its is.  
-    Like the previous option it should be useful only in certain situations.
+    It should be useful only in certain situations.
 
   * `--max-scan-time` <SECONDS>  
     Stop the scan after `SECONDS` seconds if it is still running.  

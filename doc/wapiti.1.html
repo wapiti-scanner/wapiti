@@ -221,9 +221,6 @@ More detail on each option can be found in the following sections.</p>
 <code>-d</code>, <code>--depth</code> <var>DEPTH</var>
 </li>
   <li>
-<code>--max-links-per-page</code> <var>MAX_LINKS_PER_PAGE</var>
-</li>
-  <li>
 <code>--max-files-per-dir</code> <var>MAX_FILES_PER_DIR</var>
 </li>
   <li>
@@ -544,17 +541,10 @@ This limit make sure the scan will stop at some time.<br>
 For a fast scan a depth inferior to 5 is recommended.</p>
   </li>
   <li>
-    <p><code>--max-links-per-page</code> <var>MAX</var><br>
-This is another option to be able to reduce the number of URLs discovered by the crawler.<br>
-Only the first MAX links of each webpage will be extracted.<br>
-This option is not really effective as the same link may appear on different webpages.<br>
-It should be useful is rare conditions, for example when there is a lot a webpages without query string.</p>
-  </li>
-  <li>
     <p><code>--max-files-per-dir</code> <var>MAX</var><br>
 Limit the number of URLs to crawl under each folder found on the webserver.<br>
 Note that a URL with a trailing slash in the path is not necessarily a folder with Wapiti will treat it as its is.<br>
-Like the previous option it should be useful only in certain situations.</p>
+It should be useful only in certain situations.</p>
   </li>
   <li>
     <p><code>--max-scan-time</code> <var>SECONDS</var><br>
