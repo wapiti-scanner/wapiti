@@ -102,8 +102,6 @@ CRAWLING:
 .IP "\(bu" 4
 \fB\-d\fR, \fB\-\-depth\fR \fIDEPTH\fR
 .IP "\(bu" 4
-\fB\-\-max\-links\-per\-page\fR \fIMAX_LINKS_PER_PAGE\fR
-.IP "\(bu" 4
 \fB\-\-max\-files\-per\-dir\fR \fIMAX_FILES_PER_DIR\fR
 .IP "\(bu" 4
 \fB\-\-max\-scan\-time\fR \fIMAX_SCAN_TIME\fR
@@ -417,23 +415,13 @@ This limit make sure the scan will stop at some time\.
 .br
 For a fast scan a depth inferior to 5 is recommended\.
 .IP "\(bu" 4
-\fB\-\-max\-links\-per\-page\fR \fIMAX\fR
-.br
-This is another option to be able to reduce the number of URLs discovered by the crawler\.
-.br
-Only the first MAX links of each webpage will be extracted\.
-.br
-This option is not really effective as the same link may appear on different webpages\.
-.br
-It should be useful is rare conditions, for example when there is a lot a webpages without query string\.
-.IP "\(bu" 4
 \fB\-\-max\-files\-per\-dir\fR \fIMAX\fR
 .br
 Limit the number of URLs to crawl under each folder found on the webserver\.
 .br
 Note that a URL with a trailing slash in the path is not necessarily a folder with Wapiti will treat it as its is\.
 .br
-Like the previous option it should be useful only in certain situations\.
+It should be useful only in certain situations\.
 .IP "\(bu" 4
 \fB\-\-max\-scan\-time\fR \fISECONDS\fR
 .br

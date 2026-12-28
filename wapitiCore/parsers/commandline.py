@@ -240,13 +240,6 @@ def parse_args() -> argparse.Namespace:
     )
 
     parser.add_argument(
-        "--max-links-per-page",
-        metavar="MAX",
-        help="Set how many (in-scope) links the scanner should extract for each page",
-        type=int, default=100
-    )
-
-    parser.add_argument(
         "--max-files-per-dir",
         metavar="MAX",
         help="Set how many pages the scanner should explore per directory",

@@ -223,7 +223,6 @@ async def configure_wapiti_basic_settings(wap, args):
     wap.set_wait_time(args.wait_time)
     wap.set_max_depth(args.depth)
     wap.set_max_files_per_dir(args.max_files_per_dir)
-    wap.set_max_links_per_page(args.max_links_per_page)
     wap.set_scan_force(args.scan_force)
     wap.set_max_scan_time(args.max_scan_time)
     wap.active_scanner.set_max_attack_time(args.max_attack_time)

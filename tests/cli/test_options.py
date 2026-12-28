@@ -377,10 +377,11 @@ async def test_invalid_form_options_exit_cleanly(extra_args, caplog):
         ["-a", "bob%s3cr3t"],
         ["--auth-cred", "bob%s3cr3t"],
         ["--form-cred", "bob%s3cr3t"],
+        ["--max-links-per-page", "10"],
     ],
 )
-async def test_removed_credential_options_are_rejected(extra_args, capsys):
-    """-a/--auth-cred and --form-cred were removed: --auth-user/--auth-password and --form-user/--form-password remain."""
+async def test_removed_options_are_rejected(extra_args, capsys):
+    """Options removed from Wapiti must be refused instead of being silently ignored."""
     testargs = ["wapiti", "-u", "http://perdu.com/", *extra_args]
 
     with mock.patch.object(sys, "argv", testargs):
