@@ -12,12 +12,23 @@ from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.attack.mod_nikto import ModuleNikto
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_whole_stuff():
-    # Test attacking all kind of parameter without crashing
-    respx.route(host="raw.githubusercontent.com").pass_through()
+async def test_whole_stuff(tmp_path):
+    # Lines in the format of the real database, which is downloaded as there is no local one
+    database = respx.get(ModuleNikto.NIKTO_DB_URL).mock(
+        return_value=httpx.Response(
+            200,
+            text=(
+                "# Comment\n"
+                '"003270","539","d","/catinfo","GET","200","","","","","May be vulnerable to a buffer overflow.","",""\n'
+                '"003290","CVE-2001-0561","7","@CGIDIRSa1disp3.cgi?../../../../../../../../../../etc/passwd","GET",'
+                '"root:","","","","","This CGI allows attackers read arbitrary files on the host.","",""\n'
+                '"005573","","c","/phphd_downloads/common.php?phphd_real_path=@RFIURL","GET","PHP Version",'
+                '"","","","","Remote File Inclusion (RFI) from RSnake\'s RFI list.","",""\n'
+            )
+        )
+    )
 
     respx.get("http://perdu.com/cgi-bin/a1disp3.cgi?../../../../../../../../../../etc/passwd").mock(
         return_value=httpx.Response(200, text="root:0:0:")
@@ -32,9 +43,7 @@ async def test_whole_stuff():
     )
 
     persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
+    persister.CONFIG_DIR = str(tmp_path)
 
     request = Request("http://perdu.com/")
     request.path_id = 1
@@ -48,6 +57,7 @@ async def test_whole_stuff():
         module.do_get = True
         await module.attack(request)
 
+        assert database.call_count == 1
         assert persister.add_payload.call_count == 2
         assert persister.add_payload.call_args_list[0][1]["module"] == "nikto"
         assert persister.add_payload.call_args_list[0][1]["category"] == "Potentially dangerous file"
@@ -63,12 +73,9 @@ async def test_whole_stuff():
         )
         assert "Remote File Inclusion (RFI)" in persister.add_payload.call_args_list[1][1]["info"]
 
-@pytest.mark.internet
 @pytest.mark.asyncio
 @respx.mock
-async def test_false_positives():
-    respx.route(host="raw.githubusercontent.com").pass_through()
-
+async def test_false_positives(tmp_path):
     # This one trigger a match based on content
     respx.get("http://perdu.com/opendir.php?/etc/passwd").mock(
         return_value=httpx.Response(200, text="root:0:0:")
@@ -79,9 +86,7 @@ async def test_false_positives():
     )
 
     persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
+    persister.CONFIG_DIR = str(tmp_path)
 
     temp_nikto_db = os.path.join(persister.CONFIG_DIR, "temp_nikto_db")
     with open(temp_nikto_db, "w", encoding="utf-8") as fd:
@@ -120,14 +125,12 @@ async def test_false_positives():
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_short_nikto_db_line_does_not_crash():
+async def test_short_nikto_db_line_does_not_crash(tmp_path):
     # Lines with fewer than 12 fields (missing vuln_desc and/or post_data) should not raise IndexError.
     respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
 
     persister = AsyncMock()
-    home_dir = os.getenv("HOME") or os.getenv("USERPROFILE") or "/home"
-    base_dir = os.path.join(home_dir, ".wapiti")
-    persister.CONFIG_DIR = os.path.join(base_dir, "config")
+    persister.CONFIG_DIR = str(tmp_path)
 
     temp_nikto_db = os.path.join(persister.CONFIG_DIR, "temp_nikto_db_short")
     with open(temp_nikto_db, "w", encoding="utf-8") as fd:
@@ -185,3 +188,89 @@ async def test_truncated_nikto_db_lines_are_skipped(tmp_path):
     assert "/catinfo1" in paths
     assert not paths & {"/catinfo2", "/catinfo3", "/catinfo4"}
     assert persister.add_payload.call_count == 1
+
+
+async def _attack_with_line(config_dir, *fields):
+    """Scan perdu.com with a database of one line. fields: path, method, 5 conditions, POST data"""
+    path, method, *conditions, post_data = fields
+    line = ["003270", "0", "d", path, method, *conditions, "Summary", post_data]
+    (config_dir / ModuleNikto.NIKTO_DB).write_text(",".join(f'"{field}"' for field in line) + "\n", encoding="utf-8")
+
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(config_dir)
+    request = Request("http://perdu.com/")
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleNikto(crawler, persister, {"timeout": 10, "level": 2, "tasks": 20}, crawler_configuration)
+        await module.attack(request)
+
+    return [call[1]["request"] for call in persister.add_payload.call_args_list]
+
+
+@pytest.mark.parametrize(
+    "conditions, reported",
+    [
+        # match, match_or, match_and, fail, fail_or: the page is a 200 with the text "Welcome admin"
+        (("200", "", "", "", ""), True),
+        (("admin", "", "", "", ""), True),
+        (("404", "", "", "", ""), False),
+        (("nope", "", "", "", ""), False),
+        (("nope", "200", "", "", ""), True),
+        (("nope", "admin", "", "", ""), True),
+        (("nope", "404", "", "", ""), False),
+        (("admin", "", "200", "", ""), True),
+        (("admin", "", "Welcome", "", ""), True),
+        (("admin", "", "404", "", ""), False),
+        (("admin", "", "nope", "", ""), False),
+        (("admin", "", "", "200", ""), False),
+        (("admin", "", "", "Welcome", ""), False),
+        (("admin", "", "", "404", ""), True),
+        (("admin", "", "", "nope", ""), True),
+        (("admin", "", "", "", "200"), False),
+        (("admin", "", "", "", "Welcome"), False),
+        (("admin", "", "", "nope", "404"), True),
+    ],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_match_and_fail_conditions(tmp_path, conditions, reported):
+    respx.get("http://perdu.com/page.php").mock(return_value=httpx.Response(200, text="Welcome admin"))
+    respx.route(host="perdu.com").mock(return_value=httpx.Response(404, text="Not found"))
+
+    findings = await _attack_with_line(tmp_path, "/page.php", "GET", *conditions, "")
+    assert [request.url for request in findings] == (["http://perdu.com/page.php"] if reported else [])
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_post_data_is_sent(tmp_path):
+    route = respx.post("http://perdu.com/cgi-bin/post-query").mock(
+        side_effect=lambda request: httpx.Response(200, content=request.content)
+    )
+
+    findings = await _attack_with_line(
+        tmp_path, "@CGIDIRSpost-query", "POST", "MYDATA", "", "", "", "", "MYDATA"
+    )
+    assert route.call_count == 1
+    assert route.calls.last.request.content == b"MYDATA"
+    assert [request.method for request in findings] == ["POST"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_path_without_leading_slash(tmp_path):
+    respx.get("http://perdu.com/page.php").mock(return_value=httpx.Response(200, text="Welcome admin"))
+
+    findings = await _attack_with_line(tmp_path, "page.php", "GET", "admin", "", "", "", "", "")
+    assert [request.url for request in findings] == ["http://perdu.com/page.php"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_unknown_placeholder_is_skipped(tmp_path):
+    target = respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Welcome admin"))
+
+    assert await _attack_with_line(tmp_path, "@UNKNOWNpage.php", "GET", "admin", "", "", "", "", "") == []
+    assert not target.called
