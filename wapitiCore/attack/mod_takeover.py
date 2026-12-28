@@ -196,7 +196,8 @@ async def _check_nxdomain(domain: str) -> bool:
         return False
     except dns.asyncresolver.NXDOMAIN:
         return True
-    except BaseException:  # pylint: disable=broad-exception-caught
+    except dns.exception.DNSException:
+        # Timeout, no answer, invalid name...
         return False
 
 
@@ -213,8 +214,8 @@ async def _check_unregistered_domain(domain: str) -> bool:
         return False
     except dns.resolver.NXDOMAIN:
         return True
-    except BaseException as exception:  # pylint: disable=broad-exception-caught
-        logging.warning("ANY request for %s: %s", root_domain, exception)
+    except dns.exception.DNSException as exception:
+        logging.warning("SOA request for %s: %s", root_domain, exception)
         return False
 
 

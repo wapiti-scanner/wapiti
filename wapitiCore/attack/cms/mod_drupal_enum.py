@@ -87,8 +87,6 @@ class ModuleDrupalEnum(CommonCMS):
                 response: Response = await self.crawler.async_send(request, follow_redirects=True)
             except RequestError:
                 self.network_errors += 1
-            except Exception as exception:
-                logging.exception(exception)
             else:
                 if (
                     response.is_success

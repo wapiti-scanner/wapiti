@@ -6,13 +6,16 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import respx
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.attack.mod_cms import ModuleCms
+from wapitiCore.attack.cms.mod_drupal_enum import ModuleDrupalEnum
 from wapitiCore.attack.cms.mod_magento_enum import fetch_source_files as fetch_source_files_magento, get_root_url
 from wapitiCore.attack.cms.mod_typo3_enum import fetch_source_files as fetch_source_files_typo3
+from wapitiCore.attack.cms.mod_wp_enum import ModuleWpEnum
 
 # pylint: disable=too-many-lines
 
@@ -2149,3 +2152,37 @@ async def test_wp_theme():
         assert persister.add_payload.call_args_list[3][1]["info"] == (
             '{"name": "customify", "versions": [], "categories": ["WordPress themes"], "groups": ["Add-ons"]}'
         )
+
+
+@pytest.mark.parametrize("module_class, check", [(ModuleDrupalEnum, "check_drupal"), (ModuleWpEnum, "check_wp")])
+@pytest.mark.asyncio
+async def test_cms_check_errors(tmp_path, module_class, check):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler = AsyncMock()
+    module = module_class(crawler, persister, {"timeout": 10, "level": 2}, None)
+
+    crawler.async_send.side_effect = httpx.ReadTimeout("timeout")
+    assert await getattr(module, check)("http://perdu.com/") is False
+    assert module.network_errors
+
+    # A bug must reach the scanner
+    crawler.async_send.side_effect = AttributeError("bug")
+    with pytest.raises(AttributeError):
+        await getattr(module, check)("http://perdu.com/")
+
+
+@pytest.mark.parametrize("name, fetch", [("magento", fetch_source_files_magento), ("typo3", fetch_source_files_typo3)])
+@pytest.mark.asyncio
+async def test_fetch_source_files_errors(name, fetch):
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    path = f"wapitiCore.attack.cms.mod_{name}_enum.async_playwright"
+
+    # The browser is not installed
+    with patch(path, side_effect=PlaywrightError("Executable doesn't exist")):
+        assert await fetch("http://perdu.com/", crawler_configuration) == set()
+
+    # A bug must reach the scanner
+    with patch(path, side_effect=AttributeError("bug")):
+        with pytest.raises(AttributeError):
+            await fetch("http://perdu.com/", crawler_configuration)

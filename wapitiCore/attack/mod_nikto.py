@@ -24,7 +24,7 @@ import random
 import re
 from typing import List, Optional
 
-from httpx import RequestError
+from httpx import InvalidURL, RequestError
 
 from wapitiCore.net.web import urlparse
 from wapitiCore.main.log import logging, log_verbose, log_red
@@ -328,7 +328,7 @@ class ModuleNikto(Attack):
         except (RequestError, ConnectionResetError):
             self.network_errors += 1
             return None, None, None, None
-        except Exception as exception:  # pylint: disable=broad-except
+        except InvalidURL as exception:
             logging.warning("%s occurred with URL %s", exception, request.url)
             return None, None, None, None
 

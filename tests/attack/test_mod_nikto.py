@@ -378,3 +378,36 @@ async def test_failed_write_keeps_the_current_database(tmp_path):
             await _update(tmp_path)
 
     assert database.read_text(encoding="utf-8") == VALID_DATABASE
+
+
+@pytest.mark.parametrize(
+    "error, network_errors",
+    [
+        (httpx.ReadTimeout("timeout"), 1),
+        (ConnectionResetError(), 1),
+        (httpx.InvalidURL("Request contains non-encodable characters"), 0),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, Exception) else "",
+)
+@pytest.mark.asyncio
+async def test_failed_request_is_skipped(tmp_path, error, network_errors):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler = AsyncMock()
+    crawler.async_send.side_effect = error
+    module = ModuleNikto(crawler, persister, {"timeout": 10, "level": 2}, None)
+
+    assert await module._send_request(Request("http://perdu.com/")) == (None, None, None, None)
+    assert module.network_errors == network_errors
+
+
+@pytest.mark.asyncio
+async def test_unexpected_error_is_not_hidden(tmp_path):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler = AsyncMock()
+    crawler.async_send.side_effect = AttributeError("bug")
+    module = ModuleNikto(crawler, persister, {"timeout": 10, "level": 2}, None)
+
+    with pytest.raises(AttributeError):
+        await module._send_request(Request("http://perdu.com/"))

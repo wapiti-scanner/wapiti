@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -10,7 +11,9 @@ import dns.resolver
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler
-from wapitiCore.attack.mod_takeover import ModuleTakeover, TakeoverChecker, _check_shopify_availability
+from wapitiCore.attack.mod_takeover import (
+    ModuleTakeover, TakeoverChecker, _check_nxdomain, _check_shopify_availability, _check_unregistered_domain
+)
 
 
 CNAME_TEMPLATE = """id 5395
@@ -218,3 +221,38 @@ async def test_shopify_unexpected_answer(response):
     )
     async with httpx.AsyncClient() as client:
         assert await _check_shopify_availability("myshop", client) is False
+
+
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (dns.resolver.NXDOMAIN(), True),
+        (dns.resolver.NoAnswer(), False),
+        (dns.resolver.NoNameservers(), False),
+        (dns.resolver.LifetimeTimeout(timeout=5, errors=[]), False),
+        (dns.resolver.NoResolverConfiguration(), False),
+    ],
+    ids=lambda value: type(value).__name__ if isinstance(value, Exception) else "",
+)
+@pytest.mark.parametrize("check", [_check_nxdomain, _check_unregistered_domain])
+@pytest.mark.asyncio
+async def test_dns_errors(check, error, expected):
+    with patch("wapitiCore.attack.mod_takeover.dns.asyncresolver.resolve", side_effect=error):
+        assert await check("perdu.com") is expected
+
+
+@pytest.mark.parametrize("domain", ["a..perdu.com", "a" * 64 + ".perdu.com", "\\300.perdu.com", "xn--zz--.\udcff.com"])
+@pytest.mark.asyncio
+async def test_invalid_dns_names(domain):
+    # Rejected by dnspython before any request
+    assert await _check_nxdomain(domain) is False
+
+
+@pytest.mark.parametrize("error", [asyncio.CancelledError(), AttributeError("bug")])
+@pytest.mark.parametrize("check", [_check_nxdomain, _check_unregistered_domain])
+@pytest.mark.asyncio
+async def test_other_errors_are_not_hidden(check, error):
+    # A cancelled check (Ctrl+C, --max-attack-time) used to be seen as a DNS answer
+    with patch("wapitiCore.attack.mod_takeover.dns.asyncresolver.resolve", side_effect=error):
+        with pytest.raises(type(error)):
+            await check("perdu.com")
