@@ -56,8 +56,6 @@ class ModuleWpEnum(CommonCMS):
             response: Response = await self.crawler.async_send(request, follow_redirects=True)
         except RequestError:
             self.network_errors += 1
-        except Exception as exception:
-            logging.exception(exception)
         else:
             if any(indicator in response.content for indicator in check_list):
                 return True  # WordPress indicator found

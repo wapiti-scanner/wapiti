@@ -126,9 +126,6 @@ async def fetch_source_files(url: str, crawler_configuration: CrawlerConfigurati
                 "and browsers are installed (`playwright install`)."
             )
 
-    except Exception as e:
-        logging.error("An error occurred while fetching JS files: %s", e)
-
     return my_files_list
 
 
