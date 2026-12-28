@@ -370,3 +370,24 @@ def test_malformed_script_src_is_ignored(src):
         "http://perdu.com/"
     )
     assert page.scripts == ["http://perdu.com/ok.js"]
+
+
+@pytest.mark.parametrize(
+    "srcset, expected",
+    [
+        ("a.jpg 1x, b.jpg 2x", {"a.jpg", "b.jpg"}),
+        ("a.jpg, b.jpg 2x", {"a.jpg", "b.jpg"}),
+        ("a.jpg 1x,b.jpg 2x,,c.jpg", {"a.jpg", "b.jpg", "c.jpg"}),
+        (" ,\n a.jpg\n\t300w,\n b.jpg\t600w 400h ,", {"a.jpg", "b.jpg"}),
+        ("w_300,h_200/a.jpg 300w, w_600,h_400/a.jpg 600w", {"w_300,h_200/a.jpg", "w_600,h_400/a.jpg"}),
+        ("a.jpg?rect=0,0,1,1, b.jpg,, c,d.jpg", {"a.jpg?rect=0,0,1,1", "b.jpg", "c,d.jpg"}),
+        ("a.jpg type(x, y.jpg) 1x, b.jpg", {"a.jpg", "b.jpg"}),
+        ("data:image/gif;base64,R0lGOD 1x, b.jpg 2x", {"b.jpg"}),
+        ("", set()),
+        (" , ", set()),
+    ],
+)
+def test_srcset_is_split_like_browsers_do(srcset, expected):
+    """https://html.spec.whatwg.org/multipage/images.html#parsing-a-srcset-attribute"""
+    html = Html(f'<img srcset="{srcset}"><picture><source srcset="{srcset}"></picture>', "http://perdu.com/")
+    assert set(html.extra_urls) == {f"http://perdu.com/{url}" for url in expected}
