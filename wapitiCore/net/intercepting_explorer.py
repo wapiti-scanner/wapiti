@@ -125,7 +125,7 @@ def mitm_to_wapiti_request(proxy_request: ProxyRequest) -> Optional[Request]:
         post_params=post_params or None,
         file_params=file_params or None,
         enctype=enctype,
-        headers=httpx.Headers(proxy_request.headers.multi_items()),
+        headers=httpx.Headers(proxy_request.headers.raw),
     )
 
 
@@ -189,7 +189,7 @@ class MitmFlowToWapitiRequests:
             wapiti_response = Response(
                 httpx.Response(
                     status_code=response.status_code,
-                    headers=response.headers.multi_items(),
+                    headers=response.headers.raw,
                     # httpx expect the raw content (not decompressed)
                     content=response.content,
                 ),
