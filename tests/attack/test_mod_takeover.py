@@ -8,11 +8,14 @@ import dns
 import dns.message
 import dns.resolver
 
+from tld.exceptions import TldBadUrl, TldDomainNotFound
+
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.attack.mod_takeover import (
-    ModuleTakeover, TakeoverChecker, _check_nxdomain, _check_shopify_availability, _check_unregistered_domain
+    ModuleTakeover, TakeoverChecker, _check_nxdomain, _check_shopify_availability, _check_unregistered_domain,
+    get_root_domain
 )
 
 
@@ -256,3 +259,61 @@ async def test_other_errors_are_not_hidden(check, error):
     with patch("wapitiCore.attack.mod_takeover.dns.asyncresolver.resolve", side_effect=error):
         with pytest.raises(type(error)):
             await check("perdu.com")
+
+
+@pytest.mark.parametrize("domain", ["a[b.evil.com", "a]b.evil.com", "[x].evil.com", "a\u2100b.evil.com"])
+@pytest.mark.asyncio
+async def test_root_domain_of_invalid_names(domain):
+    with pytest.raises(TldBadUrl):
+        get_root_domain(domain)
+
+    assert await _check_unregistered_domain(domain) is False
+
+
+@pytest.mark.asyncio
+async def test_root_domain_with_unknown_tld():
+    with pytest.raises(TldDomainNotFound):
+        get_root_domain("www.evil.unknowntld")
+
+    assert await _check_unregistered_domain("www.evil.unknowntld") is False
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_invalid_records_do_not_stop_the_module(caplog):
+    """The records are controlled by the target: a malformed one must not hide the vulnerable ones."""
+    respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+
+    async def resolve(qname, rdtype, **kwargs):  # pylint: disable=unused-argument
+        if qname.startswith("supercalifragilisticexpialidocious."):
+            return []
+        if rdtype == "NS":
+            return [
+                dns.name.Name([b"n[s", b"evil", b"com", b""]),
+                dns.name.from_text("unregistered-ns.com"),
+            ]
+        if rdtype == "CNAME" and qname.startswith("admin."):
+            return [
+                dns.name.Name([b"a[b", b"evil", b"com", b""]),
+                dns.name.from_text("unregistered.com"),
+            ]
+        raise dns.resolver.NXDOMAIN("Yolo")
+
+    persister = AsyncMock()
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    with (
+        patch("wapitiCore.attack.mod_takeover.dns.asyncresolver.resolve", side_effect=resolve),
+        patch("wapitiCore.attack.mod_takeover.dns.asyncresolver.Resolver.resolve", side_effect=resolve),
+    ):
+        async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+            module = ModuleTakeover(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+            request = Request("http://perdu.com/")
+            request.path_id = 1
+            await module.attack(request)
+
+    assert "a[b.evil.com is not a valid domain name" in caplog.text
+    assert "NS domain n[s.evil.com is not a valid domain name" in caplog.text
+    assert sorted(call[1]["info"] for call in persister.add_payload.call_args_list) == [
+        "CNAME admin.perdu.com to unregistered.com seems vulnerable to takeover",
+        "NS record for perdu.com pointing to unregistered-ns.com seems vulnerable to takeover",
+    ]
