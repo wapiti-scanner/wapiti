@@ -22,7 +22,7 @@
 from urllib.parse import urlunparse
 import warnings
 import functools
-from typing import Callable, Generator, Optional, TYPE_CHECKING
+from typing import Callable, Generator, Optional, TYPE_CHECKING, Union
 import asyncio
 import ssl
 
@@ -106,8 +106,11 @@ def raw_header(headers: httpx.Headers, name: str) -> Optional[bytes]:
     return b", ".join(values) if values else None
 
 
-def with_raw_header(headers: httpx.Headers, name: str, value: bytes) -> httpx.Headers:
-    """Return a copy of the headers where this one has the given value, at the same place if it was there."""
+def set_raw_header(headers: httpx.Headers, name: str, value: bytes):
+    """Set a header to the given bytes, at the same place if it was there.
+
+    The object is modified, not replaced: the request keeps it as the headers which were sent (sent_headers).
+    """
     name = name.encode()
     result = []
     found = False
@@ -120,6 +123,25 @@ def with_raw_header(headers: httpx.Headers, name: str, value: bytes) -> httpx.He
 
     if not found:
         result.append((name, value))
+
+    # httpx remembers the encoding it detected: forget it, the value may need another one
+    headers.encoding = None
+    for key in list(headers):
+        del headers[key]
+    headers.update(result)
+    headers.encoding = None
+
+
+def merge_headers(headers: httpx.Headers, *updates: Union[httpx.Headers, dict]) -> httpx.Headers:
+    """Return a copy of the headers where those of the updates replace the ones of the same name.
+
+    Headers.update does the same but decodes the replaced values, which fails when their encodings differ.
+    """
+    result = headers.raw
+    for update in updates:
+        new_headers = httpx.Headers(update).raw
+        names = {name.lower() for name, _ in new_headers}
+        result = [(name, value) for name, value in result if name.lower() not in names] + new_headers
     return httpx.Headers(result)
 
 
@@ -202,7 +224,7 @@ class OperatorHeadersGuard:
         headers = httpx.Headers(headers)
         for lower_name in self._operator:
             if lower_name in self._defaults:
-                headers = with_raw_header(headers, *self._defaults[lower_name])
+                set_raw_header(headers, *self._defaults[lower_name])
             else:
                 headers.pop(lower_name, None)
         return headers
@@ -219,9 +241,9 @@ class OperatorHeadersGuard:
             if lower_name == "cookie":
                 # As always, the operator's Cookie header replaces the cookies of the jar on the target
                 if current != value:
-                    request.headers = with_raw_header(request.headers, name, value)
+                    set_raw_header(request.headers, name, value)
             elif current is None or (lower_name in self._defaults and current == self._defaults[lower_name][1]):
-                request.headers = with_raw_header(request.headers, name, value)
+                set_raw_header(request.headers, name, value)
 
     def _withhold(self, request: httpx.Request):
         for lower_name, (_, value) in self._operator.items():
@@ -234,7 +256,7 @@ class OperatorHeadersGuard:
                 if self.cookies is not None:
                     self.cookies.set_cookie_header(request)
             elif lower_name in self._defaults:
-                request.headers = with_raw_header(request.headers, *self._defaults[lower_name])
+                set_raw_header(request.headers, *self._defaults[lower_name])
             else:
                 del request.headers[lower_name]
 
@@ -305,9 +327,17 @@ class AsyncCrawler:
             headers["Accept-Encoding"] = "identity"
 
         default_headers = dict(headers)
-        headers.update(configuration.headers or {})
+        for name, value in (configuration.headers or {}).items():
+            # The case does not matter: "user-agent" replaces "User-Agent". Sending both would
+            # also hide the operator's value from OperatorHeadersGuard.
+            headers = {
+                current_name: current_value for current_name, current_value in headers.items()
+                if current_name == name or current_name.lower() != name.lower()
+            }
+            headers[name] = value
 
         if not configuration.compression:
+            headers = {name: value for name, value in headers.items() if name.lower() != "accept-encoding"}
             headers["Accept-Encoding"] = "identity"
 
         # Don't send cookies manually, the client will do it for us
@@ -542,14 +572,10 @@ class AsyncCrawler:
         @type max_size: int
         @rtype: Response
         """
-        final_headers = self._client.headers.copy()
         request_specific_headers = resource.headers.copy()
         if "cookie" in request_specific_headers:
             del request_specific_headers["cookie"]
-        final_headers.update(request_specific_headers)
-
-        if headers:
-            final_headers.update(headers)
+        final_headers = merge_headers(self._client.headers, request_specific_headers, headers or {})
 
         timeout = self.timeout if timeout is None else httpx.Timeout(timeout)
         max_size = self.max_page_size if max_size is None else max_size
@@ -603,22 +629,21 @@ class AsyncCrawler:
         @type timeout: float
         @rtype: Response
         """
-        form_headers = self._client.headers.copy()
         request_specific_headers = form.headers.copy()
         if "cookie" in request_specific_headers:
             del request_specific_headers["cookie"]
-        form_headers.update(request_specific_headers)
+        form_headers = merge_headers(self._client.headers, request_specific_headers)
 
         if form.enctype and not form.is_multipart:
             form_headers.setdefault("Content-Type", form.enctype)
 
         if isinstance(headers, (dict, httpx.Headers)) and headers:
-            form_headers.update(headers)
+            form_headers = merge_headers(form_headers, headers)
 
         max_size = self.max_page_size if max_size is None else max_size
 
         if form.referer:
-            form_headers["referer"] = form.referer
+            set_raw_header(form_headers, "referer", form.referer.encode("utf-8", "surrogatepass"))
 
         if form.is_multipart or "urlencoded" in form.enctype:
             file_params = form.file_params

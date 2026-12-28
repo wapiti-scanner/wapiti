@@ -268,3 +268,61 @@ async def test_non_ascii_operator_headers_stay_on_the_target(value):
     sent = {name.lower(): value for name, value in other.calls.last.request.headers.raw}
     assert raw_value not in sent.values()
     assert sent[b"user-agent"] == b"Wapiti test"
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+@respx.mock
+@pytest.mark.asyncio
+async def test_recorded_headers_are_those_sent(method):
+    """sent_headers goes to the reports and to the session: it must not show secrets which were withheld"""
+    respx.route().mock(return_value=httpx.Response(200))
+    config = configuration()
+    config.headers["Cookie"] = "session=operator"
+    async with AsyncCrawler.with_configuration(config) as crawler:
+        for url in ("http://perdu.com/app/", "https://other.example/"):
+            request = Request(url, method=method, post_params=[["a", "b"]] if method == "POST" else None)
+            # The header of a module is replaced by the one of the operator on the target
+            await crawler.async_send(request, headers={"Cookie": "module=1"})
+            sent = respx.calls.last.request.headers.raw
+            assert [pair for pair in request.sent_headers.raw if pair[0] != b"Authorization"] == \
+                [pair for pair in sent if pair[0] != b"Authorization"]
+
+
+@pytest.mark.parametrize("name", ["user-agent", "USER-AGENT", "User-Agent"])
+@respx.mock
+@pytest.mark.asyncio
+async def test_case_of_the_operator_headers_does_not_matter(name):
+    respx.route().mock(return_value=httpx.Response(200))
+    config = configuration()
+    config.headers = {name: "Operator agent"}
+    async with AsyncCrawler.with_configuration(config) as crawler:
+        await crawler.async_get(Request("http://perdu.com/app/"))
+        await crawler.async_get(Request("https://other.example/"))
+        assert crawler.headers_for_host("other.example").get_list("user-agent") == ["Wapiti test"]
+
+    assert respx.calls[0].request.headers.get_list("user-agent") == ["Operator agent"]
+    assert respx.calls[1].request.headers.get_list("user-agent") == ["Wapiti test"]
+
+
+@pytest.mark.parametrize("operator_value", ["ascii", "cl\u00e9", b"cl\xe9".decode("utf-8", "surrogateescape")])
+@pytest.mark.parametrize("value", [b"caf\xc3\xa9", b"caf\xe9"])
+@pytest.mark.parametrize("method", ["GET", "POST"])
+@respx.mock
+@pytest.mark.asyncio
+async def test_non_ascii_request_header_can_be_replaced(method, value, operator_value):
+    """The csrf module gives the headers of the request again, others replace one of them"""
+    respx.route().mock(return_value=httpx.Response(200))
+    config = configuration()
+    config.headers = {"X-Api-Key": operator_value}
+    request = Request(
+        "http://perdu.com/app/", method=method, headers=[(b"X-City", value)],
+        post_params=[["a", "b"]] if method == "POST" else None, referer="http://perdu.com/\u65e5"
+    )
+    async with AsyncCrawler.with_configuration(config) as crawler:
+        await crawler.async_send(request, headers=request.headers)
+        await crawler.async_send(request, headers={"x-city": "payload"})
+
+    cities = [
+        [value for name, value in call.request.headers.raw if name.lower() == b"x-city"] for call in respx.calls
+    ]
+    assert cities == [[value], [b"payload"]]
