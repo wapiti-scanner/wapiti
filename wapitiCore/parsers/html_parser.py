@@ -59,6 +59,26 @@ META_REFRESH_URL = re.compile(
     flags=re.I,
 )
 
+# A URL of a srcset attribute, commas included, and the descriptors after it: they end at a comma outside parentheses
+SRCSET_URL = re.compile(r"[^\t\n\f\r ,][^\t\n\f\r ]*")
+SRCSET_DESCRIPTORS = re.compile(r"(?:[^(,]|\([^)]*\)?)*")
+
+
+def split_srcset(srcset: str) -> Iterator[str]:
+    """The URLs of a srcset attribute. As in browsers, only the commas at the end of a URL are not part of it.
+
+    https://html.spec.whatwg.org/multipage/images.html#parsing-a-srcset-attribute
+    """
+    match = SRCSET_URL.search(srcset)
+    while match:
+        url, position = match.group(), match.end()
+        if url.endswith(","):
+            url = url.rstrip(",")
+        else:
+            position = SRCSET_DESCRIPTORS.match(srcset, position).end()
+        yield url
+        match = SRCSET_URL.search(srcset, position)
+
 
 def not_empty(original_function):
     def wrapped(*args, **kwargs):
@@ -603,10 +623,8 @@ class Html:
         for tag in self.soup.find_all("param", attrs={"name": "movie", "value": True}):
             yield self._make_absolute(tag["value"])
         for tag in self.soup.find_all(["img", "source"], srcset=True):
-            for source_desc in tag["srcset"].split(","):
-                url = source_desc.strip().split(" ")[0]
-                if url:
-                    yield self._make_absolute(url)
+            for url in split_srcset(tag["srcset"]):
+                yield self._make_absolute(url)
 
     @property
     def js_redirections(self) -> List[str]:
