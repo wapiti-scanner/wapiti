@@ -437,3 +437,28 @@ def test_sensitive_keys_and_cap_are_unchanged(module):
         "GET parameters",
         "POST data",
     ]
+
+
+@pytest.mark.parametrize(
+    "kwargs, reason",
+    [
+        ({"request_headers": {"Authorization": "Bearer secret"}}, "authorization header"),
+        ({"request_headers": {"authorization": "Basic dXNlcjpwYXNz"}}, "authorization header"),
+        ({"method": "PUT", "post_params": [["name", "alice"]]}, "PUT data"),
+        ({"method": "PATCH", "post_params": [["name", "alice"]]}, "PATCH data"),
+    ],
+)
+def test_authorization_and_non_post_bodies_are_sensitive(module, kwargs, reason):
+    """Credentials and API bodies over plain HTTP are sensitive, not only
+    cookies, GET parameters and POST data. The JSON response also shows the
+    finding no longer depends on the page being HTML."""
+    request, response = create_mock_objects(
+        "http://test.com/api",
+        response_headers={"Content-Type": "application/json"},
+        **kwargs,
+    )
+    vuln = next(module.analyze(request, response), None)
+
+    assert vuln is not None
+    assert reason in vuln.info
+    assert vuln.severity == MEDIUM_LEVEL
