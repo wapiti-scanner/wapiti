@@ -1,5 +1,6 @@
 import os
 from itertools import chain
+from unittest import mock
 from unittest.mock import AsyncMock
 
 import httpx
@@ -274,3 +275,104 @@ async def test_unknown_placeholder_is_skipped(tmp_path):
 
     assert await _attack_with_line(tmp_path, "@UNKNOWNpage.php", "GET", "admin", "", "", "", "", "") == []
     assert not target.called
+
+
+VALID_DATABASE = (
+    "# Comment\n"
+    '"003270","539","d","/catinfo","GET","Hello","","","","","Summary","",""\n'
+)
+
+
+async def _attack_perdu(config_dir):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(config_dir)
+    request = Request("http://perdu.com/")
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleNikto(crawler, persister, {"timeout": 10, "level": 2, "tasks": 20}, crawler_configuration)
+        await module.attack(request)
+
+    return persister
+
+
+@pytest.mark.parametrize(
+    "download",
+    [
+        {"return_value": httpx.Response(429, text="429: Too Many Requests")},
+        # The status matters even if the body looks like a database
+        {"return_value": httpx.Response(500, text=VALID_DATABASE)},
+        {"return_value": httpx.Response(200, text="<html>Please log in to the network</html>")},
+        {"return_value": httpx.Response(200, text="<html>\n404\n</html>")},
+        {"return_value": httpx.Response(200, text="")},
+        # Raises csv.Error
+        {"return_value": httpx.Response(200, text="<html>\rPlease log in</html>")},
+        {"side_effect": httpx.ConnectError("Connection refused")},
+    ],
+    ids=["429", "500", "html", "html-with-number", "empty", "carriage-return", "network-error"],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_failed_download_is_not_saved(tmp_path, download):
+    database = respx.get(ModuleNikto.NIKTO_DB_URL).mock(**download)
+    target = respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+
+    persister = await _attack_perdu(tmp_path)
+    assert database.call_count == 1
+    assert not target.called
+    assert not persister.add_payload.called
+    assert not (tmp_path / ModuleNikto.NIKTO_DB).exists()
+
+    # The next scan downloads the database again
+    database.mock(return_value=httpx.Response(200, text=VALID_DATABASE), side_effect=None)
+    persister = await _attack_perdu(tmp_path)
+    assert database.call_count == 2
+    assert persister.add_payload.call_count == 1
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_empty_database_is_downloaded_again(tmp_path):
+    # Left by a previous version after a failed download
+    (tmp_path / ModuleNikto.NIKTO_DB).touch()
+    respx.get(ModuleNikto.NIKTO_DB_URL).mock(return_value=httpx.Response(200, text=VALID_DATABASE))
+    respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
+
+    persister = await _attack_perdu(tmp_path)
+    assert persister.add_payload.call_count == 1
+
+
+async def _update(config_dir):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(config_dir)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        await ModuleNikto(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration).update()
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_failed_update_keeps_the_current_database(tmp_path, caplog):
+    database = tmp_path / ModuleNikto.NIKTO_DB
+    database.write_text(VALID_DATABASE, encoding="utf-8")
+    respx.get(ModuleNikto.NIKTO_DB_URL).mock(return_value=httpx.Response(429, text="429: Too Many Requests"))
+
+    await _update(tmp_path)
+    assert database.read_text(encoding="utf-8") == VALID_DATABASE
+    assert "Error downloading nikto database: HTTP 429" in caplog.text
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_failed_write_keeps_the_current_database(tmp_path, caplog):
+    database = tmp_path / ModuleNikto.NIKTO_DB
+    database.write_text(VALID_DATABASE, encoding="utf-8")
+    respx.get(ModuleNikto.NIKTO_DB_URL).mock(return_value=httpx.Response(200, text=VALID_DATABASE))
+
+    with mock.patch("wapitiCore.attack.mod_nikto.csv.writer") as mock_writer:
+        mock_writer.return_value.writerows.side_effect = OSError(28, "No space left on device")
+        await _update(tmp_path)
+
+    assert database.read_text(encoding="utf-8") == VALID_DATABASE
+    assert "Error writing nikto database" in caplog.text

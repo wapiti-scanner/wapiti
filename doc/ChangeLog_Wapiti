@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: the nikto module no longer replaces its database with an empty one when the download fails (when GitHub answers with an error page for example): the module found nothing during this scan, without an error message, then crashed at each following scan. The current database is now kept, and an empty one is downloaded again
     Fixes: a Swagger file (--swagger) with a non-ASCII value (é) in a header parameter no longer makes the import of the whole file fail: the value is sent encoded in UTF-8
     Fixes: the requests of a Swagger file (--swagger) now hold a real value for the optional values described with a list of types (OpenAPI 3.1), such as ["string", "null"]: a text such as <['string', 'null']> was sent in the body of the requests. A default value of null is also replaced with an example, thanks to wapiti-swagger 0.3.1, now required
     CLI: the --max-links-per-page option is removed: it had no effect since Wapiti 3.0.5. Use -d/--depth, --max-files-per-dir or --max-scan-time to limit the crawl
