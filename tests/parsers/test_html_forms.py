@@ -322,6 +322,53 @@ def test_disabled_select_options_without_value_attribute_are_not_submitted():
     assert request.post_params == [["p", "1"], ["q", "1"]]
 
 
+def _params_by_action(body: str) -> dict:
+    page = Html(f"<html><body>{body}</body></html>", LOGIN_URL)
+    return {request.path: request.post_params for form in page.iter_forms() for request in form.to_requests()}
+
+
+def test_controls_elsewhere_in_the_page_belong_to_the_form_they_name():
+    """As in browsers: https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner"""
+    params = _params_by_action(
+        '<input name="before" value="1" form="f">'
+        '<form action="/f" method="post" id="f"><input name="inside" value="2"></form>'
+        '<select name="choice" form="f"><option value="3"></select>'
+        '<textarea name="text" form="f">4</textarea>'
+        '<input type="radio" name="radio" value="5" form="f">'
+        '<button name="go" value="6" form="f" formaction="/other">Go</button>'
+        '<input name="nowhere" value="7">'
+    )
+    expected = [
+        ["inside", "2"], ["before", "1"], ["radio", "5"], ["go", "6"], ["choice", "3"], ["text", "4"]
+    ]
+    assert params == {"http://perdu.com/f": expected, "http://perdu.com/other": expected}
+
+
+def test_control_in_a_form_naming_another_one_only_belongs_to_that_one():
+    params = _params_by_action(
+        '<form action="/a" method="post" id="a"><input name="x" value="1"><input name="y" value="2" form="b">'
+        '<input name="z" value="3" form="a"><input name="last" value="4"></form>'
+        '<form action="/b" method="post" id="b"><input name="w" value="5"></form>'
+        '<form action="/c" method="post" id="b"><input name="v" value="6"></form>'
+    )
+    assert params == {
+        "http://perdu.com/a": [["x", "1"], ["z", "3"], ["last", "4"]],
+        "http://perdu.com/b": [["w", "5"], ["y", "2"]],
+        "http://perdu.com/c": [["v", "6"]],
+    }
+
+
+@pytest.mark.parametrize("form_attribute", ["missing", "", "div"])
+def test_control_naming_no_form_stays_in_the_form_around_it(form_attribute):
+    """Browsers don't submit it, but the parameter may exist."""
+    params = _params_by_action(
+        '<div id="div"></div><form action="/a" method="post" id="">'
+        f'<input name="x" value="1" form="{form_attribute}"></form>'
+        f'<input name="y" value="2" form="{form_attribute}">'
+    )
+    assert params == {"http://perdu.com/a": [["x", "1"]]}
+
+
 def test_fields_sharing_a_name_keep_their_own_value():
     """A hidden field doubling a checkbox, or an array of fields: each one sends its own value."""
     body = (
