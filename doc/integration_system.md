@@ -78,7 +78,7 @@ To create your own scenario:
 
 4. Write a `docker-compose.setup.yml` at the root of your directory to add your targets as containers. It is mandatory to: 
     - Use existing or setup your own healthchecks.
-    - Use images by their hashes, either the one provided or by adding them to the `.env` file you can file in the parent directory (it will be automaticaly sourced)
+    - Use images by their hashes, either the one provided or by adding them to the `.env` file you can file in the parent directory (it will be automatically sourced)
 
     You can add some extensions among the existing ones you can find in other integration tests: 
 
@@ -150,12 +150,12 @@ To create your own scenario:
 <br/>
 
 5. Add a ``behavior.json`` file at the root of you directory to define the behavior of Wapiti toward the target(s). You can supply:
-    - A filter per scenario to avoid bloating the reports and the assertions. If you don't a default one will be supplied (see [this section](#creating-and-understanding-filters) for more informations).
+    - A filter per scenario to avoid bloating the reports and the assertions. If you don't a default one will be supplied (see [this section](#creating-and-understanding-filters) for more information).
     - Supplementary arguments per scenario or per target (supplementary arguments will sum up unless you specify you want target supplementary argument to override scenario supplementary argument)
     - Modules 
     <br/>
 
-    As Docker relies on hostnames, you can indicate them as their names preprended by ``http(s)://`` so Wapiti can attack them. 
+    As Docker relies on hostnames, you can indicate them as their names prepended by ``http(s)://`` so Wapiti can attack them. 
 
     Here is an example:
     ```JSON
@@ -183,7 +183,7 @@ To create your own scenario:
     ```
     <br/>
 
-    As shown, you can also define multiples targets on a single container, which allow you to host mutliple websites on a single server. Wapiti will be launched on each target and thus, will produce as many reports as there is target for a given scenario. (Changing the scope in the supplementary argument is also doable).
+    As shown, you can also define multiples targets on a single container, which allow you to host multiple websites on a single server. Wapiti will be launched on each target and thus, will produce as many reports as there is target for a given scenario. (Changing the scope in the supplementary argument is also doable).
     <br/>
 
     ``supplementary_argument`` and ``report_filter_tree`` can be omitted. All the other keys are mandatory (``modules`` should be left as an empty string when testing without any module)
@@ -192,7 +192,7 @@ To create your own scenario:
     __supplementary_argument__
     As you can see above, the first target will inherit from the scenario supplementary argument, the second one will have both argument and the third one runs with it own supplementary argument
 
-    Some arguments are already supplied by default and can't be changed. Wapiti will always be ran with ``--detailed-report --flush-session --verbose 2 -f json``. The outpout path of the reports will also be supplied, supplying it here may break you scenario. 
+    Some arguments are already supplied by default and can't be changed. Wapiti will always be ran with ``--detailed-report --flush-session --verbose 2 -f json``. The output path of the reports will also be supplied, supplying it here may break you scenario. 
     <br/>
 
     __report_filter_tree__
@@ -251,7 +251,7 @@ The default filter can be found in [templates_and_data.py](../tests/integration/
 <br/>
 
 If you want to create your own filter, you can look at the general template in [templates_and_data.py](../tests/integration/wapiti/templates_and_data.py). Any key with a corresponding empty object in the filter will indicate to the system that everything produced in the report inside this key will be copied. Non-written keys will be ignored.
-For arrays, you can indicate in the filter, a single element and the system will treat every elements of the arrays in the output report as the first occurence of the report. 
+For arrays, you can indicate in the filter, a single element and the system will treat every elements of the arrays in the output report as the first occurrence of the report. 
 <br/>
 As an example, for this dummy raw output:
 
