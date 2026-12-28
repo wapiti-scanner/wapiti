@@ -55,11 +55,22 @@ DEFAULT_FILE = ("pix.gif", b"GIF89a", "image/gif")
 
 
 # pylint: disable=too-many-return-statements
-def get_value(parameter: Parameter):
+def get_value(parameter: Parameter, components: dict):
     if parameter.default is not None:
         if isinstance(parameter.default, bool):
             return str(parameter.default).lower()
         return str(parameter.default)
+
+    # A parameter whose schema only accepts specific values (enum or const, possibly through
+    # $ref, allOf, anyOf or oneOf, as FastAPI generates for Enum and optional parameters) has
+    # to be sent one of them: the made-up values below ("default", "1", "true") are rejected
+    # by the API, so the endpoint is never really tested. wapiti_swagger picks the value.
+    schema = parameter.schema if isinstance(parameter.schema, dict) else {}
+    if any(key in schema for key in ("$ref", "allOf", "anyOf", "oneOf", "enum", "const")):
+        value = generate_request_body_from_schema(parameter.schema, components)
+        # "default" is the example of any text: the name of the parameter may give a better one below
+        if value not in (None, "default"):
+            return item_to_text(value)
 
     if parameter.param_type == "file":
         return "pix.gif", b"GIF89a", "image/gif"
@@ -212,7 +223,7 @@ class Swagger:
                         json_body = json.dumps(json_body)
                         content_type = "application/json"
                 else:
-                    value = get_value(parameter) or "1"
+                    value = get_value(parameter, parsed_swagger.components) or "1"
 
                     if parameter.param_type == "array":
                         value = generate_request_body_from_schema(
