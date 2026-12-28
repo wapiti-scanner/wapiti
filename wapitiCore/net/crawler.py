@@ -22,7 +22,7 @@
 from urllib.parse import urlunparse
 import warnings
 import functools
-from typing import Callable, Generator, Optional, TYPE_CHECKING, Union
+from typing import Callable, Generator, Optional, TYPE_CHECKING
 import asyncio
 import ssl
 
@@ -35,6 +35,8 @@ from httpx_ntlm import HttpNtlmAuth
 from wapitiCore.net import web
 from wapitiCore.net.body import read_body
 from wapitiCore.net.classes import CrawlerConfiguration, MAX_PAGE_SIZE
+from wapitiCore.net.cookies import SessionCookies
+from wapitiCore.net.headers import header_bytes, merge_headers, raw_header, set_raw_header
 from wapitiCore.net.web import ascii_hostname, urlparse
 
 from wapitiCore.net.response import Response
@@ -92,57 +94,26 @@ async def drop_cookies_from_request(request):
         pass
 
 
-def header_bytes(text: str) -> bytes:
-    """Bytes of a header given on the command line. httpx only accepts ASCII text, but sends bytes as they are.
+class DigestAuth(httpx.DigestAuth):
+    """Digest authentication leaving the cookies of the 401 response to SessionCookies.
 
-    surrogateescape: Python decodes the arguments with it, so bytes which are not UTF-8 are sent as they were typed.
+    httpx writes them itself in the next request, with its ASCII limit: they are hidden while it computes its answer.
     """
-    return text.encode("utf-8", "surrogateescape")
 
-
-def raw_header(headers: httpx.Headers, name: str) -> Optional[bytes]:
-    """Value of a header, not decoded: the text given by httpx depends on the other headers."""
-    values = [value for key, value in headers.raw if key.lower() == name.lower().encode()]
-    return b", ".join(values) if values else None
-
-
-def set_raw_header(headers: httpx.Headers, name: str, value: bytes):
-    """Set a header to the given bytes, at the same place if it was there.
-
-    The object is modified, not replaced: the request keeps it as the headers which were sent (sent_headers).
-    """
-    name = name.encode()
-    result = []
-    found = False
-    for key, current in headers.raw:
-        if key.lower() != name.lower():
-            result.append((key, current))
-        elif not found:
-            result.append((name, value))
-            found = True
-
-    if not found:
-        result.append((name, value))
-
-    # httpx remembers the encoding it detected: forget it, the value may need another one
-    headers.encoding = None
-    for key in list(headers):
-        del headers[key]
-    headers.update(result)
-    headers.encoding = None
-
-
-def merge_headers(headers: httpx.Headers, *updates: Union[httpx.Headers, dict]) -> httpx.Headers:
-    """Return a copy of the headers where those of the updates replace the ones of the same name.
-
-    Headers.update does the same but decodes the replaced values, which fails when their encodings differ.
-    """
-    result = headers.raw
-    for update in updates:
-        new_headers = httpx.Headers(update).raw
-        names = {name.lower() for name, _ in new_headers}
-        result = [(name, value) for name, value in result if name.lower() not in names] + new_headers
-    return httpx.Headers(result)
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
+        flow = super().auth_flow(request)
+        next_request = flow.send(None)
+        while True:
+            response = yield next_request
+            cookies = list(response.cookies.jar)
+            response.cookies.clear()
+            try:
+                next_request = flow.send(response)
+            except StopIteration:
+                return
+            finally:
+                for cookie in cookies:
+                    response.cookies.jar.set_cookie(cookie)
 
 
 # Headers to send to a given host (AsyncCrawler.headers_for_host): those of the operator only go to the scope
@@ -216,8 +187,8 @@ class OperatorHeadersGuard:
         self._operator = {name.lower(): (name, header_bytes(value)) for name, value in operator_headers.items()}
         self._defaults = {name.lower(): (name, header_bytes(value)) for name, value in default_headers.items()}
         self.is_allowed = is_allowed
-        # Cookie jar of the client, set once the client exists
-        self.cookies: Optional[httpx.Cookies] = None
+        # Cookies of the crawler, set by with_configuration
+        self.cookies: Optional[SessionCookies] = None
 
     def public_headers(self, headers: httpx.Headers) -> httpx.Headers:
         """Return a copy of the given headers without those given by the operator."""
@@ -305,6 +276,8 @@ class AsyncCrawler:
         self.is_logged_in = False
         # Set by with_configuration when the operator gave headers
         self.headers_guard: Optional[OperatorHeadersGuard] = None
+        # Set by with_configuration, otherwise httpx handles the cookies
+        self.cookies: Optional[SessionCookies] = None
         self.auth_url: str = self._base_request.url
 
     async def __aenter__(self):
@@ -359,7 +332,7 @@ class AsyncCrawler:
                     configuration.http_credential.password
                 )
             elif configuration.http_credential.method == "digest":
-                auth = httpx.DigestAuth(
+                auth = DigestAuth(
                     configuration.http_credential.username,
                     configuration.http_credential.password
                 )
@@ -373,10 +346,12 @@ class AsyncCrawler:
         if auth is not None:
             auth = ScopedAuth(auth, may_receive_secrets)
 
-        request_hooks = []
+        cookies = SessionCookies(configuration.cookies)
+        request_hooks = [cookies.send]
         headers_guard = None
         if configuration.headers:
             headers_guard = OperatorHeadersGuard(configuration.headers, default_headers, may_receive_secrets)
+            headers_guard.cookies = cookies
             request_hooks.append(headers_guard)
         if configuration.drop_cookies:
             request_hooks.append(drop_cookies_from_request)
@@ -384,11 +359,11 @@ class AsyncCrawler:
         client = httpx.AsyncClient(
             auth=auth,
             headers={header_bytes(name): header_bytes(value) for name, value in headers.items()},
-            cookies=configuration.cookies,
+            cookies=cookies.unused_jar(),
             verify=ssl_context,
             proxy=cls._fix_proxy_url(configuration.proxy),
             timeout=configuration.timeout,
-            event_hooks={"request": request_hooks} if request_hooks else None,
+            event_hooks={"request": request_hooks, "response": [cookies.store]},
         )
 
         # httpx remembers the encoding of its own headers (ASCII) and couldn't read ours: let it detect it again
@@ -401,9 +376,8 @@ class AsyncCrawler:
             scope=configuration.scope,
             max_page_size=configuration.max_page_size,
         )
-        if headers_guard is not None:
-            headers_guard.cookies = client.cookies
-            crawler.headers_guard = headers_guard
+        crawler.headers_guard = headers_guard
+        crawler.cookies = cookies
         return crawler
 
     @staticmethod
@@ -537,8 +511,8 @@ class AsyncCrawler:
 
     @property
     def cookie_jar(self):
-        """Getter for session cookies (returns a Cookies object)"""
-        return self._client.cookies.jar
+        """Getter for session cookies (returns a CookieJar object)"""
+        return self._client.cookies.jar if self.cookies is None else self.cookies.jar
 
     @retry(delay=1, times=3)
     async def async_get(

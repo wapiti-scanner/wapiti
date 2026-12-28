@@ -39,7 +39,8 @@ from wapitiCore.net import Request
 from wapitiCore.net.web import urlparse
 from wapitiCore.net.cookies import mitm_jar_to_cookiejar
 from wapitiCore.net.response import Response
-from wapitiCore.net.crawler import AsyncCrawler, HeadersForHost, set_raw_header
+from wapitiCore.net.crawler import AsyncCrawler, HeadersForHost
+from wapitiCore.net.headers import set_raw_header
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.async_stickycookie import AsyncStickyCookie
 from wapitiCore.net.proxy import CertificateAuthority, Flow, InterceptingProxy, ProxyRequest

@@ -231,7 +231,9 @@ def save_cookies(filename: str, server: str, cookie_jar: Optional[CookieJar]):
     # Names only: the values are session secrets, they have no place on the terminal
     names = sorted({cookie.name for cookie in cookies})
     if names:
-        print(escape_control_chars(f"Cookies saved in {filename}: {', '.join(names)}"))
+        # The bytes of a name which are not UTF-8 can't be printed as they are
+        text = ", ".join(names).encode("utf-8", "backslashreplace").decode("utf-8")
+        print(escape_control_chars(f"Cookies saved in {filename}: {text}"))
     else:
         logging.warning("No cookie was received, %s holds no cookie for %s", filename, server)
 
