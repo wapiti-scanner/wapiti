@@ -5,6 +5,7 @@ from typing import List, Optional, Tuple, Dict
 
 from tld import is_tld
 
+from wapitiCore.net.headers import header_bytes, set_raw_header
 from wapitiCore.net.jsoncookie import cookie_domain
 from wapitiCore.net.proxy.flow import Flow, is_expired_cookie
 
@@ -126,4 +127,5 @@ class AsyncStickyCookie:
 
         if cookie_list:
             flow.metadata["stickycookie"] = True
-            flow.request.headers["cookie"] = "; ".join(f"{name}={value}" for name, value in cookie_list)
+            cookies = "; ".join(f"{name}={value}" for name, value in cookie_list)
+            set_raw_header(flow.request.headers, "cookie", header_bytes(cookies))

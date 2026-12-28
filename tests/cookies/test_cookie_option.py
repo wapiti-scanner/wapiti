@@ -3,6 +3,7 @@ from http.cookiejar import Cookie, CookieJar
 from types import SimpleNamespace
 from unittest import mock
 
+import httpx
 import pytest
 
 from wapitiCore.main.wapiti import wapiti_main
@@ -44,7 +45,7 @@ async def test_initial_cookies_are_sent_by_headless_proxy(host, request_host):
     ))
     sticky = AsyncStickyCookie(jar)
     flow = SimpleNamespace(
-        request=SimpleNamespace(host=request_host, port=8080, target="/", headers={}),
+        request=SimpleNamespace(host=request_host, port=8080, target="/", headers=httpx.Headers()),
         metadata={},
     )
     await sticky.request(flow)

@@ -1,5 +1,6 @@
 """The headers given by the operator and the HTTP credentials only go to the hosts of the scan scope."""
 import base64
+from http.cookiejar import Cookie
 
 import httpx
 import pytest
@@ -11,6 +12,14 @@ from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.scope import Scope
 
 BASIC = "Basic " + base64.b64encode(b"admin:s3cret").decode()
+
+
+def make_cookie(name: str, value: str, domain: str) -> Cookie:
+    return Cookie(
+        version=0, name=name, value=value, port=None, port_specified=False, domain=domain, domain_specified=True,
+        domain_initial_dot=False, path="/", path_specified=True, secure=False, expires=None, discard=True,
+        comment=None, comment_url=None, rest={},
+    )
 
 
 def configuration(scope: str = "folder", method: str = "basic", url: str = "http://perdu.com/app/"):
@@ -171,7 +180,7 @@ async def test_operator_cookie_and_jwt_withheld_but_jar_cookies_kept():
     )
     config.scope = Scope(config.base_request, "folder")
     async with AsyncCrawler.with_configuration(config) as crawler:
-        crawler._client.cookies.set("theirs", "1", domain="other.example")  # pylint: disable=protected-access
+        crawler.cookies.jar.set_cookie(make_cookie("theirs", "1", "other.example"))
         await crawler.async_get(Request("http://perdu.com/"))
         await crawler.async_get(Request("http://other.example/"))
 
