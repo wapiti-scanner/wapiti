@@ -39,6 +39,7 @@ from wapitiCore.parsers.javascript import extract_js_redirections
 DISCONNECT_REGEX = r'(?i)((log|sign)\s?(out|off)|disconnect|déconnexion)'
 # The only encodings a browser submits a form with, any other enctype value falls back to the first one
 FORM_ENCTYPES = ("application/x-www-form-urlencoded", "multipart/form-data", "text/plain")
+FORM_CONTROLS = ("button", "input", "select", "textarea")
 CONNECT_ERROR_REGEX = r'(invalid|'\
                       r'authentication failed|'\
                       r'denied|'\
@@ -207,6 +208,11 @@ def form_enctype(enctype: Optional[str], method: str) -> str:
         return ""
     enctype = (enctype or "").strip().lower()
     return enctype if enctype in FORM_ENCTYPES else FORM_ENCTYPES[0]
+
+
+def with_attribute(tags: List[Tag], name: str, attribute: str) -> List[Tag]:
+    """The tags having this name and this attribute, whatever its value."""
+    return [tag for tag in tags if tag.name == name and attribute in tag.attrs]
 
 
 def get_option_value(option: Tag) -> str:
@@ -666,13 +672,43 @@ class Html:
         result.update(self.html_redirections)
         return result
 
+    def _iter_forms_with_controls(self) -> Iterator[Tuple[Tag, List[Tag]]]:
+        """Every form with its controls, as browsers associate them.
+
+        They are the controls inside the form, then the ones elsewhere in the page whose form attribute is the id of
+        the form. A control inside a form but naming another one only belongs to that other form.
+        """
+        tags_by_id: Dict[str, Tag] = {}
+        for tag in self.soup.find_all(id=True):
+            tags_by_id.setdefault(tag["id"], tag)
+        # An empty id names nothing
+        tags_by_id.pop("", None)
+
+        # Tags are compared by content, which is slow and makes identical fields equal: hence the id()
+        owner_ids: Dict[int, int] = {}
+        controls_by_owner: Dict[int, List[Tag]] = {}
+        for control in self.soup.find_all(FORM_CONTROLS, attrs={"form": True}):
+            owner = tags_by_id.get(control["form"])
+            if owner is not None and owner.name == "form":
+                owner_ids[id(control)] = id(owner)
+                controls_by_owner.setdefault(id(owner), []).append(control)
+
+        for form in self.soup.find_all("form"):
+            inside = form.find_all(FORM_CONTROLS)
+            inside_ids = {id(control) for control in inside}
+            controls = [control for control in inside if owner_ids.get(id(control), id(form)) == id(form)]
+            controls += [
+                control for control in controls_by_owner.get(id(form), []) if id(control) not in inside_ids
+            ]
+            yield form, controls
+
     # pylint: disable=too-many-branches
     def iter_forms(self) -> Iterator[HtmlForm]:
         """Returns a generator of HtmlForm objects extracted from the Response.
 
         @rtype: generator
         """
-        for form in self.soup.find_all("form"):
+        for form, controls in self._iter_forms_with_controls():
             url = self._make_absolute(form.attrs.get("action", "").strip() or self._url)
             # If no method is specified then it's GET. If an invalid method is used then it fallbacks to GET too.
             method = "POST" if form.attrs.get("method", "GET").upper() == "POST" else "GET"
@@ -683,7 +719,7 @@ class Html:
             radio_inputs = {}
 
             # Check "input" tags first
-            for input_field in form.find_all("input", attrs={"name": True}):
+            for input_field in with_attribute(controls, "input", "name"):
                 input_name = input_field["name"]
                 input_value = input_field.get("value")
                 input_type = input_field.attrs.get("type", "text").lower()
@@ -742,10 +778,10 @@ class Html:
                 )
 
             # Collect formaction attributes
-            for input_field in form.find_all("input", attrs={"formaction": True}):
+            for input_field in with_attribute(controls, "input", "formaction"):
                 form_actions.add(self._make_absolute(input_field["formaction"].strip() or self._url))
 
-            for button_field in form.find_all("button"):
+            for button_field in (control for control in controls if control.name == "button"):
                 if "name" in button_field.attrs:
                     form_fields.append(
                         HtmlFormField(
@@ -758,7 +794,10 @@ class Html:
                 if "formaction" in button_field.attrs:
                     form_actions.add(self._make_absolute(button_field["formaction"].strip() or self._url))
 
-            if form.find("input", attrs={"name": False, "type": "image"}):
+            if any(
+                    image["type"] == "image" and "name" not in image.attrs
+                    for image in with_attribute(controls, "input", "type")
+            ):
                 for axis in ("x", "y"):
                     form_fields.append(
                         HtmlFormField(
@@ -769,7 +808,7 @@ class Html:
                         )
                     )
 
-            for select in form.find_all("select", attrs={"name": True}):
+            for select in with_attribute(controls, "select", "name"):
                 all_values = []
                 selected_value = None
                 for option in select.find_all("option"):
@@ -796,7 +835,7 @@ class Html:
                     )
                 )
 
-            for text_area in form.find_all("textarea", attrs={"name": True}):
+            for text_area in with_attribute(controls, "textarea", "name"):
                 form_fields.append(
                     HtmlFormField(
                         name=text_area["name"],
