@@ -39,7 +39,7 @@ from wapitiCore.net import Request
 from wapitiCore.net.web import urlparse
 from wapitiCore.net.cookies import mitm_jar_to_cookiejar
 from wapitiCore.net.response import Response
-from wapitiCore.net.crawler import AsyncCrawler, HeadersForHost
+from wapitiCore.net.crawler import AsyncCrawler, HeadersForHost, with_raw_header
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.async_stickycookie import AsyncStickyCookie
 from wapitiCore.net.proxy import CertificateAuthority, Flow, InterceptingProxy, ProxyRequest
@@ -139,10 +139,10 @@ class MitmFlowToWapitiRequests:
         self._scope = scope
 
     async def request(self, flow: Flow):
-        for key, value in self._headers(flow.request.host).items():
+        for key, value in self._headers(flow.request.host).raw:
             # This will use our user-agent too.
             # Accept-Encoding is among those headers, so the browser can't ask for a compression we don't know.
-            flow.request.headers[key] = value
+            flow.request.headers = with_raw_header(flow.request.headers, key.decode(), value)
 
     async def response(self, flow: Flow):
         response = flow.response

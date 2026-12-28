@@ -18,7 +18,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import argparse
-from typing import Optional
+from typing import Dict, Optional
 from urllib.parse import unquote, urlparse, urlunparse
 
 from wapitiCore import WAPITI_VERSION
@@ -553,6 +553,19 @@ def url_without_credentials(url: str, args: Optional[argparse.Namespace] = None)
         args.http_password = unquote(parts.password or "")
 
     return urlunparse(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+
+
+def headers_from_args(args: argparse.Namespace) -> Dict[str, str]:
+    """The headers given by -H, by name. Values without a colon are ignored."""
+    headers = {}
+    for custom_header in args.headers:
+        if ":" in custom_header:
+            name, value = custom_header.split(":", 1)
+            if not name.isascii():
+                # The value can hold any character but HTTP can't carry such a name: every request would fail
+                raise InvalidOptionValue("-H", f"{name!a} is not a valid header name")
+            headers[name.strip()] = value.strip()
+    return headers
 
 
 def http_credential_from_args(args: argparse.Namespace) -> Optional[HttpCredential]:

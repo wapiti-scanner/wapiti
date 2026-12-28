@@ -68,6 +68,27 @@ async def test_addon_only_gives_the_operator_headers_to_the_scope():
     await crawler.close()
 
 
+@pytest.mark.parametrize("value", ["caf\u00e9", b"caf\xe9".decode("utf-8", "surrogateescape")])
+@pytest.mark.asyncio
+async def test_addon_keeps_the_bytes_of_the_operator_headers(value):
+    scope = Scope(Request("http://example.com/"), "folder")
+    config = CrawlerConfiguration(Request("http://example.com/"), headers={"User-Agent": value, "X-Name": value})
+    config.scope = scope
+    async with AsyncCrawler.with_configuration(config) as crawler:
+        addon = MitmFlowToWapitiRequests(asyncio.Queue(), crawler.headers_for_host, scope)
+        target_flow = Flow(make_request("GET", "http://example.com/", headers={"User-Agent": "Firefox", "X-Last": "1"}))
+        other_flow = Flow(make_request("GET", "https://other.example/", headers={"User-Agent": "Firefox"}))
+        await addon.request(target_flow)
+        await addon.request(other_flow)
+
+    raw_value = value.encode("utf-8", "surrogateescape")
+    # The headers of the browser keep their place
+    assert target_flow.request.headers.raw[0] == (b"User-Agent", raw_value)
+    assert target_flow.request.headers.raw[1] == (b"X-Last", b"1")
+    assert (b"X-Name", raw_value) in target_flow.request.headers.raw
+    assert raw_value not in [value for _, value in other_flow.request.headers.raw]
+
+
 class TestInterceptingExplorer:
     @pytest.fixture
     def mitm_request(self):

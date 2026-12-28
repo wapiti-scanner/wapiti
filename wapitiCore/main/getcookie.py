@@ -39,7 +39,7 @@ from wapitiCore.net.web import urlparse
 from wapitiCore.main.log import escape_control_chars, logging, configure as configure_logging
 from wapitiCore.parsers.commandline import (add_authentication_arguments, form_credential_from_args,
                                             http_credential_from_args, raw_credential_from_args,
-                                            url_without_credentials)
+                                            headers_from_args, url_without_credentials)
 
 
 def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
@@ -66,12 +66,7 @@ def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
     crawler_configuration.timeout = arguments.timeout
     crawler_configuration.secure = bool(arguments.check_ssl)
 
-    headers = {}
-    for custom_header in arguments.headers:
-        if ":" in custom_header:
-            hdr_name, hdr_value = custom_header.split(":", 1)
-            headers[hdr_name.strip()] = hdr_value.strip()
-
+    headers = headers_from_args(arguments)
     if headers:
         crawler_configuration.headers = headers
 

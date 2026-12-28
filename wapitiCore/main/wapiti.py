@@ -41,7 +41,7 @@ from wapitiCore.controller.wapiti import Wapiti
 from wapitiCore.main.banners import print_banner, print_easter_eggs
 from wapitiCore.net.web import is_valid_url, urlparse
 from wapitiCore.parsers.commandline import (parse_args, http_credential_from_args, form_credential_from_args,
-                                            raw_credential_from_args, url_without_credentials)
+                                            raw_credential_from_args, url_without_credentials, headers_from_args)
 from wapitiCore.main.log import logging, log_blue
 from wapitiCore.net.auth import (async_try_form_login, load_form_script, check_http_auth, login_with_raw_data,
                                  authenticate_with_side_file, authenticate_in_browser)
@@ -454,10 +454,8 @@ async def wapiti_main():
         if "jwt" in args:
             wap.add_custom_header("Authorization", f"Bearer {args.jwt}")
 
-        for custom_header in args.headers:
-            if ":" in custom_header:
-                hdr_name, hdr_value = custom_header.split(":", 1)
-                wap.add_custom_header(hdr_name.strip(), hdr_value.strip())
+        for name, value in headers_from_args(args).items():
+            wap.add_custom_header(name, value)
 
         if args.format not in GENERATORS:
             raise InvalidOptionValue("-f", args.format)
