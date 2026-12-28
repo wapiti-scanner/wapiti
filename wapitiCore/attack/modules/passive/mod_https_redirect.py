@@ -44,8 +44,8 @@ class ModuleHttpsRedirect(PassiveModule):
         "The server redirected, but not to an HTTPS URL, leaving the initial data and the redirection exposed."
     )
     MSG_REASON_REQUEST_COOKIES = "cookie in the request"
+    MSG_REASON_AUTHORIZATION = "authorization header"
     MSG_REASON_REQUEST_GET = "GET parameters"
-    MSG_REASON_REQUEST_POST = "POST data"
     MSG_REASON_RESPONSE_COOKIES = "cookie in the response"
 
     MSG_INFO_NO_REDIRECT = "No HTTPS redirection for this host. All HTTP requests are served in clear text."
@@ -55,12 +55,18 @@ class ModuleHttpsRedirect(PassiveModule):
         Returns the most important reason why a request or response is considered sensitive
         as a string.
         """
+        # Credentials in an Authorization header (Basic, Bearer...) are the
+        # most sensitive data a cleartext request can carry.
+        if request.headers.get("Authorization", "").strip():
+            return self.MSG_REASON_AUTHORIZATION
         if bool(response.headers.get("Set-Cookie")):
             return self.MSG_REASON_RESPONSE_COOKIES
         if bool(request.headers.get("Cookie")):
             return self.MSG_REASON_REQUEST_COOKIES
-        if request.method == "POST" and (request.post_params or request.file_params):
-            return self.MSG_REASON_REQUEST_POST
+        # A body is sensitive whatever the method: PUT and PATCH requests
+        # from an API description carry data just like POST ones.
+        if request.post_params or request.file_params:
+            return f"{request.method} data"
         if bool(request.get_params):
             return self.MSG_REASON_REQUEST_GET
 
