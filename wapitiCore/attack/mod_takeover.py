@@ -58,7 +58,13 @@ CONCURRENT_TASKS = 100  # We can afford more concurrent tasks than for HTTP
 @lru_cache(maxsize=2000)
 def get_root_domain(domain: str):
     # May raise tld.exceptions.TldDomainNotFound, tld.exceptions.TldBadUrl
-    return get_fld(domain, fix_protocol=True)
+    try:
+        return get_fld(domain, fix_protocol=True)
+    except (TldDomainNotFound, TldBadUrl):
+        raise
+    except ValueError as exception:
+        # The name comes from a DNS answer, so it can hold any character: urlsplit refuses brackets for example
+        raise TldBadUrl(domain) from exception
 
 
 class TakeoverChecker:
