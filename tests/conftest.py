@@ -3,9 +3,6 @@
 Every connection or name resolution outside the loopback interface is refused, and the test that tried it fails,
 even if the code under test swallowed the error. Mock the remote server with respx instead: a real request makes
 a test slow, flaky and dependent on a third-party service.
-
-Tests marked with @pytest.mark.internet are let through: they still download the CVE indexes from GitHub. Don't add
-new ones.
 """
 import ipaddress
 import socket
@@ -16,7 +13,6 @@ _original_connect = socket.socket.connect
 _original_connect_ex = socket.socket.connect_ex
 _original_getaddrinfo = socket.getaddrinfo
 _attempts = []
-_allowed = {"internet": False}
 
 
 def _is_local(host) -> bool:
@@ -35,7 +31,7 @@ def _is_local(host) -> bool:
 
 
 def _check_address(sock: socket.socket, address):
-    if _allowed["internet"] or sock.family == getattr(socket, "AF_UNIX", None):
+    if sock.family == getattr(socket, "AF_UNIX", None):
         return
     host = address[0] if isinstance(address, tuple) else address
     if not _is_local(host):
@@ -54,7 +50,7 @@ def _guarded_connect_ex(self, address):
 
 
 def _guarded_getaddrinfo(host, *args, **kwargs):
-    if not _allowed["internet"] and not _is_local(host):
+    if not _is_local(host):
         _attempts.append(f"resolution of {host!r}")
         raise socket.gaierror(socket.EAI_NONAME, f"Unit tests can't resolve {host!r}: mock it with respx")
     return _original_getaddrinfo(host, *args, **kwargs)
@@ -65,15 +61,9 @@ socket.socket.connect_ex = _guarded_connect_ex
 socket.getaddrinfo = _guarded_getaddrinfo
 
 
-def pytest_configure(config):
-    config.addinivalue_line("markers", "internet: the test reaches the Internet (GitHub downloads), don't add new ones")
-
-
 @pytest.fixture(autouse=True)
-def no_internet(request):
+def no_internet():
     _attempts.clear()
-    _allowed["internet"] = request.node.get_closest_marker("internet") is not None
     yield
-    _allowed["internet"] = False
     if _attempts:
         pytest.fail("The test tried to reach the Internet: " + ", ".join(_attempts), pytrace=False)

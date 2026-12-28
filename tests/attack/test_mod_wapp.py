@@ -11,7 +11,8 @@ from httpx import RequestError
 import pytest
 import respx
 
-from wapitiCore.attack.mod_wapp import ModuleWapp
+from wapitiCore.attack.mod_wapp import ModuleWapp, SUPPORTED_SOFTWARES
+from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.language.vulnerability import INFO_LEVEL, HIGH_LEVEL, MEDIUM_LEVEL
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration
@@ -1317,3 +1318,58 @@ async def test_get_vulnerabilities():
                 (MEDIUM_LEVEL, "Wordpress CVE-2004-1584: CRLF"),
                 (MEDIUM_LEVEL, "Wordpress CVE-2005-1102: XSS again"),
             ]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json={"assets": [{"name": "apache.json.xz", "browser_download_url": "https://perdu.com/"}]}),
+        # The API of GitHub limits the number of requests per IP address
+        httpx.Response(403, json={"message": "API rate limit exceeded"}),
+    ],
+    ids=["other-software", "rate-limit"],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_missing_cve_data(tmp_path, caplog, response):
+    respx.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(return_value=response)
+
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleWapp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        assert not await module.download_latest_release_asset("wordpress", str(tmp_path))
+
+    assert "No CVE data found for wordpress" in caplog.text
+    assert not list(tmp_path.rglob("*.xz"))
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_update_downloads_cve_data_then_rejects_invalid_url(tmp_path):
+    file_names = [name.replace(".", "").replace("-", "").lower() + ".json.xz" for name in SUPPORTED_SOFTWARES]
+    download_url = "https://github.com/wapiti-scanner/nvd-web-cves/releases/download/"
+    release = respx.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(
+        return_value=httpx.Response(
+            200, json={"assets": [{"name": name, "browser_download_url": download_url + name} for name in file_names]}
+        )
+    )
+    respx.get(url__startswith=download_url).mock(
+        side_effect=lambda request: httpx.Response(200, text=f"content of {request.url.path.rsplit('/', 1)[1]}")
+    )
+
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        options = {"timeout": 10, "level": 2, "wapp_url": "htp:/perdu"}
+        module = ModuleWapp(crawler, persister, options, crawler_configuration)
+        with pytest.raises(InvalidOptionValue):
+            await module.update()
+
+    # The list of files is only requested once
+    assert release.call_count == 1
+    assert {path.name: path.read_text() for path in tmp_path.rglob("*.xz")} == {
+        name: f"content of {name}" for name in file_names
+    }

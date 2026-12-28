@@ -98,15 +98,16 @@ async def test_update_with_modules(mock_update):
             mock_update.assert_called_once_with("wapp,nikto")
 
 
-@pytest.mark.internet
 @pytest.mark.asyncio
-@mock.patch("wapitiCore.main.wapiti.is_valid_url")
-async def test_update_with_not_valid_url(mock_valid_url):
+@mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.update")
+async def test_update_with_not_valid_url(mock_update):
     testargs = ["wapiti", "--update", "-m", "wapp", "--wapp-url", "htp:/perdu"]
     with mock.patch.object(sys, 'argv', testargs):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit) as exc_info:
             await wapiti_main()
-            mock_valid_url.assert_called_once_with("htp:/perdu")
+
+    assert exc_info.value.code == 2
+    mock_update.assert_not_called()
 
 
 @pytest.mark.asyncio
