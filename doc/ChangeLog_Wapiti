@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: the fields of a form sharing the same name (id[], a checkbox doubled by a hidden field) are now sent with their own value: all of them received the value of the last one
     Fixes: the takeover module no longer crashes on a CNAME or NS record holding a character such as [: the target could use one to hide its other records
     Fixes: -H, -A and -C accept values holding non-ASCII characters, sent as they were typed, instead of crashing
     Fixes: the takeover, nikto and cms modules no longer hide unexpected errors: they now appear in the output and in the crash reports, instead of being seen as "nothing found"

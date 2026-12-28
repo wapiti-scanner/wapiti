@@ -220,11 +220,11 @@ class HtmlForm:
     def __repr__(self):
         return f"HtmlForm(action='{self.action}', method='{self.method}', fields={len(self.fields)})"
 
-    def _build_request_params(self, final_field_values: Dict[str, Any]) -> Tuple[
+    def _build_request_params(self, final_field_values: List[Tuple[HtmlFormField, Any]]) -> Tuple[
         List[List[str]], List[List[Any]], List[List[Any]]]:
         """
         Helper to build GET, POST, and file parameters for a request
-        using the values determined by final_field_values.
+        using the values determined by final_field_values, a list of (field, value) pairs.
         Autofill logic is NOT applied here; it's assumed final_field_values contains the desired values.
         Returns: (get_params, post_params, file_params)
         """
@@ -232,12 +232,7 @@ class HtmlForm:
         post_params = []
         file_params = []
 
-        for field in self.fields:
-            if field.name not in final_field_values:
-                continue
-
-            value_to_send = final_field_values[field.name]
-
+        for field, value_to_send in final_field_values:
             if field.tag_type == "file":
                 if self.method == "POST" and "multipart" in self.enctype:
                     file_params.append(
@@ -271,15 +266,15 @@ class HtmlForm:
         # An action that cannot be requested (javascript:, mailto:, malformed port...) is resolved to ""
         target_urls.discard("")
 
-        # This map will store the chosen value for each field name
-        final_field_values: Dict[str, Any] = {}
+        # The value chosen for each field: several fields may share a name (tags[], checkbox doubled by a hidden one)
+        final_field_values: List[Tuple[HtmlFormField, Any]] = []
 
         for field in self.fields:
             value_to_use = get_input_field_value(field)
             if value_to_use is None:
                 continue
 
-            final_field_values[field.name] = value_to_use
+            final_field_values.append((field, value_to_use))
 
         if not final_field_values:
             # Form without fields or for example just a `type=button` field with JS event
