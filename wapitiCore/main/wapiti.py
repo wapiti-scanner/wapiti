@@ -350,15 +350,9 @@ async def wapiti_main():
         await wap.init_persister()
         log_blue("[*] Updating modules")
         wap.active_scanner.set_attack_options(attack_options)
-        try:
-            await wap.active_scanner.update(args.modules)
-            sys.exit()
-        except InvalidOptionValue as invalid_option:
-            logging.error(invalid_option)
-            raise
-        except ValueError as e:
-            logging.error("Value error: %s", e)
-            raise
+        if not await wap.active_scanner.update(args.modules):
+            sys.exit(1)
+        sys.exit()
 
     if args.swagger_uri:
         swagger = Swagger(swagger_url=args.swagger_uri, base_url=url, crawler_configuration=wap.crawler_configuration)

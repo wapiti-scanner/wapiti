@@ -34,11 +34,11 @@ from playwright.async_api import async_playwright, Error as PlaywrightError
 from wapitiCore.attack.cve.checker import (
     CVEChecker, cvss_score_to_wapiti_level, CVE_DIRECTORY, SUPPORTED_SOFTWARES, is_cve_supported_software
 )
-from wapitiCore.controller.exceptions import InvalidOptionValue
+from wapitiCore.controller.exceptions import InvalidOptionValue, UpdateError
 from wapitiCore.definitions.vulnerable_software_version import VulnerableSoftwareFinding
 from wapitiCore.main.log import logging, log_blue, log_severity
 from wapitiCore.net.web import is_valid_url
-from wapitiCore.attack.attack import Attack
+from wapitiCore.attack.attack import Attack, valid_release_assets
 from wapitiCore.net.response import Response
 from wapitiCore.wappalyzer.wappalyzer import Wappalyzer, ApplicationData, ApplicationDataException
 from wapitiCore.definitions.fingerprint import SoftwareNameDisclosureFinding
@@ -122,9 +122,12 @@ def merge_json_files(directory_path, output_file):
         try:
             with open(file_path, 'r', encoding='utf-8') as file:
                 file_data = json.load(file)
-                merged_data.update(file_data)
         except json.JSONDecodeError as json_error:
             raise ValueError(f"{file_name} is not a valid JSON.") from json_error
+
+        if not isinstance(file_data, dict):
+            raise ValueError(f"{file_name} is not a JSON object.")
+        merged_data.update(file_data)
 
     # Write the merged JSON data to the output file
     with open(output_file, 'w', encoding='utf-8') as output:
@@ -213,8 +216,17 @@ class ModuleWapp(Attack):
                 logging.error("Error copying %s: %s", source_file, err)
 
     async def update(self):
-        await self.update_nvd()
+        nvd_error = None
+        try:
+            await self.update_nvd()
+        except (UpdateError, OSError) as exception:
+            # The Wappalyzer database comes from another place
+            logging.error(exception)
+            nvd_error = exception
+
         await self.update_wappalyzer()
+        if nvd_error is not None:
+            raise nvd_error
 
     async def update_nvd(self):
         """Update NVD archives from GitHub releases."""
@@ -222,11 +234,14 @@ class ModuleWapp(Attack):
             # Cached: without this, an unreachable API would be tried again for each software
             await self.get_nvd_release_data()
         except RequestError as exception:
-            logging.error("Could not fetch wapiti-scanner/nvd-web-cves CVE index: %s", exception)
-            return
+            raise UpdateError(f"Could not fetch wapiti-scanner/nvd-web-cves CVE index: {exception}") from exception
 
-        for software_name in SUPPORTED_SOFTWARES:
-            await self.download_latest_release_asset(software_name, self.user_config_dir, refresh=True)
+        failures = [
+            software_name for software_name in SUPPORTED_SOFTWARES
+            if not await self.download_latest_release_asset(software_name, self.user_config_dir, refresh=True)
+        ]
+        if failures:
+            raise UpdateError(f"The CVE data of these softwares could not be updated: {', '.join(failures)}")
 
     async def update_wappalyzer(self):
         """Update the Wappalizer from the web and load the patterns."""
@@ -282,8 +297,8 @@ class ModuleWapp(Attack):
             except RequestError as e:
                 logging.error("RequestError occurred: %s", e)
                 raise
-            except IOError:
-                logging.error("Error downloading wapp database.")
+            except IOError as e:
+                raise UpdateError(f"Error writing wapp database: {e}") from e
             except ValueError as e:
                 logging.error("Value error: %s", e)
                 raise
@@ -306,6 +321,9 @@ class ModuleWapp(Attack):
         try:
             await self._verify_wapp_database(categories_file_path, technologies_file_path, groups_file_path)
         except ValueError:
+            return
+        except UpdateError as exception:
+            logging.error(exception)
             return
 
         try:
@@ -432,8 +450,7 @@ class ModuleWapp(Attack):
             raise
 
         if response.status != 200:
-            logging.error("Error: Non-200 status code for %s", url)
-            return
+            raise ValueError(f"Non-200 status code for {url}")
 
         if not _is_valid_json(response):
             raise ValueError(f"Invalid or empty JSON response for {url}")
@@ -608,8 +625,7 @@ class ModuleWapp(Attack):
         release_request = Request(release_url)
         release_response = await self.send_to_third_party(release_request)
         # An error page of the API, or no JSON object at all: no asset will be found
-        data = release_response.json
-        self._nvd_release_data = data if isinstance(data, dict) else {}
+        self._nvd_release_data = {"assets": valid_release_assets(release_response.json)}
         return self._nvd_release_data
 
     async def download_latest_release_asset(self, software_name: str, dest_folder: str, refresh: bool = False) -> bool:

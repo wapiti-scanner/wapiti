@@ -10,6 +10,7 @@ import pytest
 import respx
 
 from wapitiCore.attack.mod_htp import ModuleHtp, get_matching_versions
+from wapitiCore.controller.exceptions import UpdateError
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
@@ -668,3 +669,50 @@ async def test_build_htp_database_keeps_previous_db_on_failure():
             with open(db_path, "rb") as file:
                 assert file.read() == b"previous database"
             assert not os.path.exists(db_path + ".tmp")
+
+
+@pytest.mark.parametrize("error", [IOError("HTTP 403"), ValueError("bad"), sqlite3.Error("locked")])
+@pytest.mark.asyncio
+async def test_failed_update_raises_update_error(tmp_path, error):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module_htp = ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        with patch.object(module_htp, "_build_htp_database", side_effect=error):
+            with pytest.raises(UpdateError):
+                await module_htp.update()
+
+            # A scan goes on without the module
+            assert not await module_htp._init_db()
+
+
+ASSET_URL = "https://github.com/Cyberwatch/HashThePlanet/releases/download/1/foo_hash_files.json"
+ASSETS = [{"name": "foo_hash_files.json", "browser_download_url": ASSET_URL}]
+
+
+@pytest.mark.parametrize(
+    "release, hash_file",
+    [
+        ({"assets": None}, {}),
+        ({"assets": ["foo_hash_files.json"]}, {}),
+        ({"assets": [{"name": None}, {"name": "foo_hash_files.json"}]}, {}),
+        ({"assets": ASSETS}, {"files": ["a"]}),
+        ({"assets": ASSETS}, {"files": {"a": None}}),
+        ({"assets": ASSETS}, {"_meta": None}),
+        ({"assets": ASSETS}, {"_meta": {"sorted_versions": None}}),
+    ],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_update_with_malformed_release(tmp_path, release, hash_file):
+    respx.get(ModuleHtp.HTP_RELEASE_API_URL).mock(return_value=httpx.Response(200, json=release))
+    respx.get(ASSET_URL).mock(return_value=httpx.Response(200, json=hash_file))
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        with pytest.raises(UpdateError):
+            await ModuleHtp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration).update()
+
+    assert not list(tmp_path.iterdir())

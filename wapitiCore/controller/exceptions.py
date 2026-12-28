@@ -25,3 +25,7 @@ class InvalidOptionValue(Exception):
 
     def __str__(self):
         return f"Invalid argument for option {self.opt_name} : {self.opt_value}"
+
+
+class UpdateError(Exception):
+    """The resources of a module (databases, CVE data...) could not be updated"""

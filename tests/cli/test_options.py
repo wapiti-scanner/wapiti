@@ -93,9 +93,11 @@ async def test_max_attack_time(_):
 async def test_update_with_modules(mock_update):
     testargs = ["wapiti", "--update", "-m", "wapp,nikto"]
     with mock.patch.object(sys, 'argv', testargs):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit) as exc_info:
             await wapiti_main()
-            mock_update.assert_called_once_with("wapp,nikto")
+
+    assert not exc_info.value.code
+    mock_update.assert_called_once_with("wapp,nikto")
 
 
 @pytest.mark.asyncio
@@ -113,35 +115,49 @@ async def test_update_with_not_valid_url(mock_update):
 @pytest.mark.asyncio
 @mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.update")
 async def test_update_without_modules(mock_update):
-    """Ensure that no module should be updated when no module is requested."""
+    """Without a list of modules, all of them are updated."""
     testargs = ["wapiti", "--update"]
     with mock.patch.object(sys, 'argv', testargs):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit) as exc_info:
             await wapiti_main()
-            mock_update.assert_called_once_with(None)
+
+    assert not exc_info.value.code
+    mock_update.assert_called_once_with(None)
 
 @pytest.mark.asyncio
 @mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.update")
 async def test_update_with_wapp_url(mock_update):
-    """Ensure that no module should be updated when no module is requested."""
     testargs = [
         "wapiti", "--update", "-m", "wapp", "--wapp-url",
         "https://raw.githubusercontent.com/wapiti-scanner/wappalyzerfork/main/"
     ]
     with mock.patch.object(sys, 'argv', testargs):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit) as exc_info:
             await wapiti_main()
-            mock_update.assert_called_once_with(None)
+
+    assert not exc_info.value.code
+    mock_update.assert_called_once_with("wapp")
 
 @pytest.mark.asyncio
 @mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.update")
 async def test_update_with_wapp_dir(mock_update):
-    """Ensure that no module should be updated when no module is requested."""
     testargs = ["wapiti", "--update", "-m", "wapp", "--wapp-dir", "/"]
     with mock.patch.object(sys, 'argv', testargs):
-        with pytest.raises(SystemExit):
+        with pytest.raises(SystemExit) as exc_info:
             await wapiti_main()
-            mock_update.assert_called_once_with(None)
+
+    assert not exc_info.value.code
+    mock_update.assert_called_once_with("wapp")
+
+
+@pytest.mark.asyncio
+@mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.update", return_value=False)
+async def test_failed_update_exit_status(_):
+    with mock.patch.object(sys, "argv", ["wapiti", "--update"]):
+        with pytest.raises(SystemExit) as exc_info:
+            await wapiti_main()
+
+    assert exc_info.value.code == 1
 
 
 @pytest.mark.asyncio
@@ -151,6 +167,7 @@ async def test_update_with_proxy():
 
     with mock.patch.object(sys, 'argv', testargs):
         with mock.patch("wapitiCore.attack.mod_nikto.ModuleNikto") as mock_nikto:
+            mock_nikto.return_value.update = mock.AsyncMock()
             with pytest.raises(SystemExit):
                 await wapiti_main()
 

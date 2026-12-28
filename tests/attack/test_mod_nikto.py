@@ -11,6 +11,7 @@ from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net import Request
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.attack.mod_nikto import ModuleNikto
+from wapitiCore.controller.exceptions import UpdateError
 
 
 @pytest.mark.asyncio
@@ -314,12 +315,13 @@ async def _attack_perdu(config_dir):
 )
 @pytest.mark.asyncio
 @respx.mock
-async def test_failed_download_is_not_saved(tmp_path, download):
+async def test_failed_download_is_not_saved(tmp_path, caplog, download):
     database = respx.get(ModuleNikto.NIKTO_DB_URL).mock(**download)
     target = respx.route(host="perdu.com").mock(return_value=httpx.Response(200, text="Hello there"))
 
     persister = await _attack_perdu(tmp_path)
     assert database.call_count == 1
+    assert "nikto database: " in caplog.text
     assert not target.called
     assert not persister.add_payload.called
     assert not (tmp_path / ModuleNikto.NIKTO_DB).exists()
@@ -353,26 +355,26 @@ async def _update(config_dir):
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_failed_update_keeps_the_current_database(tmp_path, caplog):
+async def test_failed_update_keeps_the_current_database(tmp_path):
     database = tmp_path / ModuleNikto.NIKTO_DB
     database.write_text(VALID_DATABASE, encoding="utf-8")
     respx.get(ModuleNikto.NIKTO_DB_URL).mock(return_value=httpx.Response(429, text="429: Too Many Requests"))
 
-    await _update(tmp_path)
+    with pytest.raises(UpdateError, match="Error downloading nikto database: HTTP 429"):
+        await _update(tmp_path)
     assert database.read_text(encoding="utf-8") == VALID_DATABASE
-    assert "Error downloading nikto database: HTTP 429" in caplog.text
 
 
 @pytest.mark.asyncio
 @respx.mock
-async def test_failed_write_keeps_the_current_database(tmp_path, caplog):
+async def test_failed_write_keeps_the_current_database(tmp_path):
     database = tmp_path / ModuleNikto.NIKTO_DB
     database.write_text(VALID_DATABASE, encoding="utf-8")
     respx.get(ModuleNikto.NIKTO_DB_URL).mock(return_value=httpx.Response(200, text=VALID_DATABASE))
 
     with mock.patch("wapitiCore.attack.mod_nikto.csv.writer") as mock_writer:
         mock_writer.return_value.writerows.side_effect = OSError(28, "No space left on device")
-        await _update(tmp_path)
+        with pytest.raises(UpdateError, match="Error writing nikto database"):
+            await _update(tmp_path)
 
     assert database.read_text(encoding="utf-8") == VALID_DATABASE
-    assert "Error writing nikto database" in caplog.text

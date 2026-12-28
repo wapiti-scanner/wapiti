@@ -130,6 +130,20 @@ def random_string(prefix: str = "w", length: int = 10) -> str:
     return code
 
 
+def valid_release_assets(release) -> List[dict]:
+    """List the files of a release returned by the GitHub API, ignoring malformed entries"""
+    assets = release.get("assets") if isinstance(release, dict) else None
+    if not isinstance(assets, list):
+        return []
+
+    return [
+        asset for asset in assets
+        if isinstance(asset, dict)
+        and isinstance(asset.get("name"), str)
+        and isinstance(asset.get("browser_download_url"), str)
+    ]
+
+
 class AttackProtocol(Protocol):
     name: str
     do_get: bool
