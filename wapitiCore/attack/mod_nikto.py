@@ -59,8 +59,6 @@ class ModuleNikto(Attack):
     Perform a brute-force attack to uncover known and potentially dangerous scripts on the web server.
     """
 
-    nikto_db = []
-
     name = "nikto"
     passive_scan_responses = False
     NIKTO_DB = "nikto_db"
@@ -84,27 +82,46 @@ class ModuleNikto(Attack):
         self.random_string = random_string()
 
     async def update(self):
-        """Update the Nikto database from the web and load the patterns."""
+        """Update the Nikto database from the web."""
+        request = Request(self.NIKTO_DB_URL)
+        # Not the target: the database is larger than the size limit of pages
+        response = await self.send_to_third_party(request, max_size=0)
+
+        # Keep the current database if the response is an error page
+        if response.status != 200:
+            logging.error("Error downloading nikto database: HTTP %s", response.status)
+            return
+
+        csv.register_dialect("nikto", quoting=csv.QUOTE_ALL, doublequote=False, escapechar="\\")
         try:
-            request = Request(self.NIKTO_DB_URL)
-            # Not the target: the database is larger than the size limit of pages
-            response = await self.send_to_third_party(request, max_size=0)
-
-            csv.register_dialect("nikto", quoting=csv.QUOTE_ALL, doublequote=False, escapechar="\\")
             reader = csv.reader(response.content.split("\n"), "nikto")
-            self.nikto_db = [line for line in reader if line != [] and line[0].isdigit()]
+            # Shorter lines are ignored by the attack
+            lines = [line for line in reader if len(line) >= 10 and line[0].isdigit()]
+        except csv.Error as exception:
+            logging.error("Error reading the downloaded nikto database: %s", exception)
+            return
 
-            with open(
-                os.path.join(self.user_config_dir, self.NIKTO_DB),
-                "w",
-                errors="ignore",
-                encoding='utf-8'
-            ) as nikto_db_file:
+        if not lines:
+            logging.error("Error downloading nikto database: the response doesn't hold any test")
+            return
+
+        # Written next to the database then renamed, so that a failed write doesn't leave a truncated database
+        temporary_path = self._database_path + ".tmp"
+        try:
+            with open(temporary_path, "w", errors="ignore", encoding="utf-8") as nikto_db_file:
                 writer = csv.writer(nikto_db_file)
-                writer.writerows(self.nikto_db)
+                writer.writerows(lines)
+            os.replace(temporary_path, self._database_path)
+        except IOError as exception:
+            logging.error("Error writing nikto database: %s", exception)
 
-        except IOError:
-            logging.error("Error downloading nikto database.")
+    @property
+    def _database_path(self) -> str:
+        return os.path.join(self.user_config_dir, self.NIKTO_DB)
+
+    def _has_database(self) -> bool:
+        # The file can be empty: previous versions saved error pages as an empty database
+        return os.path.isfile(self._database_path) and os.path.getsize(self._database_path) > 0
 
     async def must_attack(self, request: Request, response: Optional[Response] = None):
         if self.finished:
@@ -136,16 +153,18 @@ class ModuleNikto(Attack):
         return self.status_codes[request.path] in expected_status_codes
 
     async def attack(self, request: Request, response: Optional[Response] = None):
-        try:
-            with open(os.path.join(self.user_config_dir, self.NIKTO_DB), encoding='utf-8') as nikto_db_file:
-                reader = csv.reader(nikto_db_file)
-                next(reader)
-                self.nikto_db = [line for line in reader if line != [] and line[0].isdigit()]
-
-        except IOError:
+        if not self._has_database():
             logging.warning("Problem with local nikto database.")
             logging.info("Downloading from the web...")
-            await self.update()
+            try:
+                await self.update()
+            except RequestError as exception:
+                self.network_errors += 1
+                logging.error("Error downloading nikto database: %s", exception)
+
+            if not self._has_database():
+                self.finished = True
+                return
 
         self.finished = True
         root_url = request.url
@@ -155,7 +174,7 @@ class ModuleNikto(Attack):
         pending_count = 0
         db_exhausted = False
 
-        with open(os.path.join(self.user_config_dir, self.NIKTO_DB), encoding='utf-8') as nikto_db_file:
+        with open(self._database_path, encoding='utf-8') as nikto_db_file:
             reader = csv.reader(nikto_db_file)
             while True:
 
