@@ -201,6 +201,14 @@ def get_option_value(option: Tag) -> str:
     return value
 
 
+def is_submit_button(tag: Tag) -> bool:
+    """Tell if the tag is a button submitting the form which holds it."""
+    if tag.name == "button":
+        # A missing or unknown type is "submit"
+        return tag.get("type", "").lower() not in ("button", "reset")
+    return tag.name == "input" and tag.get("type", "").lower() in ("submit", "image")
+
+
 class HtmlForm:
     """Represents an HTML form element (<form> tag)."""
     def __init__(self,
@@ -824,12 +832,19 @@ class Html:
 
                 method = form.attrs.get("method", "GET").strip().upper()
                 enctype = form_enctype(form.attrs.get("enctype"), method)
+                params = [[input_data["name"], input_data.get("value", "")] for input_data in inputs]
+                # A browser also sends the submit button used, by default the first one of the form. An <input> is
+                # already listed above, a <button> is not.
+                submit = form.find(is_submit_button)
+                if submit is not None and submit.name == "button" and submit.get("name"):
+                    params.append([submit["name"], submit.get("value", "")])
+
                 post_params = []
                 get_params = []
                 if method == "POST":
-                    post_params = [[input_data["name"], input_data.get("value", "")] for input_data in inputs]
+                    post_params = params
                 else:
-                    get_params = [[input_data["name"], input_data.get("value", "")] for input_data in inputs]
+                    get_params = params
 
                 login_form = Request(
                     url,
