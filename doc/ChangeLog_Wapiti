@@ -1,4 +1,5 @@
 Unreleased
+    CLI: invalid values of -t/--timeout, --max-scan-time, --max-attack-time, -d/--depth, --max-files-per-dir and --max-parameters now exit with an error message and status 2 instead of failing or misbehaving during the scan (#975)
     Fixes: a <select> whose <option> tags have no value attribute is now submitted with the text of the option, as browsers do: the parameter was left out of the form, so it was never attacked
     Fixes: a Swagger file (--swagger) with an array of numbers or booleans in a header parameter no longer makes the import of the whole file fail with a TypeError. In the other parameters, a boolean of an array is now sent as true instead of True (#979)
     Fixes: the intercepting proxy (--mitm-port, headless crawl) no longer sends a cookie to a path that merely starts with the one of the cookie: a cookie set with Path=/admin was also sent to /administrator, while browsers only send it to /admin and what is below

@@ -18,6 +18,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import asyncio
+import math
 import os
 import signal
 import sys
@@ -178,6 +179,27 @@ def validate_basic_args(args: Namespace):
     return url
 
 
+def validate_numeric_args(args: Namespace):
+    """Validate numeric CLI options that would otherwise fail or misbehave at runtime."""
+    if math.isnan(args.timeout) or args.timeout <= 0:
+        raise InvalidOptionValue("-t/--timeout", f"must be greater than 0, got {args.timeout}")
+
+    if args.max_scan_time is not None and (math.isnan(args.max_scan_time) or args.max_scan_time <= 0):
+        raise InvalidOptionValue("--max-scan-time", f"must be greater than 0, got {args.max_scan_time}")
+
+    if args.max_attack_time is not None and (math.isnan(args.max_attack_time) or args.max_attack_time <= 0):
+        raise InvalidOptionValue("--max-attack-time", f"must be greater than 0, got {args.max_attack_time}")
+
+    if args.depth < 0:
+        raise InvalidOptionValue("-d/--depth", f"must be 0 or greater, got {args.depth}")
+
+    if args.max_files_per_dir < 0:
+        raise InvalidOptionValue("--max-files-per-dir", f"must be 0 or greater, got {args.max_files_per_dir}")
+
+    if args.max_parameters < 0:
+        raise InvalidOptionValue("--max-parameters", f"must be 0 or greater, got {args.max_parameters}")
+
+
 def create_base_request(url, args):
     """Generate base Request object."""
     if args.data:
@@ -307,6 +329,11 @@ async def wapiti_main():
 
     handle_special_commands(args)
     url = validate_basic_args(args)
+    try:
+        validate_numeric_args(args)
+    except InvalidOptionValue as msg:
+        logging.error(msg)
+        sys.exit(2)
     base_request = create_base_request(url, args)
 
     wap = Wapiti(base_request, scope=args.scope, session_dir=args.store_session, config_dir=args.store_config)

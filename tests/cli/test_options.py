@@ -406,6 +406,61 @@ async def test_out_of_range_mitm_port_exits_cleanly(port, caplog):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra_args, expected_option",
+    [
+        (["-t", "0"], "-t/--timeout"),
+        (["-t", "-1"], "-t/--timeout"),
+        (["-t", "nan"], "-t/--timeout"),
+        (["--max-scan-time", "0"], "--max-scan-time"),
+        (["--max-scan-time", "-1"], "--max-scan-time"),
+        (["--max-scan-time", "nan"], "--max-scan-time"),
+        (["--max-attack-time", "0"], "--max-attack-time"),
+        (["--max-attack-time", "-1"], "--max-attack-time"),
+        (["--max-attack-time", "nan"], "--max-attack-time"),
+        (["-d", "-1"], "-d/--depth"),
+        (["--max-files-per-dir", "-1"], "--max-files-per-dir"),
+        (["--max-parameters", "-1"], "--max-parameters"),
+    ],
+)
+async def test_invalid_numeric_options_exit_cleanly(extra_args, expected_option, caplog):
+    """Invalid numeric limits and timeouts must exit with a clean message and code 2."""
+    testargs = ["wapiti", "-u", "http://perdu.com/", *extra_args]
+
+    with mock.patch.object(sys, "argv", testargs):
+        with pytest.raises(SystemExit) as exc_info:
+            await wapiti_main()
+
+    assert exc_info.value.code == 2
+    assert f"Invalid argument for option {expected_option}" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        ["-d", "0"],
+        ["--max-files-per-dir", "0"],
+        ["--max-parameters", "0"],
+        ["-t", "0.5"],
+        ["--max-scan-time", "0.5"],
+        ["--max-attack-time", "0.5"],
+    ],
+)
+@mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
+@mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.attack", return_value=False)
+async def test_valid_numeric_boundary_options_accepted(_, __, tmp_path, extra_args):
+    """Zero defaults (-d 0, --max-files-per-dir 0, --max-parameters 0) and positive floats remain valid."""
+    testargs = [
+        "wapiti", "-u", "http://perdu.com/", "-m", "",
+        "--store-session", str(tmp_path), *extra_args,
+    ]
+
+    with mock.patch.object(sys, "argv", testargs):
+        await wapiti_main()
+
+
+@pytest.mark.asyncio
 @mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
 @mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.attack")
 @mock.patch("wapitiCore.controller.wapiti.Wapiti.add_start_url")
