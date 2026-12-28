@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: a field written elsewhere in the page than its form (<input form="id of the form">) is now submitted with this form, as browsers do: it was left out, so the parameter was never attacked. A field inside a form but naming another one is now submitted with that other form only
     Auth: the form login (--form-user) now sends the name and value of the <button> submitting the form, as browsers do: applications checking it (isset($_POST['login'])) ignored the login, which was reported as failed
     Fixes: the output of the redirect module now names the vulnerable parameter: it gave the query string as the injection point instead, and the other way around
     Fixes: a site setting a cookie with a non-ASCII character no longer makes every following request fail: the cookie is sent back as it was received
