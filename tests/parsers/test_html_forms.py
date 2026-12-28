@@ -320,3 +320,16 @@ def test_disabled_select_options_without_value_attribute_are_not_submitted():
     request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
 
     assert request.post_params == [["p", "1"], ["q", "1"]]
+
+
+def test_fields_sharing_a_name_keep_their_own_value():
+    """A hidden field doubling a checkbox, or an array of fields: each one sends its own value."""
+    body = (
+        '<form method="POST" action="/save">'
+        '<input type="hidden" name="remember" value="0"><input type="checkbox" name="remember" value="1">'
+        '<input type="hidden" name="id[]" value="10"><input type="hidden" name="id[]" value="20">'
+        '</form>'
+    )
+    request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
+
+    assert request.post_params == [["remember", "0"], ["remember", "1"], ["id[]", "10"], ["id[]", "20"]]
