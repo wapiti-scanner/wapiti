@@ -11,7 +11,7 @@ from httpx import RequestError
 import pytest
 import respx
 
-from wapitiCore.attack.mod_wapp import ModuleWapp, SUPPORTED_SOFTWARES
+from wapitiCore.attack.mod_wapp import ModuleWapp, CVE_DIRECTORY, SUPPORTED_SOFTWARES
 from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.language.vulnerability import INFO_LEVEL, HIGH_LEVEL, MEDIUM_LEVEL
 from wapitiCore.net.crawler import AsyncCrawler
@@ -1345,9 +1345,18 @@ async def test_missing_cve_data(tmp_path, caplog, response):
     assert not list(tmp_path.rglob("*.xz"))
 
 
+def _cve_data(cve_id: str) -> bytes:
+    return lzma.compress(json.dumps([{"id": cve_id, "versions": []}]).encode())
+
+
 @pytest.mark.asyncio
 @respx.mock
 async def test_update_downloads_cve_data_then_rejects_invalid_url(tmp_path):
+    # Replaced by the update
+    old_file = tmp_path / CVE_DIRECTORY / "wordpress.json.xz"
+    old_file.parent.mkdir()
+    old_file.write_bytes(_cve_data("old"))
+
     file_names = [name.replace(".", "").replace("-", "").lower() + ".json.xz" for name in SUPPORTED_SOFTWARES]
     download_url = "https://github.com/wapiti-scanner/nvd-web-cves/releases/download/"
     release = respx.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(
@@ -1356,7 +1365,7 @@ async def test_update_downloads_cve_data_then_rejects_invalid_url(tmp_path):
         )
     )
     respx.get(url__startswith=download_url).mock(
-        side_effect=lambda request: httpx.Response(200, text=f"content of {request.url.path.rsplit('/', 1)[1]}")
+        side_effect=lambda request: httpx.Response(200, content=_cve_data(request.url.path.rsplit("/", 1)[1]))
     )
 
     persister = AsyncMock()
@@ -1370,6 +1379,124 @@ async def test_update_downloads_cve_data_then_rejects_invalid_url(tmp_path):
 
     # The list of files is only requested once
     assert release.call_count == 1
-    assert {path.name: path.read_text() for path in tmp_path.rglob("*.xz")} == {
-        name: f"content of {name}" for name in file_names
+    assert {path.name: path.read_bytes() for path in tmp_path.rglob("*.xz")} == {
+        name: _cve_data(name) for name in file_names
     }
+
+
+def _mock_cve_release(**download):
+    download_url = "https://github.com/wapiti-scanner/nvd-web-cves/releases/download/wordpress.json.xz"
+    respx.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(
+        return_value=httpx.Response(
+            200, json={"assets": [{"name": "wordpress.json.xz", "browser_download_url": download_url}]}
+        )
+    )
+    return respx.get(download_url).mock(**download)
+
+
+async def _download_cve_data(config_dir, refresh=False):
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(config_dir)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleWapp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        return await module.download_latest_release_asset("wordpress", str(config_dir), refresh=refresh)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_only_update_replaces_existing_cve_data(tmp_path):
+    cve_file = tmp_path / CVE_DIRECTORY / "wordpress.json.xz"
+    cve_file.parent.mkdir()
+    cve_file.write_bytes(_cve_data("old"))
+    download = _mock_cve_release(return_value=httpx.Response(200, content=_cve_data("new")))
+
+    # During a scan, the existing file is used
+    assert await _download_cve_data(tmp_path)
+    assert not download.called
+    assert cve_file.read_bytes() == _cve_data("old")
+
+    assert await _download_cve_data(tmp_path, refresh=True)
+    assert cve_file.read_bytes() == _cve_data("new")
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+@pytest.mark.parametrize("refresh", [True, False], ids=["update", "scan"])
+@pytest.mark.parametrize(
+    "download",
+    [
+        {"return_value": httpx.Response(404, text="Not Found")},
+        # The status matters even if the data is valid
+        {"return_value": httpx.Response(500, content=_cve_data("new"))},
+        {"return_value": httpx.Response(200, text="<html>Please log in to the network</html>")},
+        {"return_value": httpx.Response(200, content=_cve_data("new")[:-10])},
+        {"return_value": httpx.Response(200, content=lzma.compress(b"not JSON"))},
+        {"return_value": httpx.Response(200, content=lzma.compress(b"{}"))},
+        {"return_value": httpx.Response(200, content=lzma.compress(b"[]"))},
+        {"return_value": httpx.Response(200, content=lzma.compress(b"[1]"))},
+        # Raises RecursionError
+        {"return_value": httpx.Response(200, content=lzma.compress(b"[" * 200000 + b"]" * 200000))},
+        {"side_effect": httpx.ConnectError("Connection refused")},
+    ],
+    ids=["404", "500", "html", "truncated", "not-json", "not-a-list", "empty-list", "not-a-cve", "nested", "network-error"],
+)
+@pytest.mark.asyncio
+@respx.mock
+async def test_invalid_cve_data_is_not_saved(tmp_path, download, refresh):
+    cve_file = tmp_path / CVE_DIRECTORY / "wordpress.json.xz"
+    route = _mock_cve_release(**download)
+    if refresh:
+        cve_file.parent.mkdir()
+        cve_file.write_bytes(_cve_data("old"))
+
+    assert not await _download_cve_data(tmp_path, refresh)
+    assert route.called
+    # The current data is kept, if any
+    assert [path.read_bytes() for path in tmp_path.rglob("*.xz*")] == ([_cve_data("old")] if refresh else [])
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_invalid_local_cve_data_is_downloaded_again(tmp_path):
+    # Left by a previous version, which saved error pages
+    cve_file = tmp_path / CVE_DIRECTORY / "wordpress.json.xz"
+    cve_file.parent.mkdir()
+    cve_file.write_text("Not Found", encoding="utf-8")
+    _mock_cve_release(return_value=httpx.Response(200, content=_cve_data("new")))
+
+    assert await _download_cve_data(tmp_path)
+    assert cve_file.read_bytes() == _cve_data("new")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_failed_write_keeps_the_current_cve_data(tmp_path):
+    cve_file = tmp_path / CVE_DIRECTORY / "wordpress.json.xz"
+    cve_file.parent.mkdir()
+    cve_file.write_bytes(_cve_data("old"))
+    _mock_cve_release(return_value=httpx.Response(200, content=_cve_data("new")))
+
+    # The new data is never written over the current file
+    with patch("wapitiCore.attack.mod_wapp.os.replace", side_effect=OSError(28, "No space left on device")):
+        with pytest.raises(OSError):
+            await _download_cve_data(tmp_path, refresh=True)
+
+    assert cve_file.read_bytes() == _cve_data("old")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_update_stops_when_the_cve_index_is_unreachable(tmp_path, caplog):
+    release = respx.get("https://api.github.com/repos/wapiti-scanner/nvd-web-cves/releases/latest").mock(
+        side_effect=httpx.ConnectError("Connection refused")
+    )
+
+    persister = AsyncMock()
+    persister.CONFIG_DIR = str(tmp_path)
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        await ModuleWapp(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration).update_nvd()
+
+    # Not one attempt per software: the crawler already tries again by itself
+    assert release.call_count < len(SUPPORTED_SOFTWARES)
+    assert caplog.text.count("Could not fetch") == 1
