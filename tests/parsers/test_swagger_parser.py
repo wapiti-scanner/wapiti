@@ -362,3 +362,72 @@ paths:
         assert request.headers["x-ids"] == expected
     else:
         assert request.get_params == [["x-ids", expected]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "schema, expected",
+    [
+        ({"type": "string", "enum": ["available", "pending"]}, "available"),
+        ({"type": "integer", "enum": [10, 20]}, "10"),
+        ({"type": "boolean", "enum": [False, True]}, "false"),
+        ({"type": "string", "const": "only"}, "only"),
+        # What FastAPI generates for an Enum parameter, and for an optional one
+        ({"$ref": "#/components/schemas/Status"}, "available"),
+        ({"anyOf": [{"$ref": "#/components/schemas/Status"}, {"type": "null"}]}, "available"),
+        # A nullable enum still has to send one of its real values
+        ({"type": ["string", "null"], "enum": [None, "available"]}, "available"),
+    ]
+)
+async def test_parameter_with_accepted_values(tmp_path, schema, expected):
+    swagger_path = tmp_path / "openapi.json"
+    swagger_path.write_text(json.dumps({
+        "openapi": "3.0.0",
+        "info": {"title": "test", "version": "1"},
+        "paths": {
+            "/items": {
+                "get": {
+                    "parameters": [{"name": "status", "in": "query", "schema": schema}],
+                    "responses": {"200": {"description": "OK"}}
+                }
+            }
+        },
+        "components": {
+            "schemas": {
+                "Status": {"type": "string", "enum": ["available", "pending"]}
+            }
+        }
+    }), encoding="utf-8")
+    base_url = "https://fake.openapi.fr/"
+
+    request, = await Swagger(str(swagger_path), base_url, CrawlerConfiguration(Request(base_url))).get_requests()
+
+    assert request.get_params == [["status", expected]]
+
+
+@pytest.mark.asyncio
+async def test_optional_text_parameter_keeps_name_based_value(tmp_path):
+    # FastAPI's Optional[str]: no accepted values to pick from, so the parameter
+    # name should still give a fitting example instead of plain "default"
+    swagger_path = tmp_path / "openapi.json"
+    swagger_path.write_text(json.dumps({
+        "openapi": "3.0.0",
+        "info": {"title": "test", "version": "1"},
+        "paths": {
+            "/items": {
+                "get": {
+                    "parameters": [{
+                        "name": "email",
+                        "in": "query",
+                        "schema": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    }],
+                    "responses": {"200": {"description": "OK"}}
+                }
+            }
+        },
+    }), encoding="utf-8")
+    base_url = "https://fake.openapi.fr/"
+
+    request, = await Swagger(str(swagger_path), base_url, CrawlerConfiguration(Request(base_url))).get_requests()
+
+    assert request.get_params == [["email", "wapiti2021@mailinator.com"]]
