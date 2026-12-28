@@ -431,3 +431,41 @@ async def test_optional_text_parameter_keeps_name_based_value(tmp_path):
     request, = await Swagger(str(swagger_path), base_url, CrawlerConfiguration(Request(base_url))).get_requests()
 
     assert request.get_params == [["email", "wapiti2021@mailinator.com"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name, schema, expected",
+    [
+        ("X-City", {"type": "string", "default": "Orl\u00e9ans"}, (b"X-City", b"Orl\xc3\xa9ans")),
+        ("X-City", {"type": "string", "default": "\u6771\u4eac"}, (b"X-City", b"\xe6\x9d\xb1\xe4\xba\xac")),
+        (
+            "X-City",
+            {"type": "array", "items": {"type": "string", "enum": ["Orl\u00e9ans"]}},
+            (b"X-City", b"Orl\xc3\xa9ans"),
+        ),
+        ("X-City", {"type": "string", "enum": ["Orl\u00e9ans", "Paris"]}, (b"X-City", b"Orl\xc3\xa9ans")),
+        # Lone surrogate: valid in JSON, but not in UTF-8
+        ("X-City", {"type": "string", "default": "a\ud800"}, (b"X-City", b"a\xed\xa0\x80")),
+        # Such a name can't be sent, but the other requests can
+        ("X-Cit\u00e9", {"type": "string", "default": "Paris"}, (b"X-Cit\xc3\xa9", b"Paris")),
+        ("X-City", {"type": "string", "default": "Paris"}, (b"X-City", b"Paris")),
+    ]
+)
+async def test_non_ascii_header_parameter(tmp_path, name, schema, expected):
+    """A header which is not ASCII must not prevent the import of the other requests"""
+    swagger_path = tmp_path / "openapi.json"
+    swagger_path.write_text(json.dumps({
+        "openapi": "3.0.0",
+        "info": {"title": "test", "version": "1"},
+        "paths": {
+            "/items": {"get": {"parameters": [{"name": name, "in": "header", "schema": schema}]}},
+            "/other": {"get": {}},
+        }
+    }), encoding="utf-8")
+    base_url = "https://fake.openapi.fr/"
+
+    requests = await Swagger(str(swagger_path), base_url, CrawlerConfiguration(Request(base_url))).get_requests()
+
+    assert [request.path for request in requests] == [base_url + "items", base_url + "other"]
+    assert requests[0].headers.raw == [expected]

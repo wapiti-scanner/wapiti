@@ -28,6 +28,7 @@ class RecordingServer:
         self.request_lines = []
         self.bodies = []
         self.content_types = []
+        self.heads = []
         self.digest_uris = []
         self.port = 0
         self._server = None
@@ -47,6 +48,7 @@ class RecordingServer:
             request_line = head.split(b"\r\n", 1)[0]
             self.request_lines.append(request_line)
 
+        self.heads.append(head)
         length = re.search(rb"\r\ncontent-length: *(\d+)", head, re.IGNORECASE)
         self.bodies.append(await reader.readexactly(int(length.group(1))) if length else b"")
         content_type = re.search(rb"\r\ncontent-type: *([^\r]*)", head, re.IGNORECASE)
@@ -181,6 +183,22 @@ async def test_body_is_sent_byte_for_byte():
             b"application/json",
             b"application/x-www-form-urlencoded",
         ]
+
+
+@pytest.mark.asyncio
+async def test_non_ascii_header_is_sent_byte_for_byte():
+    """Request headers given as bytes, as the Swagger import does, must not be decoded or dropped on the way"""
+    headers = {b"X-City": "Orl\u00e9ans".encode("utf-8")}
+    async with RecordingServer() as server:
+        root = f"http://127.0.0.1:{server.port}"
+        async with _crawler(root, headers={"X-Operator": "1"}) as crawler:
+            await crawler.async_send(Request(f"{root}/a", headers=headers))
+            await crawler.async_send(Request(f"{root}/b", post_params=[["x", "y"]], headers=headers))
+
+        assert len(server.heads) == 2
+        for head in server.heads:
+            assert b"\r\nX-City: Orl\xc3\xa9ans\r\n" in head
+            assert b"\r\nX-Operator: 1\r\n" in head
 
 
 @pytest.mark.asyncio

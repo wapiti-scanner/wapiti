@@ -238,7 +238,11 @@ class Swagger:
                         value = item_to_text(value)
 
                     if parameter.location == "header":
-                        headers[parameter.name] = value
+                        # httpx only accepts ASCII text, but sends bytes as they are.
+                        # surrogatepass: JSON allows lone surrogates (\ud800), which UTF-8 refuses.
+                        headers[parameter.name.encode("utf-8", "surrogatepass")] = value.encode(
+                            "utf-8", "surrogatepass"
+                        )
                     elif parameter.location == "path":
                         final_path = final_path.replace(f"{{{parameter.name}}}", str(value))
                     elif parameter.location == "query":
