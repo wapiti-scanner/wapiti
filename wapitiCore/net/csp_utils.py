@@ -90,27 +90,9 @@ CSP_SCRIPT_DIRECTIVES = {
     "script-src-attr": ["'unsafe-inline'"],
 }
 
-CSP_HEADERS = {"content-security-policy", "x-content-security-policy", "x-webkit-csp"}
-
 # Directives that browsers ignore when the policy is delivered through a <meta> tag.
 # https://www.w3.org/TR/CSP3/#meta-element
 CSP_META_IGNORED_DIRECTIVES = {"frame-ancestors", "report-uri", "sandbox"}
-
-
-def has_csp_header(response: Response):
-    headers = {header.lower() for header in response.headers}
-    if CSP_HEADERS & headers:
-        return True
-
-    return False
-
-
-def has_csp_meta(page: Html):
-    for meta_http in page.soup.find_all("meta", attrs={"http-equiv": True}):
-        if meta_http["http-equiv"].lower().strip() in CSP_HEADERS:
-            return True
-
-    return False
 
 
 def get_enforced_csp_meta(page: Html) -> str:
