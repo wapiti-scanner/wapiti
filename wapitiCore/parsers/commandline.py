@@ -555,6 +555,38 @@ def url_without_credentials(url: str, args: Optional[argparse.Namespace] = None)
     return urlunparse(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
 
 
+def proxy_from_args(args: argparse.Namespace) -> Optional[str]:
+    """The proxy given by -p/--proxy in the form httpx and the browsers expect, None if there is none.
+
+    An unusable address stops the command: silently dropping it would send the requests, and the
+    credentials with them, directly to the target instead of through the proxy the operator asked for.
+    """
+    proxy = getattr(args, "proxy", None)
+    if proxy is None:
+        return None
+
+    try:
+        parts = urlparse(proxy)
+        port = parts.port
+    except ValueError as exception:
+        raise InvalidOptionValue("-p/--proxy", f"invalid proxy URL: {exception}") from exception
+
+    scheme = parts.scheme.lower()
+    if scheme in ("socks", "socks5h"):
+        # The proxy already resolves the host names with socks5, socks5h is handled the same way
+        scheme = "socks5"
+    if scheme not in ("http", "https", "socks5"):
+        raise InvalidOptionValue("-p/--proxy", "scheme must be http, https, socks, socks5 or socks5h")
+    if not parts.hostname:
+        raise InvalidOptionValue("-p/--proxy", "host is missing")
+    if any(char.isspace() or ord(char) < 0x20 or ord(char) == 0x7F for char in parts.hostname):
+        raise InvalidOptionValue("-p/--proxy", "host is invalid")
+    if port == 0:
+        raise InvalidOptionValue("-p/--proxy", "port must be between 1 and 65535")
+
+    return urlunparse((scheme, parts.netloc, "/", "", "", ""))
+
+
 def headers_from_args(args: argparse.Namespace) -> Dict[str, str]:
     """The headers given by -H, by name. Values without a colon are ignored."""
     headers = {}

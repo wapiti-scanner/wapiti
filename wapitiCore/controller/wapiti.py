@@ -410,7 +410,7 @@ class Wapiti:
         # self.crawler_configuration.proxy = f"http://127.0.0.1:{self._mitm_proxy_port}/"
         if self._proxy:
             parts = urlparse(self._proxy)
-            if parts.scheme not in ("http", "https", "socks", "socks5"):
+            if parts.scheme not in ("http", "https", "socks", "socks5", "socks5h"):
                 raise InvalidOptionValue(
                     "--proxy", f"The proxy protocol '{parts.scheme}' is not supported by the intercepting proxy"
                 )

@@ -473,6 +473,64 @@ def test_getcookie_connection_options(extra_args, timeout, secure):
     assert configuration.secure is secure
 
 
+@pytest.mark.parametrize(
+    "proxy, expected",
+    [
+        ("http://127.0.0.1:8080", "http://127.0.0.1:8080/"),
+        ("https://proxy.wapiti.test", "https://proxy.wapiti.test/"),
+        ("http://user:pass@127.0.0.1:8080", "http://user:pass@127.0.0.1:8080/"),
+        ("http://[::1]:8080", "http://[::1]:8080/"),
+        ("HTTP://127.0.0.1:8080", "http://127.0.0.1:8080/"),
+        ("socks://127.0.0.1:1080", "socks5://127.0.0.1:1080/"),
+        ("socks5://127.0.0.1:9050/", "socks5://127.0.0.1:9050/"),
+        ("socks5h://127.0.0.1:9050", "socks5://127.0.0.1:9050/"),
+    ],
+)
+def test_getcookie_proxy_accepted(proxy, expected):
+    """http(s), socks and socks5h proxies are kept, socks5h is handled like socks5."""
+    args = build_parser().parse_args(["-u", "https://x.wapiti.test/", "-c", "cookies.json", "-p", proxy])
+    configuration = args_to_crawlerconfiguration(args)
+    assert configuration.proxy == expected
+
+
+@pytest.mark.parametrize(
+    "proxy",
+    [
+        "127.0.0.1:8080",
+        "ftp://127.0.0.1:8080",
+        "http://127.0.0.1:99999",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:abc",
+        "http://",
+        "http://:8080",
+        "http://exa mple.com:8080",
+        "",
+    ],
+)
+def test_getcookie_proxy_rejected(proxy):
+    """An unusable -p/--proxy is refused instead of being silently ignored."""
+    args = build_parser().parse_args(["-u", "https://x.wapiti.test/", "-c", "cookies.json", "-p", proxy])
+    with pytest.raises(InvalidOptionValue, match="-p/--proxy"):
+        args_to_crawlerconfiguration(args)
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("proxy", ["127.0.0.1:8080", "ftp://127.0.0.1:8080"])
+async def test_getcookie_invalid_proxy_sends_nothing(tmp_path, proxy, caplog):
+    """A refused proxy stops wapiti-getcookie before the login page is requested directly."""
+    cookie_file = tmp_path / "cookies.json"
+    respx.route().mock(return_value=httpx.Response(200))
+
+    with pytest.raises(SystemExit) as exc_info:
+        await getcookie_main(["-u", "https://direct.wapiti.test/", "-c", str(cookie_file), "-p", proxy])
+
+    assert exc_info.value.code == 2
+    assert "Invalid argument for option -p/--proxy" in caplog.text
+    assert respx.calls.call_count == 0
+    assert not cookie_file.exists()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "extra_args",

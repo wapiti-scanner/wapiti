@@ -62,6 +62,7 @@ Unreleased
     Fixes: a URL with a malformed port (http://perdu.com:99999/, or http://localhost:${port}/api in a JS file) no longer crashes the crawl or drops the whole page with its links: the malformed URL itself is ignored (#940)
     Fixes: --endpoint, --external-endpoint and --internal-endpoint refuse again a URL with a malformed port (http://127.0.0.1:abc/) instead of running the whole scan with an unusable endpoint (#942)
     Fixes: a form whose action cannot be requested (javascript:void(0), mailto:, a malformed port...) no longer makes the crawl drop the whole page with its links with the domain scope: the form is not submitted, and with the punk scope no request with an empty URL is sent (#943)
+    CLI: an unusable -p/--proxy value is now refused with an error message and status 2 in both wapiti and wapiti-getcookie, instead of being silently ignored (wapiti-getcookie then sent the login directly to the target) or failing later with a traceback; socks5h proxies are accepted and handled like socks5 (#1000)
 
 18/12/2026
     Wapiti 3.3.8
