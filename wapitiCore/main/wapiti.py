@@ -41,7 +41,8 @@ from wapitiCore.controller.wapiti import Wapiti
 from wapitiCore.main.banners import print_banner, print_easter_eggs
 from wapitiCore.net.web import is_valid_url, urlparse
 from wapitiCore.parsers.commandline import (parse_args, http_credential_from_args, form_credential_from_args,
-                                            raw_credential_from_args, url_without_credentials, headers_from_args)
+                                            raw_credential_from_args, proxy_from_args, url_without_credentials,
+                                            headers_from_args)
 from wapitiCore.main.log import logging, log_blue
 from wapitiCore.net.auth import (async_try_form_login, load_form_script, check_http_auth, login_with_raw_data,
                                  authenticate_with_side_file, authenticate_in_browser)
@@ -330,6 +331,8 @@ async def wapiti_main():
     url = validate_basic_args(args)
     try:
         validate_numeric_args(args)
+        if "proxy" in args:
+            args.proxy = proxy_from_args(args)
     except InvalidOptionValue as msg:
         logging.error(msg)
         sys.exit(2)

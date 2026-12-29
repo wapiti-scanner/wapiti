@@ -15,6 +15,21 @@ from wapitiCore.net import Request
 # pylint: disable=protected-access
 
 
+@pytest.mark.parametrize(
+    "proxy, expected",
+    [
+        (None, None),
+        ("http://127.0.0.1:8080", "http://127.0.0.1:8080/"),
+        ("socks://127.0.0.1:1080/path", "socks5://127.0.0.1:1080/"),
+        ("socks5://127.0.0.1:9050", "socks5://127.0.0.1:9050/"),
+        ("socks5h://127.0.0.1:9050", "socks5://127.0.0.1:9050/"),
+    ],
+)
+def test_fix_proxy_url(proxy, expected):
+    """socks, socks5 and socks5h all give the socks5 URL httpx expects."""
+    assert AsyncCrawler._fix_proxy_url(proxy) == expected
+
+
 def test_extract_disconnect_urls_one_url():
     target_url = "http://perdu.com/"
     text = (

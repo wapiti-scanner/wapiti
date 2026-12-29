@@ -180,6 +180,64 @@ async def test_update_with_proxy():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "proxy, expected",
+    [
+        ("http://127.0.0.42:3128", URL(scheme="http", host="127.0.0.42", port=3128, target="/")),
+        ("https://proxy.example.com/", URL(scheme="https", host="proxy.example.com", port=None, target="/")),
+        ("http://user:pass@127.0.0.42:3128", URL(scheme="http", host="127.0.0.42", port=3128, target="/")),
+        ("http://[::1]:8080", URL(scheme="http", host="::1", port=8080, target="/")),
+        ("socks://127.0.0.42:1080", URL(scheme="socks5", host="127.0.0.42", port=1080, target="/")),
+        ("socks5://127.0.0.42:9050", URL(scheme="socks5", host="127.0.0.42", port=9050, target="/")),
+        ("socks5h://127.0.0.42:9050", URL(scheme="socks5", host="127.0.0.42", port=9050, target="/")),
+    ],
+)
+async def test_valid_proxy_is_used(proxy, expected):
+    """-p/--proxy accepts http(s) and socks proxies, socks5h included, and the crawler goes through them."""
+    testargs = ["wapiti", "--update", "-m", "nikto", "--proxy", proxy]
+
+    with mock.patch.object(sys, "argv", testargs):
+        with mock.patch("wapitiCore.attack.mod_nikto.ModuleNikto") as mock_nikto:
+            mock_nikto.return_value.update = mock.AsyncMock()
+            with pytest.raises(SystemExit):
+                await wapiti_main()
+
+            async_crawler = mock_nikto.call_args[0][0]
+            httpx_client = async_crawler._client
+            for httpx_transport in httpx_client._mounts.values():
+                proxy_url = httpx_transport._pool._proxy_url
+                assert proxy_url == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "proxy",
+    [
+        "127.0.0.42:3128",
+        "ftp://127.0.0.42:3128",
+        "http://127.0.0.42:99999",
+        "http://127.0.0.42:0",
+        "http://127.0.0.42:abc",
+        "http://",
+        "http://:3128",
+        "http://exa mple.com:3128",
+        "",
+    ],
+)
+async def test_invalid_proxy_exits_cleanly(proxy, caplog):
+    """An unusable -p/--proxy must exit with a clean message and code 2 instead of being skipped or crashing."""
+    testargs = ["wapiti", "-u", "http://perdu.com/", "--proxy", proxy]
+
+    with mock.patch.object(sys, "argv", testargs), mock.patch("wapitiCore.main.wapiti.Wapiti") as mock_wapiti:
+        with pytest.raises(SystemExit) as exc_info:
+            await wapiti_main()
+
+    assert exc_info.value.code == 2
+    assert "Invalid argument for option -p/--proxy" in caplog.text
+    mock_wapiti.assert_not_called()
+
+
+@pytest.mark.asyncio
 @mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
 @mock.patch("wapitiCore.main.wapiti.check_http_auth", return_value=True)
 async def test_use_http_creds(mock_check_http_auth, _ ):

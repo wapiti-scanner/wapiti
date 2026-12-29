@@ -389,10 +389,10 @@ class AsyncCrawler:
         url_parts = urlparse(proxy)
         protocol = url_parts.scheme.lower()
 
-        if protocol not in ("http", "https", "socks", "socks5"):
+        if protocol not in ("http", "https", "socks", "socks5", "socks5h"):
             raise ValueError(f"Unknown proxy type: {protocol}")
 
-        if protocol == "socks":
+        if protocol in ("socks", "socks5h"):
             protocol = "socks5"
 
         return urlunparse((protocol, url_parts.netloc, '/', '', '', ''))

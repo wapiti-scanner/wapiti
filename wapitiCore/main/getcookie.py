@@ -39,7 +39,7 @@ from wapitiCore.net.web import urlparse
 from wapitiCore.main.log import escape_control_chars, logging, configure as configure_logging
 from wapitiCore.parsers.commandline import (add_authentication_arguments, form_credential_from_args,
                                             http_credential_from_args, raw_credential_from_args,
-                                            headers_from_args, url_without_credentials)
+                                            headers_from_args, proxy_from_args, url_without_credentials)
 
 
 def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
@@ -50,11 +50,9 @@ def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
     base_url = urlunparse((parts.scheme, parts.netloc, parts.path, '', '', ''))
     crawler_configuration = CrawlerConfiguration(Request(base_url))
 
-    if arguments.proxy:
-        proxy_parts = urlparse(arguments.proxy)
-        if proxy_parts.scheme and proxy_parts.netloc:
-            if proxy_parts.scheme.lower() in ("http", "https", "socks", "socks5"):
-                crawler_configuration.proxy = arguments.proxy
+    proxy = proxy_from_args(arguments)
+    if proxy:
+        crawler_configuration.proxy = proxy
 
     if arguments.tor:
         crawler_configuration.proxy = "socks5://127.0.0.1:9050/"
