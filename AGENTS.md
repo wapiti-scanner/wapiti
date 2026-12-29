@@ -23,9 +23,9 @@ clean a payload.
 **Reading: follow what browsers do.** Links, redirects, cookies, headers and CSP found in a response are interpreted
 the way a browser would. This never applies to payloads.
 
-**Following browsers must add, not remove.** Use the standard to find what Wapiti misses, not to drop a parameter, a URL
-or a request it already attacks. If a field may belong to two forms, send it with both. Dropping something is fine when
-it was only a parsing error (half a URL). Say in the pull request what is no longer sent or reported.
+**Following browsers should add, not remove.** Use the standard to find what Wapiti misses. If a change also drops a
+parameter, a URL or a request that Wapiti attacks today, say it in the pull request and explain why the loss is
+acceptable: it was only a parsing error (half a URL), or it is still attacked where the application expects it.
 
 **Don't add browser safeguards to what the operator configured** (refusing HTTPS to HTTP, blocking a login URL...).
 Show what happens in the output instead.
