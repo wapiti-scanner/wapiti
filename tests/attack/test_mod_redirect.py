@@ -88,6 +88,27 @@ async def test_redirect_location_slashes(location, reported):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("url,message", [
+    ("http://perdu.com/?url=toto", "Open Redirect in http://perdu.com/ via injection in the parameter url"),
+    ("http://perdu.com/page.php", "Open Redirect in http://perdu.com/page.php via injection in the query string"),
+])
+@respx.mock
+async def test_redirect_injection_point_in_output(url, message, caplog):
+    respx.route(url__regex=r"http://perdu.com/.*").mock(
+        return_value=httpx.Response(302, headers={"Location": "https://openbugbounty.org/"})
+    )
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleRedirect(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
+        with caplog.at_level("INFO", logger="wapiti"):
+            await module.attack(Request(url))
+
+    messages = {record.getMessage() for record in caplog.records if "via injection" in record.getMessage()}
+    assert messages == {message}
+
+
+@pytest.mark.asyncio
 @respx.mock
 async def test_meta_refresh_same_scheme_without_slashes_is_relative():
     # The scheme of the page with fewer than two slashes: what follows is a
