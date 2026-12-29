@@ -31,6 +31,7 @@ from typing import AsyncIterator, Callable, Iterable, List, Optional, Set, Tuple
 import h11
 import httpcore
 import httpx
+from socksio import ProtocolError as SocksProtocolError
 
 from wapitiCore.main.log import logging
 from wapitiCore.net.proxy.ca import CA_CERT_FILENAME, CertificateAuthority
@@ -71,6 +72,8 @@ HOP_BY_HOP_HEADERS = frozenset({
 UPSTREAM_ERRORS = (
     httpcore.NetworkError, httpcore.ProtocolError, httpcore.ProxyError, httpcore.UnsupportedProtocol,
     OSError, ssl.SSLError,
+    # httpcore lets this one out when the upstream SOCKS proxy sends an invalid reply
+    SocksProtocolError,
 )
 
 

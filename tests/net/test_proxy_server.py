@@ -856,6 +856,27 @@ async def test_unreachable_upstream_proxy(authority, server_authority, scheme):
     assert not server.requests
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [b"HTTP/1.1 400 Bad Request\r\n\r\n", b""], ids=["http proxy", "closed"])
+async def test_upstream_proxy_not_speaking_socks(authority, answer):
+    async def not_socks(reader, writer):
+        await reader.read(100)
+        writer.write(answer)
+        await writer.drain()
+
+    recorder = Recorder()
+    async with RawServer(not_socks) as server:
+        upstream_proxy = f"socks5://127.0.0.1:{server.port}"
+        async with InterceptingProxy(authority, port=0, upstream_proxy=upstream_proxy, addons=[recorder]) as proxy:
+            async with proxy_client(proxy, authority) as client:
+                response = await client.get("http://perdu.com/")
+                https_response = await client.get("https://perdu.com/")
+
+    assert response.status_code == 502
+    assert https_response.status_code == 502
+    assert len(recorder.errors) == 2
+
+
 def test_unsupported_upstream_proxy(authority):
     with pytest.raises(ValueError):
         InterceptingProxy(authority, upstream_proxy="ftp://127.0.0.1:21")
