@@ -75,7 +75,7 @@ class ModuleRedirect(Attack):
                     response=response
                 )
 
-                if not parameter.is_qs_injection:
+                if parameter.is_qs_injection:
                     injection_msg = Messages.MSG_QS_INJECT
                 else:
                     injection_msg = Messages.MSG_PARAM_INJECT
