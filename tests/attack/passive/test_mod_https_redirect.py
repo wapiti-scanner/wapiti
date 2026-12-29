@@ -4,9 +4,12 @@ from unittest.mock import MagicMock
 
 import pytest
 import httpx
+import respx
 
 from wapitiCore.attack.modules.passive.mod_https_redirect import ModuleHttpsRedirect
 from wapitiCore.net import Request
+from wapitiCore.net.classes import CrawlerConfiguration
+from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.response import Response
 from wapitiCore.language.vulnerability import LOW_LEVEL, MEDIUM_LEVEL
 from wapitiCore.definitions.https_redirect import HstsFinding
@@ -461,4 +464,46 @@ def test_authorization_and_non_post_bodies_are_sensitive(module, kwargs, reason)
 
     assert vuln is not None
     assert reason in vuln.info
+    assert vuln.severity == MEDIUM_LEVEL
+
+
+def test_authorization_does_not_hide_other_reasons(module):
+    """Authorization is checked last: a request carrying it plus another
+    sensitive reason must keep that reason, or deduplication by host and
+    reason would collapse its finding into the authorization one."""
+    request, response = create_mock_objects(
+        "http://test.com/api",
+        get_params=[["q", "search"]],
+        request_headers={"Authorization": "Bearer <redacted>"},
+        response_headers={"Content-Type": "application/json"},
+    )
+    vuln = next(module.analyze(request, response), None)
+
+    assert vuln is not None
+    assert "GET parameters" in vuln.info
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_authorization_from_operator_header_through_crawler(module):
+    """An Authorization header given by the operator (-H) is only in the
+    headers really sent, not in request.headers: it must still be reported."""
+    respx.get("http://test.com/api").mock(
+        return_value=httpx.Response(status_code=200, json={})
+    )
+    configuration = CrawlerConfiguration(
+        Request("http://test.com/"),
+        timeout=1,
+        headers={"Authorization": "Bearer <redacted>"},
+    )
+    request = Request("http://test.com/api", "GET")
+    async with AsyncCrawler.with_configuration(configuration) as crawler:
+        response = await crawler.async_send(request)
+
+    assert "Authorization" not in request.headers
+    assert request.sent_headers.get("Authorization") == "Bearer <redacted>"
+
+    vuln = next(module.analyze(request, response), None)
+    assert vuln is not None
+    assert "authorization header" in vuln.info
     assert vuln.severity == MEDIUM_LEVEL
