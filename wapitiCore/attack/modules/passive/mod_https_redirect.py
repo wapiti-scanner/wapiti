@@ -55,10 +55,6 @@ class ModuleHttpsRedirect(PassiveModule):
         Returns the most important reason why a request or response is considered sensitive
         as a string.
         """
-        # Credentials in an Authorization header (Basic, Bearer...) are the
-        # most sensitive data a cleartext request can carry.
-        if request.headers.get("Authorization", "").strip():
-            return self.MSG_REASON_AUTHORIZATION
         if bool(response.headers.get("Set-Cookie")):
             return self.MSG_REASON_RESPONSE_COOKIES
         if bool(request.headers.get("Cookie")):
@@ -69,6 +65,14 @@ class ModuleHttpsRedirect(PassiveModule):
             return f"{request.method} data"
         if bool(request.get_params):
             return self.MSG_REASON_REQUEST_GET
+        # Credentials in an Authorization header (Basic, Bearer...) are
+        # sensitive too, but checked last: alerts are deduplicated by host
+        # and reason, so reporting it first would hide the other findings
+        # of every request carrying it. An operator header (-H) or
+        # --auth-user only shows in the headers really sent.
+        sent_headers = request.sent_headers if request.sent_headers is not None else request.headers
+        if sent_headers.get("Authorization", "").strip():
+            return self.MSG_REASON_AUTHORIZATION
 
         return ""
 
