@@ -54,10 +54,11 @@ CONNECT_ERROR_REGEX = r'(invalid|'\
                       r'erreur)'
 
 
-# Time, then url=, then the URL, optionally quoted. Anything after a closing quote is not part of it.
+# Time, then url= which is optional, then the URL, optionally quoted. Anything after a closing quote is not part of it.
+META_REFRESH_TIME = re.compile(r"[\t\n\f\r ]*[0-9.]+(?=[;,\t\n\f\r ])[\t\n\f\r ]*[;,]?[\t\n\f\r ]*")
 META_REFRESH_URL = re.compile(
-    r"""url\s*=\s*(?:"(?P<dq>[^"]*)"?|'(?P<sq>[^']*)'?|(?P<bare>.*))""",
-    flags=re.I,
+    r"""(?:url\s*=\s*)?(?:"(?P<dq>[^"]*)"?|'(?P<sq>[^']*)'?|(?P<bare>.*))""",
+    flags=re.I | re.S,
 )
 
 # A URL of a srcset attribute, commas included, and the descriptors after it: they end at a comma outside parentheses
@@ -658,8 +659,11 @@ class Html:
         urls = set()
         for meta_tag in self.soup.find_all("meta", attrs={"content": True, "http-equiv": True}):
             if meta_tag and meta_tag["http-equiv"].lower() == "refresh":
-                match = META_REFRESH_URL.search(meta_tag["content"])
-                if match:
+                content = meta_tag["content"]
+                # Browsers ignore a refresh without a time: the URL is still worth a visit
+                start = META_REFRESH_TIME.match(content) or re.search(r"(?=url\s*=)", content, flags=re.I)
+                if start:
+                    match = META_REFRESH_URL.match(content, start.end())
                     url = next((part for part in match.group("dq", "sq", "bare") if part), "").strip()
                     if url:
                         urls.add(self._make_absolute(url))
