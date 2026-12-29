@@ -118,3 +118,28 @@ def test_js_escaped_slashes():
     for script, expected in cases:
         page = Html(f"<script>{script}</script>", "http://base.url/a/b")
         assert page.js_redirections == [expected]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        """<button onclick="location.href='/next.php'">Go</button>""",
+        """<a onclick='window.location="/next.php"'>Go</a>""",
+        """<script>location.href = "/next.php"</script>""",
+        """location.href = "/next.php"\nvar done = true""",
+        """window.location = `/next.php`\r\ninit()""",
+    ],
+)
+def test_redirection_without_semicolon(text):
+    assert extract_js_redirections(text) == ["/next.php"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        """location.href = "/item/"\n    + item_id;""",
+        """<a onclick="location.href='/item?id=' + id">""",
+    ],
+)
+def test_truncated_concatenation_is_not_a_redirection(text):
+    assert not extract_js_redirections(text)

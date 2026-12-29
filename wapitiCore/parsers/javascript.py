@@ -1,13 +1,17 @@
 import re
 from typing import List
 
+# What may follow the URL: the end of the statement, of the event handler attribute or of the <script> tag, or a
+# new line which doesn't continue the expression (semicolons are optional in JavaScript)
+_END_OF_REDIRECTION = r"(?=\s*(?:[;}\"'<]|$)|[ \t]*[\r\n](?!\s*[+.?\[(]))"
+
 RE_JS_REDIR = re.compile(
-    r"\b(window\.|document\.|top\.|self\.)?location(\.href)?\s*=\s*(\"|')([^'\"]+)\3\s*(;|}|$)"
+    r"\b(window\.|document\.|top\.|self\.)?location(\.href)?\s*=\s*(\"|')([^'\"]+)\3" + _END_OF_REDIRECTION
 )
 
 # Template literals are only followed when they hold no ${...} substitution
 RE_JS_REDIR_TEMPLATE = re.compile(
-    r"\b(window\.|document\.|top\.|self\.|parent\.)?location(\.href)?\s*=\s*`([^`$\\]+)`\s*(;|}|$)"
+    r"\b(window\.|document\.|top\.|self\.|parent\.)?location(\.href)?\s*=\s*`([^`$\\]+)`" + _END_OF_REDIRECTION
 )
 
 # location.replace("/x") and location.assign("/x"). The only escapes accepted are "\/" and "\\", unescaped below
