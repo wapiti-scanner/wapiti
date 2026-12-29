@@ -2,7 +2,7 @@ import asyncio
 import gzip
 import socket
 import ssl
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from typing import Callable, List, Optional, Tuple
 
 import h11
@@ -27,6 +27,18 @@ class RecordedRequest:
             if key.decode().lower() == name.lower():
                 return value.decode()
         return None
+
+
+@contextmanager
+def unreachable_port():
+    """
+    Gives a port refusing the connections.
+
+    It stays bound without listening: once released, it could be given to another server of the test.
+    """
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        yield sock.getsockname()[1]
 
 
 def default_handler(request: RecordedRequest):
@@ -431,15 +443,11 @@ async def test_tunnel_when_not_intercepting(authority, server_authority):
 @pytest.mark.asyncio
 async def test_unreachable_server(authority):
     recorder = Recorder()
-    # Grab a port nobody listens on
-    async with Upstream() as upstream:
-        closed_port = upstream.port
-
-    await asyncio.sleep(0)
-    async with InterceptingProxy(authority, port=0, addons=[recorder]) as proxy:
-        async with proxy_client(proxy, authority) as client:
-            response = await client.get(f"http://127.0.0.1:{closed_port}/")
-            https_response = await client.get(f"https://127.0.0.1:{closed_port}/")
+    with unreachable_port() as closed_port:
+        async with InterceptingProxy(authority, port=0, addons=[recorder]) as proxy:
+            async with proxy_client(proxy, authority) as client:
+                response = await client.get(f"http://127.0.0.1:{closed_port}/")
+                https_response = await client.get(f"https://127.0.0.1:{closed_port}/")
 
     assert response.status_code == 502
     assert https_response.status_code == 502
@@ -450,13 +458,11 @@ async def test_unreachable_server(authority):
 
 @pytest.mark.asyncio
 async def test_unreachable_server_when_tunneling(authority):
-    async with Upstream() as upstream:
-        closed_port = upstream.port
-
-    async with InterceptingProxy(authority, port=0, should_intercept=lambda host, port: False) as proxy:
-        async with proxy_client(proxy, authority) as client:
-            with pytest.raises(httpx.ProxyError):
-                await client.get(f"https://127.0.0.1:{closed_port}/")
+    with unreachable_port() as closed_port:
+        async with InterceptingProxy(authority, port=0, should_intercept=lambda host, port: False) as proxy:
+            async with proxy_client(proxy, authority) as client:
+                with pytest.raises(httpx.ProxyError):
+                    await client.get(f"https://127.0.0.1:{closed_port}/")
 
 
 @pytest.mark.asyncio
@@ -835,21 +841,19 @@ async def test_upstream_socks_proxy(authority, server_authority, intercept, cred
 @pytest.mark.asyncio
 @pytest.mark.parametrize("scheme", ["http", "socks5"])
 async def test_unreachable_upstream_proxy(authority, server_authority, scheme):
-    async with Upstream() as closed:
-        closed_port = closed.port
+    with unreachable_port() as closed_port:
+        async with Upstream(ssl_context=server_authority.ssl_context_for("localhost")) as server:
+            upstream_proxy = f"{scheme}://127.0.0.1:{closed_port}"
+            async with InterceptingProxy(authority, port=0, upstream_proxy=upstream_proxy) as proxy:
+                async with proxy_client(proxy, authority) as client:
+                    response = await client.get(f"https://localhost:{server.port}/")
 
-    async with Upstream(ssl_context=server_authority.ssl_context_for("localhost")) as server:
-        upstream_proxy = f"{scheme}://127.0.0.1:{closed_port}"
-        async with InterceptingProxy(authority, port=0, upstream_proxy=upstream_proxy) as proxy:
-            async with proxy_client(proxy, authority) as client:
-                response = await client.get(f"https://localhost:{server.port}/")
-
-        async with InterceptingProxy(
-            authority, port=0, upstream_proxy=upstream_proxy, should_intercept=lambda host, port: False
-        ) as proxy:
-            async with proxy_client(proxy, server_authority) as client:
-                with pytest.raises(httpx.ProxyError):
-                    await client.get(f"https://localhost:{server.port}/")
+            async with InterceptingProxy(
+                authority, port=0, upstream_proxy=upstream_proxy, should_intercept=lambda host, port: False
+            ) as proxy:
+                async with proxy_client(proxy, server_authority) as client:
+                    with pytest.raises(httpx.ProxyError):
+                        await client.get(f"https://localhost:{server.port}/")
 
     assert response.status_code == 502
     # Nothing reached the server behind our back
