@@ -29,8 +29,12 @@ def test_refresh_without_target_does_not_crash():
         ("0; url=/go?url=/x", ["http://a.com/go?url=/x"]),
         ("0; ", []),
         ("0/x", []),
+        ("0\n;\t/x", ["http://a.com/x"]),
+        # Browsers remove the newlines of a URL, they don't end it
+        ("0; url=/x\n/y", ["http://a.com/x/y"]),
         # Browsers ignore it without a time, the URL is still worth a visit
         ("url=/x", ["http://a.com/x"]),
+        ("URL=/x", ["http://a.com/x"]),
     ],
 )
 def test_refresh_target_forms(content, expected):
