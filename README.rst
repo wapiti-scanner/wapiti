@@ -201,8 +201,6 @@ You can :
 + Create or improve attack modules
 + Create or improve report generators and templates
 + Send bugfixes, patches...
-+ Write some GUIs
-+ Create a tool to convert PCAP files to Wapiti sqlite3 session files
 + Talk about Wapiti around you
 
 Licensing
