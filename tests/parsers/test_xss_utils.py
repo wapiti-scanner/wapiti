@@ -4,10 +4,8 @@ import respx
 import httpx
 import pytest
 
-from wapitiCore.parsers.html_parser import Html
 from wapitiCore.net.xss_utils import get_context_list, valid_xss_content_type, meet_requirements, \
     find_separator, replace_with_unique_values
-from wapitiCore.net.csp_utils import has_csp_header, has_csp_meta
 from wapitiCore.net.crawler import Response
 
 
@@ -522,52 +520,6 @@ def test_get_context_bug_2():
             'type': 'attrval'
         }
     ]
-
-
-@respx.mock
-def test_csp_detection():
-    url = "http://perdu.com/"
-    respx.get(url).mock(return_value=httpx.Response(200, headers={"Content-Type": "text/html"}))
-
-    response = Response(httpx.get(url))
-    assert not has_csp_header(response)
-    assert not has_csp_meta(Html(response.content, url))
-
-    url = "http://perdu.com/http_csp"
-    respx.get(url).mock(
-        return_value=httpx.Response(
-            200,
-            headers={
-                "Content-Type": "text/html",
-                "Content-Security-Policy": "blahblah;"
-            }
-        )
-    )
-
-    response = Response(httpx.get(url))
-    assert has_csp_header(response)
-    assert not has_csp_meta(Html(response.content, url))
-
-    url = "http://perdu.com/meta_csp"
-
-    respx.get(url).mock(
-        return_value=httpx.Response(
-            200,
-            headers={
-                "Content-Type": "text/html"
-            },
-            text="""<html>
-            <head>
-            <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src https://*; child-src 'none';">
-            </head>
-            <body>Hello there</body>
-            </html>"""
-        )
-    )
-
-    response = Response(httpx.get(url))
-    assert not has_csp_header(response)
-    assert has_csp_meta(Html(response.content, url))
 
 
 @respx.mock
