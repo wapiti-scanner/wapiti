@@ -23,6 +23,10 @@ clean a payload.
 **Reading: follow what browsers do.** Links, redirects, cookies, headers and CSP found in a response are interpreted
 the way a browser would. This never applies to payloads.
 
+**Following browsers must add, not remove.** Use the standard to find what Wapiti misses, not to drop a parameter, a URL
+or a request it already attacks. If a field may belong to two forms, send it with both. Dropping something is fine when
+it was only a parsing error (half a URL). Say in the pull request what is no longer sent or reported.
+
 **Don't add browser safeguards to what the operator configured** (refusing HTTPS to HTTP, blocking a login URL...).
 Show what happens in the output instead.
 
@@ -43,6 +47,9 @@ why in the pull request.
   specification, not only with the examples of the bug: `new URL()` in Node for URLs, RFC 6265bis for cookies.
 - A stricter check can expose an older limit of the parser that feeds it. Test the module from the HTTP response to the
   finding, including repeated headers, not only the helper.
+- A new reason to report must not hide the others: check the deduplication key.
+- Headers set by the operator (`-H`, `--auth-user`) are in `request.sent_headers`, not in `request.headers`. Test
+  through the crawler, not only with a hand-built `Request`.
 
 ## Errors
 
