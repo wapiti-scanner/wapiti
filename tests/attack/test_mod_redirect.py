@@ -136,6 +136,30 @@ async def test_meta_refresh_same_scheme_without_slashes_is_relative():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("content,reported", [
+    # "url=" is optional: browsers leave the site
+    ("0;{payload}", True),
+    # Browsers stay on the site, the payload is only a parameter of the login page
+    ("0; /login?url={payload}", False),
+])
+@respx.mock
+async def test_meta_refresh_without_url_prefix(content, reported):
+    def reflect(request):
+        target = content.format(payload=request.url.params["url"])
+        return httpx.Response(200, html=f'<meta http-equiv="refresh" content="{target}">')
+
+    respx.route(url__regex=r"http://perdu.com/.*").mock(side_effect=reflect)
+
+    persister = AsyncMock()
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleRedirect(crawler, persister, {"timeout": 10, "level": 2}, crawler_configuration)
+        await module.attack(Request("http://perdu.com/?url=toto"))
+
+    assert bool(persister.add_payload.call_args_list) is reported
+
+
+@pytest.mark.asyncio
 @respx.mock
 async def test_whole_stuff():
     # Test attacking all kind of parameter without crashing
