@@ -21,7 +21,6 @@
 import re
 import warnings
 from functools import lru_cache
-from hashlib import md5
 from urllib.parse import urlunparse
 from typing import Iterator, List, Optional, Dict, Set, Tuple, Union, Any
 
@@ -564,7 +563,11 @@ class Html:
 
     @property
     def text_only(self) -> str:
-        """Returns the displayed text of a webpage (without HTML tags)"""
+        """Returns the displayed text of a webpage (without HTML tags).
+
+        The title is kept on purpose: the sql module compares these texts, and the title may be the only
+        difference between two pages.
+        """
         # if "text" in self.type and self.size:
         texts = self.soup.find_all(string=True)
 
@@ -579,10 +582,6 @@ class Html:
 
         text = " ".join(filter(is_visible, texts)).replace("\r\n", " ").replace("\n", " ")
         return text
-
-    @property
-    def text_only_md5(self) -> str:
-        return md5(self.text_only.encode(errors="ignore")).hexdigest()
 
     @property
     def favicon_url(self) -> str:
