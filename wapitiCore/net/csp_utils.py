@@ -113,22 +113,6 @@ def has_csp_meta(page: Html):
     return False
 
 
-def get_csp_header(response: Response) -> str:
-    for header in CSP_HEADERS:
-        if header in response.headers:
-            return response.headers[header]
-    return ""
-
-
-def get_csp_meta(page: Html) -> str:
-    for meta_http in page.soup.find_all("meta", attrs={"http-equiv": True, "content": True}):
-        for header in CSP_HEADERS:
-            if meta_http["http-equiv"].lower().strip() == header:
-                return meta_http["content"]
-
-    return ""
-
-
 def get_enforced_csp_meta(page: Html) -> str:
     """Return the policy of the first <meta http-equiv="Content-Security-Policy"> tag a browser would enforce.
 
@@ -143,19 +127,6 @@ def get_enforced_csp_meta(page: Html) -> str:
             continue
 
         return meta_http["content"]
-
-    return ""
-
-
-def get_csp(response):
-    for header in CSP_HEADERS:
-        if header in response.headers:
-            return response.headers[header]
-
-    for meta_http in response.soup.find_all("meta", attrs={"http-equiv": True, "content": True}):
-        for header in CSP_HEADERS:
-            if meta_http["http-equiv"].lower().strip() == header:
-                return meta_http["content"]
 
     return ""
 
@@ -334,7 +305,9 @@ def find_unknown_directives(csp_dict):
 
 
 def has_strong_csp(response: Response, page: Html) -> bool:
-    """Check if the response has a CSP header that may be difficult to bypass (not weak)"""
-    csp_header = get_csp_header(response)
-    readings = [split_csp_header(csp_header)] if csp_header else read_csp_meta(get_csp_meta(page))
+    """Check if the response has a CSP that may be difficult to bypass (not weak)
+
+    Browsers ignore the X-Content-Security-Policy and X-WebKit-CSP headers: they don't protect the page."""
+    csp_header = response.headers.get("Content-Security-Policy")
+    readings = [split_csp_header(csp_header)] if csp_header else read_csp_meta(get_enforced_csp_meta(page))
     return check_policies_values("script-src", least_safe_reading("script-src", readings)) == 1

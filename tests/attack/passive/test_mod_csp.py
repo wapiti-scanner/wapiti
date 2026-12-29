@@ -345,6 +345,39 @@ def test_has_strong_csp(policy, expected):
     assert has_strong_csp(response, Html("", "http://example.com")) is expected
 
 
+@pytest.mark.parametrize("legacy_header", ["X-Content-Security-Policy", "X-WebKit-CSP"])
+@pytest.mark.parametrize(
+    "headers,expected",
+    [
+        # Browsers ignore the legacy headers, whether they are alone or not
+        ({}, False),
+        ({"Content-Security-Policy": "script-src 'unsafe-inline'"}, False),
+        ({"Content-Security-Policy": "script-src 'self'"}, True),
+    ],
+)
+def test_has_strong_csp_ignores_legacy_headers(headers, expected, legacy_header):
+    legacy_value = "script-src *" if expected else "script-src 'self'"
+    _, response = create_mock_objects(
+        "http://example.com", response_headers={legacy_header: legacy_value, **headers}
+    )
+    assert has_strong_csp(response, Html("", "http://example.com")) is expected
+
+
+@pytest.mark.parametrize(
+    "http_equiv,in_body,expected",
+    [
+        ("Content-Security-Policy", False, True),
+        ("X-Content-Security-Policy", False, False),
+        ("X-WebKit-CSP", False, False),
+        ("Content-Security-Policy", True, False),
+    ],
+)
+def test_has_strong_csp_only_reads_enforced_meta_tags(http_equiv, in_body, expected):
+    html = _html_with_meta(http_equiv, "script-src 'self'", in_body=in_body)
+    _, response = create_mock_objects("http://example.com")
+    assert has_strong_csp(response, Html(html, "http://example.com")) is expected
+
+
 def test_find_unknown_directives():
     csp_dict = csp_header_to_dict("default-src 'none'; foobar-src 'self'; script-scr 'self'")
     assert set(find_unknown_directives(csp_dict)) == {"foobar-src", "script-scr"}
