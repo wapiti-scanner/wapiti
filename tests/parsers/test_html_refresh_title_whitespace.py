@@ -21,6 +21,16 @@ def test_refresh_without_target_does_not_crash():
         ("0; url='/x", ["http://a.com/x"]),
         ("0; url=a.php?x=1;y=2", ["http://a.com/d/a.php?x=1;y=2"]),
         ("5", []),
+        # "url=" is optional, and only read right after the time
+        ("0; /x", ["http://a.com/x"]),
+        ("0 x", ["http://a.com/d/x"]),
+        (" 0.5 , '/x' y", ["http://a.com/x"]),
+        ("0; /go?url=/x", ["http://a.com/go?url=/x"]),
+        ("0; url=/go?url=/x", ["http://a.com/go?url=/x"]),
+        ("0; ", []),
+        ("0/x", []),
+        # Browsers ignore it without a time, the URL is still worth a visit
+        ("url=/x", ["http://a.com/x"]),
     ],
 )
 def test_refresh_target_forms(content, expected):
