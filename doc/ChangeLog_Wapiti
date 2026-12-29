@@ -1,5 +1,6 @@
 Unreleased
     Fixes: the output of the redirect module now names the vulnerable parameter: it gave the query string as the injection point instead, and the other way around
+    Fixes: the xss and permanentxss modules no longer say that a Content-Security-Policy protects the page because of an X-Content-Security-Policy or X-WebKit-CSP header, or of a <meta> tag that browsers ignore. When one of these headers was sent along with Content-Security-Policy, the one being read was picked at random, so the warning could change from one scan to the next
     Fixes: a site setting a cookie with a non-ASCII character no longer makes every following request fail: the cookie is sent back as it was received
     Fixes: a default header given with another case (-H "user-agent: x") is no longer sent twice, nor sent to the hosts out of the scope
     Fixes: requests holding a non-ASCII header no longer make modules such as csrf crash
