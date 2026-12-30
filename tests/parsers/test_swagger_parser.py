@@ -502,6 +502,12 @@ async def test_non_ascii_header_parameter(tmp_path, name, schema, expected):
         ("http://127.0.0.1/", ["http://127.0.0.1/v1", "//[{ipv6}]/"], "http://127.0.0.1/v1/items"),
         # None of the servers is the target
         ("http://127.0.0.1/", ["https://a.example.com", "https://b.example.com"], "https://b.example.com/items"),
+        # The default port is the same server, in the file as in the target URL
+        ("http://h.test/", ["http://h.test:80/v1", "https://prod.test/v1"], "http://h.test/v1/items"),
+        ("https://h.test/", ["http://h.test/v1", "https://h.test:443/v1"], "https://h.test/v1/items"),
+        ("http://h.test:80/", ["http://h.test/v1", "https://prod.test/v1"], "http://h.test/v1/items"),
+        # A server which can't be parsed is never the one used, even listed first
+        ("http://127.0.0.1/", ["https://10.0.0.1", "https://[{ipv6}]/"], "https://10.0.0.1/items"),
     ]
 )
 async def test_server_matching_the_target(tmp_path, base_url, servers, expected):

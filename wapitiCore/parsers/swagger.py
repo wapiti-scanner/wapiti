@@ -28,7 +28,7 @@ from wapiti_swagger.models import Parameter
 from wapiti_swagger.parser import parse, generate_request_body_from_schema
 
 from wapitiCore.net import Request
-from wapitiCore.net.web import urlparse
+from wapitiCore.net.web import make_absolute, urlparse
 from wapitiCore.net.classes import CrawlerConfiguration
 from wapitiCore.net.crawler import AsyncCrawler
 
@@ -102,23 +102,19 @@ def get_value(parameter: Parameter, components: dict):
 
 
 def get_api_url(metadata: Dict[str, Any], base_url: str) -> str:
+    # make_absolute drops the default port: http://host:80 and http://host are the same server
+    base_url = make_absolute(base_url, base_url)
     base_url_parts = urlparse(base_url)
     base_path = f"{base_url_parts.path.rstrip('/')}/"
     servers = metadata.get("servers", [])
     # On a tie: absolute servers first (the last in alphabetical order), then relative ones (the first)
     candidates = sorted((server for server in servers if server.startswith(("http://", "https://"))), reverse=True)
-    candidates += [
-        # Not urljoin: it raises ValueError on //[{ipv6}]/ and removes the dot segments
-        f"{base_url_parts.scheme}:{server}" if server.startswith("//")
-        else f"{base_url_parts.scheme}://{base_url_parts.netloc}{server}"
-        for server in sorted(servers) if server.startswith("/")
-    ]
+    candidates += sorted(server for server in servers if server.startswith("/"))
+    # It returns an empty string for a server which can't be parsed, such as https://[{ipv6}]/
+    candidates = [url for url in (make_absolute(base_url, server) for server in candidates) if url]
 
     def closeness(server: str) -> tuple:
-        try:
-            parts = urlparse(server)
-        except ValueError:  # A placeholder such as [{ipv6}]: it must not prevent the use of the other servers
-            return ()
+        parts = urlparse(server)
         if parts.netloc != base_url_parts.netloc:
             return ()
         return parts.scheme == base_url_parts.scheme, f"{parts.path.rstrip('/')}/".startswith(base_path)
