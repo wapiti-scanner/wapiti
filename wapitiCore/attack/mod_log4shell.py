@@ -18,11 +18,10 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import asyncio
-import copy
 import socket
 import uuid
 from os.path import join as path_join
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, Iterator, List, Tuple, Optional
 
 import dns.asyncresolver
 from httpx import RequestError
@@ -142,7 +141,9 @@ class ModuleLog4Shell(Attack):
         except RequestError:
             self.network_errors += 1
             return
-        await self._verify_param_vulnerability(malicious_request, payload_unique_id, "name", response)
+        await self._verify_param_vulnerability(
+            malicious_request, payload_unique_id, "name", response, "query parameter"
+        )
 
     async def _attack_apache_struts(self, request_url: str):
         payload_unique_id = uuid.uuid4()
@@ -212,32 +213,26 @@ class ModuleLog4Shell(Attack):
                 continue
             await self._verify_headers_vulnerability(modified_request, malicious_headers, headers_uuid_record, page)
 
-        all_params = [request.get_params]
-        # A raw body (JSON, XML...) is a string, not a list of parameters
-        if request.post_params and isinstance(request.post_params, list):
-            all_params.append(request.post_params)
+        for malicious_request, param_name, param_uuid, element_type in self._inject_payload(request):
+            try:
+                log_verbose(f"[¨] {malicious_request}")
+                page = await self.crawler.async_send(malicious_request, follow_redirects=True)
+            except RequestError:
+                self.network_errors += 1
+                continue
+            await self._verify_param_vulnerability(malicious_request, param_uuid, param_name, page, element_type)
 
-        for parameters_list in all_params:
-            for malicious_request, param_name, param_uuid in self._inject_payload(request, parameters_list):
-                try:
-                    log_verbose(f"[¨] {malicious_request}")
-                    page = await self.crawler.async_send(malicious_request, follow_redirects=True)
-                except RequestError:
-                    self.network_errors += 1
-                    continue
-                await self._verify_param_vulnerability(malicious_request, param_uuid, param_name, page)
-
+    # pylint: disable=too-many-positional-arguments
     async def _verify_param_vulnerability(
             self,
             request: Request,
             param_uuid: uuid.UUID,
             param_name: str,
-            response: Response
+            response: Response,
+            element_type: str = "body parameter"
     ):
         if not await self._verify_dns(str(param_uuid)):
             return
-
-        element_type = "query parameter" if request.method == "GET" else "body parameter"
 
         await self.add_critical(
             finding_class=Log4ShellFinding,
@@ -368,28 +363,26 @@ class ModuleLog4Shell(Attack):
 
         return batch_malicious_headers, headers_uuid_record
 
-    def _inject_payload(
-            self,
-            original_request: Request,
-            params: List[Tuple[str, str]],
-    ) -> Tuple[Request, str, uuid.UUID]:
-        for idx in positions_to_attack(params, self.max_same_name):
-            malicious_params = copy.deepcopy(params)
+    def _inject_payload(self, original_request: Request) -> Iterator[Tuple[Request, str, uuid.UUID, str]]:
+        """Give the requests with a payload in a parameter of the query string, then of the body.
 
-            param_uuid = uuid.uuid4()
-            param_name = malicious_params[idx][0]
+        Each one comes with the name of the parameter, the ID of the payload and the kind of parameter."""
+        skipped_parameters = self.options.get("skipped_parameters") or set()
+        all_params = [("GET", "query parameter", original_request.get_params_ref)]
+        # A raw body (JSON, XML...) is a string, not a list of parameters
+        if isinstance(original_request.post_params_ref, list):
+            all_params.append(("POST", "body parameter", original_request.post_params_ref))
 
-            malicious_params[idx][1] = self._generate_payload(param_uuid)
+        for situation, element_type, params in all_params:
+            for idx in positions_to_attack(params, self.max_same_name):
+                param_name = params[idx][0]
+                if param_name in skipped_parameters:
+                    continue
 
-            malicious_request = Request(
-                path=original_request.url,
-                method=original_request.method,
-                post_params=malicious_params if original_request.method == "POST" else original_request.post_params,
-                get_params=malicious_params if original_request.method == "GET" else original_request.get_params,
-                referer=original_request.referer,
-                link_depth=original_request.link_depth
-            )
-            yield malicious_request, param_name, param_uuid
+                param_uuid = uuid.uuid4()
+                # Only the attacked parameter changes: the rest of the request is sent like the original one
+                malicious_request = original_request.with_param(situation, idx, self._generate_payload(param_uuid))
+                yield malicious_request, param_name, param_uuid, element_type
 
     def _generate_payload(self, unique_id: uuid.UUID) -> str:
         # The payload needs to be split because we are using the formatted string syntax to modify it dynamically,
