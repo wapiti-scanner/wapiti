@@ -1,5 +1,7 @@
 from http.cookiejar import Cookie, CookieJar
 from tempfile import NamedTemporaryFile
+import subprocess
+import sys
 import json
 import urllib.request
 from urllib.parse import parse_qsl, urlparse
@@ -726,3 +728,10 @@ async def test_interactive_login_with_fields_sharing_a_name(fields, answers, sen
 
     assert mock_input.call_count == 1 + len(answers)
     assert [list(pair) for pair in parse_qsl(route.calls.last.request.content.decode())] == sent
+
+
+def test_getcookie_does_not_load_the_attack_code():
+    """The command only logs in: loading the attack modules and their database makes it slower to start."""
+    code = "import sys, wapitiCore.main.getcookie; print([m for m in ('wapitiCore.attack', 'sqlalchemy') if m in sys.modules])"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "[]"

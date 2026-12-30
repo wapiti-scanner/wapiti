@@ -59,16 +59,13 @@ from wapitiCore.language.vulnerability import (
 from wapitiCore.net.response import Response
 from wapitiCore.net.sql_persister import SqlPersister
 from wapitiCore.net import Request
+from wapitiCore.mutation import DEFAULT_MAX_SAME_NAME
 from wapitiCore.mutation.json_mutator import get_item, set_item, find_injectable, is_too_deep
 from wapitiCore.mutation import xml_mutator
 
 
 # File extensions to attempt to upload for XXE
 XXE_FILE_EXTENSIONS = ("svg", "xml")
-
-# How many parameters sharing the same name are attacked in a request (--max-same-name, 0 for no limit).
-# They are usually handled by the same code: attacking the 100 checkboxes of a list multiplies the requests by 100.
-DEFAULT_MAX_SAME_NAME = 2
 
 
 class PayloadType(Enum):

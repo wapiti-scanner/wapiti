@@ -22,8 +22,8 @@ from typing import Dict, Optional
 from urllib.parse import unquote, urlparse, urlunparse
 
 from wapitiCore import WAPITI_VERSION
-from wapitiCore.attack.attack import DEFAULT_MAX_SAME_NAME
 from wapitiCore.controller.exceptions import InvalidOptionValue
+from wapitiCore.mutation import DEFAULT_MAX_SAME_NAME
 from wapitiCore.net.classes import FormCredential, HttpCredential, RawCredential
 from wapitiCore.report import GENERATORS
 
