@@ -868,11 +868,11 @@ class Html:
     def find_login_form(self) -> Tuple[Optional[Request], int, int]:
         """Returns the login Request extracted from the Response, the username and password fields."""
 
-        for form in self.soup.find_all("form"):
+        for form, controls in self._iter_forms_with_controls():
             username_field_idx = []
             password_field_idx = []
 
-            inputs = form.find_all("input", attrs={"name": True})
+            inputs = with_attribute(controls, "input", "name")
             for i, input_field in enumerate(inputs):
                 input_type = input_field.attrs.get("type", "text").lower()
                 input_name = input_field.attrs.get("name", "undefined").lower()
@@ -901,7 +901,7 @@ class Html:
                 params = [[input_data["name"], input_data.get("value", "")] for input_data in inputs]
                 # A browser also sends the submit button used, by default the first one of the form. An <input> is
                 # already listed above, a <button> is not.
-                submit = form.find(is_submit_button)
+                submit = next(filter(is_submit_button, controls), None)
                 if submit is not None and submit.name == "button" and submit.get("name"):
                     params.append([submit["name"], submit.get("value", "")])
 
