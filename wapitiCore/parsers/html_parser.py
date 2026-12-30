@@ -227,6 +227,36 @@ def get_option_value(option: Tag) -> str:
     return value
 
 
+def select_fields(select: Tag) -> List["HtmlFormField"]:
+    """Fields a browser submits for a <select>: one per selected option of a multiple select."""
+    all_values = []
+    selected_values = []
+    for option in select.find_all("option"):
+        if "disabled" in option.attrs and "value" not in option.attrs:
+            # Browsers never submit it: often a placeholder such as "Choose..."
+            continue
+
+        value = get_option_value(option)
+        if "selected" in option.attrs:
+            selected_values.append(value)
+        else:
+            all_values.append(value)
+
+    if "multiple" in select.attrs and selected_values:
+        # Keeping only one of them would leave the other values unattacked.
+        values = [[selected_value] for selected_value in selected_values]
+    else:
+        all_values = all_values[::-1]
+        if selected_values:
+            all_values.insert(0, selected_values[-1])
+        values = [all_values]
+
+    return [
+        HtmlFormField(name=select["name"], tag_type="select", value=value, attributes=select.attrs or {})
+        for value in values
+    ]
+
+
 def is_submit_button(tag: Tag) -> bool:
     """Tell if the tag is a button submitting the form which holds it."""
     if tag.name == "button":
@@ -812,31 +842,7 @@ class Html:
                     )
 
             for select in with_attribute(controls, "select", "name"):
-                all_values = []
-                selected_value = None
-                for option in select.find_all("option"):
-                    if "disabled" in option.attrs and "value" not in option.attrs:
-                        # Browsers never submit it: often a placeholder such as "Choose..."
-                        continue
-
-                    value = get_option_value(option)
-                    if "selected" in option.attrs:
-                        selected_value = value
-                    else:
-                        all_values.append(value)
-
-                all_values = all_values[::-1]
-                if selected_value is not None:
-                    all_values.insert(0, selected_value)
-
-                form_fields.append(
-                    HtmlFormField(
-                        name=select["name"],
-                        tag_type="select",
-                        value=all_values,
-                        attributes=select.attrs or {}
-                    )
-                )
+                form_fields.extend(select_fields(select))
 
             for text_area in with_attribute(controls, "textarea", "name"):
                 form_fields.append(

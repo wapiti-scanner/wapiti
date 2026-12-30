@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: a multiple select (<select multiple>) now sends every selected option, as browsers do: only the last one was sent, so the other values of the parameter were never attacked
     Fixes: a page redirecting with <meta http-equiv="refresh" content="0; /page">, without url=, is now followed as browsers do: the target was never found. A url= inside the query string of the target is no longer taken for the target. The redirect module finds the open redirects using the first form, and no longer reports a page like content="0; /login?url=https://other.site/", which stays on the site
     Fixes: a field written elsewhere in the page than its form (<input form="id of the form">) is now submitted with this form, as browsers do: it was left out, so the parameter was never attacked. A field inside a form but naming another one is now submitted with that other form only
     Auth: the form login (--form-user) now sends the name and value of the <button> submitting the form, as browsers do: applications checking it (isset($_POST['login'])) ignored the login, which was reported as failed
