@@ -37,6 +37,7 @@ from typing import (
     Type,
     Protocol,
     Sequence,
+    Set,
 )
 import json
 from importlib.resources import files
@@ -434,6 +435,11 @@ class Attack(AttackProtocol):
         return False
 
 
+def is_skipped(name: str, skip_list: Set[str]) -> bool:
+    """Tell if the user asked not to attack this parameter: ids[] can be given as such or as in a URL, ids%5B%5D."""
+    return bool(skip_list) and (name in skip_list or quote(name, errors="replace") in skip_list)
+
+
 def positions_to_attack(params: Sequence, max_same_name: int) -> List[int]:
     """Give the positions of the parameters to attack, with at most max_same_name positions for each name.
 
@@ -518,7 +524,7 @@ class Mutator:
             for i in positions_to_attack(params_list, self._max_same_name):
                 param_name = quote(params_list[i][0])
 
-                if self._skip_list and param_name in self._skip_list:
+                if is_skipped(params_list[i][0], self._skip_list):
                     continue
 
                 if self._parameters and param_name not in self._parameters:
@@ -740,7 +746,7 @@ class Mutator:
 
     def _is_wanted(self, parameter_name: str) -> bool:
         """Tell if a value of a raw body may be attacked given the parameters to skip and the ones to keep."""
-        if parameter_name in self._skip_list:
+        if is_skipped(parameter_name, self._skip_list):
             return False
         return not self._parameters or parameter_name in self._parameters
 
@@ -867,7 +873,7 @@ class XXEUploadMutator:
     ) -> Iterator[Tuple[Request, Parameter, PayloadInfo]]:
         for i in positions_to_attack(request.file_params_ref, self._max_same_name):
             param_name = request.file_params_ref[i][0]
-            if self._skip_list and param_name in self._skip_list:
+            if is_skipped(param_name, self._skip_list):
                 continue
 
             if self._parameters and param_name not in self._parameters:
