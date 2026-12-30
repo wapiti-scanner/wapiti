@@ -375,6 +375,27 @@ def test_control_in_a_form_naming_another_one_only_belongs_to_that_one():
     }
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        # Nothing but the hidden field is inside the form
+        f'<form action="/login" method="post" id="f">{HIDDEN_FIELD}</form>'
+        '<input name="username" value="u1" form="f"><input type="password" name="password" value="p1" form="f">'
+        '<button name="commit" value="Sign in" form="f">Sign in</button>',
+        # The fields of another form in the middle of the login form
+        '<form id="search"></form>'
+        f'<form action="/login" method="post">{HIDDEN_FIELD}<input name="username" form="search">'
+        f'<button name="q" form="search">Search</button>{USER_FIELD}{PASSWORD_FIELD}{SUBMIT_FIELD}</form>',
+    ],
+)
+def test_login_form_has_the_controls_naming_it(body):
+    login_form, username_idx, password_idx = Html(body, LOGIN_URL).find_login_form()
+
+    assert login_form.url == "http://perdu.com/login"
+    assert login_form.post_params == EXPECTED_PARAMS
+    assert (username_idx, password_idx) == (1, 2)
+
+
 @pytest.mark.parametrize("form_attribute", ["missing", "", "div"])
 def test_control_naming_no_form_stays_in_the_form_around_it(form_attribute):
     """Browsers don't submit it, but the parameter may exist."""
