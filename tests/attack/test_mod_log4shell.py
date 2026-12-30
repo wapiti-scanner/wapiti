@@ -402,3 +402,65 @@ async def test_attack_unifi():
 
         assert crawler.async_send.assert_called_once
         assert mock_verify_url.assert_called_once
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    "request_to_attack, options, expected",
+    [
+        (
+            Request("http://perdu.com/?a=1&b=%zz", method="POST", post_params=[["c", "3"], ["d", "4"]]),
+            {},
+            [
+                ("POST", "a=PAYLOAD&b=%zz", "c=3&d=4", "query parameter a"),
+                ("POST", "a=1&b=PAYLOAD", "c=3&d=4", "query parameter b"),
+                ("POST", "a=1&b=%zz", "c=PAYLOAD&d=4", "body parameter c"),
+                ("POST", "a=1&b=%zz", "c=3&d=PAYLOAD", "body parameter d"),
+            ]
+        ),
+        (
+            Request("http://perdu.com/?a=1", method="PUT", post_params=[["c", "3"]]),
+            {},
+            [("PUT", "a=PAYLOAD", "c=3", "query parameter a"), ("PUT", "a=1", "c=PAYLOAD", "body parameter c")]
+        ),
+        (
+            Request("http://perdu.com/?a=1&b=2"),
+            {"skipped_parameters": {"a"}},
+            [("GET", "a=1&b=PAYLOAD", "", "query parameter b")]
+        ),
+        # The query string is attacked and the raw body is kept
+        (
+            Request("http://perdu.com/?a=1", method="POST", post_params='{"c": 3}', enctype="application/json"),
+            {},
+            [("POST", "a=PAYLOAD", '{"c": 3}', "query parameter a")]
+        ),
+    ]
+)
+async def test_parameters_are_attacked_where_they_are(request_to_attack, options, expected):
+    """A payload for the query string used to replace the body of a POST request, and PUT requests got no payload."""
+    route = respx.route(host="perdu.com").mock(return_value=HttpxResponse(200))
+    persister = AsyncMock()
+    persister.get_root_url.return_value = "http://perdu.com/"
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        with patch("wapitiCore.attack.mod_log4shell.socket.gethostbyname", return_value="127.0.0.1"):
+            module = ModuleLog4Shell(
+                crawler, persister, {"timeout": 1, "level": 1, "dns_endpoint": "dns.test", **options},
+                crawler_configuration
+            )
+        with (
+            patch.object(module, "_attack_specific_cases", AsyncMock()),
+            patch.object(module, "read_headers", AsyncMock(return_value=[])),
+            patch.object(module, "_generate_payload", return_value="PAYLOAD"),
+            patch.object(module, "_verify_dns", AsyncMock(return_value=True)),
+        ):
+            await module.attack(request_to_attack)
+
+    sent = [
+        (call.request.method, call.request.url.query.decode(), call.request.content.decode()) for call in route.calls
+    ]
+    infos = [call.kwargs["info"] for call in persister.add_payload.call_args_list]
+    assert sent == [entry[:3] for entry in expected]
+    assert [info.split("by using the ")[1] for info in infos] == [entry[3] for entry in expected]
