@@ -498,6 +498,7 @@ async def test_out_of_range_mitm_port_exits_cleanly(port, caplog):
         (["-d", "-1"], "-d/--depth"),
         (["--max-files-per-dir", "-1"], "--max-files-per-dir"),
         (["--max-parameters", "-1"], "--max-parameters"),
+        (["--max-same-name", "-1"], "--max-same-name"),
     ],
 )
 async def test_invalid_numeric_options_exit_cleanly(extra_args, expected_option, caplog):
@@ -519,6 +520,7 @@ async def test_invalid_numeric_options_exit_cleanly(extra_args, expected_option,
         ["-d", "0"],
         ["--max-files-per-dir", "0"],
         ["--max-parameters", "0"],
+        ["--max-same-name", "0"],
         ["-t", "0.5"],
         ["--max-scan-time", "0.5"],
         ["--max-attack-time", "0.5"],
@@ -527,7 +529,7 @@ async def test_invalid_numeric_options_exit_cleanly(extra_args, expected_option,
 @mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
 @mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.attack", return_value=False)
 async def test_valid_numeric_boundary_options_accepted(_, __, tmp_path, extra_args):
-    """Zero defaults (-d 0, --max-files-per-dir 0, --max-parameters 0) and positive floats remain valid."""
+    """Zero defaults (-d 0, --max-files-per-dir 0, --max-parameters 0, --max-same-name 0) and positive floats remain valid."""
     testargs = [
         "wapiti", "-u", "http://perdu.com/", "-m", "",
         "--store-session", str(tmp_path), *extra_args,

@@ -26,7 +26,7 @@ from typing import Dict, List, Tuple, Optional
 
 import dns.asyncresolver
 from httpx import RequestError
-from wapitiCore.attack.attack import Attack
+from wapitiCore.attack.attack import Attack, positions_to_attack
 from wapitiCore.definitions.log4shell import Log4ShellFinding
 from wapitiCore.main.log import log_red, logging, log_verbose
 from wapitiCore.net.response import Response
@@ -373,7 +373,7 @@ class ModuleLog4Shell(Attack):
             original_request: Request,
             params: List[Tuple[str, str]],
     ) -> Tuple[Request, str, uuid.UUID]:
-        for idx, _ in enumerate(params):
+        for idx in positions_to_attack(params, self.max_same_name):
             malicious_params = copy.deepcopy(params)
 
             param_uuid = uuid.uuid4()

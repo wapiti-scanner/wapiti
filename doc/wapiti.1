@@ -110,6 +110,8 @@ CRAWLING:
 .IP "\(bu" 4
 \fB\-\-max\-parameters\fR \fIMAX\fR
 .IP "\(bu" 4
+\fB\-\-max\-same\-name\fR \fIMAX\fR
+.IP "\(bu" 4
 \fB\-\-swagger\fR \fIURL\fR
 .IP "\(bu" 4
 \fB\-\-headless\fR {no,hidden,visible,both}
@@ -438,6 +440,12 @@ Should be useful to automatise scanning from another process (continuous testing
 \fB\-\-max\-parameters\fR \fIMAX\fR
 .br
 URLs and forms having more than MAX input parameters will be discarded before launching attack modules\.
+.IP "\(bu" 4
+\fB\-\-max\-same\-name\fR \fIMAX\fR
+.br
+All the parameters are still sent, but at most MAX of those sharing the same name are attacked in a request (2 by default: the first and the last, 1: only the last, 0: no limit)\.
+.br
+They are usually handled by the same code, for example the checkboxes of a list: with no limit, a form with 100 of them needs about 100 times more requests\.
 .IP "\(bu" 4
 \fB\-\-swagger\fR \fIURL\fR
 .br

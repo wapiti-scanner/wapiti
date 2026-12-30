@@ -36,6 +36,7 @@ from typing import (
     Iterable,
     Type,
     Protocol,
+    Sequence,
 )
 import json
 from importlib.resources import files
@@ -63,6 +64,10 @@ from wapitiCore.mutation import xml_mutator
 
 # File extensions to attempt to upload for XXE
 XXE_FILE_EXTENSIONS = ("svg", "xml")
+
+# How many parameters sharing the same name are attacked in a request (--max-same-name, 0 for no limit).
+# They are usually handled by the same code: attacking the 100 checkboxes of a list multiplies the requests by 100.
+DEFAULT_MAX_SAME_NAME = 2
 
 
 class PayloadType(Enum):
@@ -338,6 +343,10 @@ class Attack(AttackProtocol):
         return self.options.get("level", 1)
 
     @property
+    def max_same_name(self) -> int:
+        return self.options.get("max_same_name", DEFAULT_MAX_SAME_NAME)
+
+    @property
     def dns_endpoint(self):
         return self.options.get("dns_endpoint", "dns.wapiti3.ovh")
 
@@ -412,6 +421,7 @@ class Attack(AttackProtocol):
             methods=methods,
             qs_inject=self.must_attack_query_string,
             skip=self.options.get("skipped_parameters"),
+            max_same_name=self.max_same_name,
         )
 
     async def does_timeout(self, request, timeout: float = None):
@@ -422,6 +432,23 @@ class Attack(AttackProtocol):
         except RequestError:
             pass
         return False
+
+
+def positions_to_attack(params: Sequence, max_same_name: int) -> List[int]:
+    """Give the positions of the parameters to attack, with at most max_same_name positions for each name.
+
+    The first ones and the last one are kept: when a parameter is repeated, some servers read the first value
+    and others the last one. With a limit of 1, it is the last one. 0 means no limit."""
+    positions_by_name = defaultdict(list)
+    for i, param in enumerate(params):
+        positions_by_name[param[0]].append(i)
+
+    wanted = []
+    for positions in positions_by_name.values():
+        if max_same_name and len(positions) > max_same_name:
+            positions = positions[:max_same_name - 1] + positions[-1:]
+        wanted.extend(positions)
+    return sorted(wanted)
 
 
 def with_payload(payload_info: PayloadInfo, payload: str) -> PayloadInfo:
@@ -440,18 +467,17 @@ class Mutator:
         self,
         methods="FGP",
         qs_inject=False,
-        max_queries_per_pattern: int = 1000,
         parameters=None,  # Restrict attack to a whitelist of parameters
         skip=None,  # Must not attack those parameters (blacklist)
+        max_same_name: int = DEFAULT_MAX_SAME_NAME,
     ):
         self._mutate_get = "G" in methods.upper()
         self._mutate_file = "F" in methods.upper()
         self._mutate_post = "P" in methods.upper()
         self._qs_inject = qs_inject
-        self._attacks_per_url_pattern = defaultdict(int)
-        self._max_queries_per_pattern = max_queries_per_pattern
         self._parameters = parameters if isinstance(parameters, list) else []
         self._skip_list = skip if isinstance(skip, set) else set()
+        self._max_same_name = max_same_name
         self._attack_hashes = set()
         self._json_attack_hashes = set()
         self._xml_attack_hashes = set()
@@ -489,7 +515,7 @@ class Mutator:
                 if not self._mutate_file:
                     continue
 
-            for i, __ in enumerate(params_list):
+            for i in positions_to_attack(params_list, self._max_same_name):
                 param_name = quote(params_list[i][0])
 
                 if self._skip_list and param_name in self._skip_list:
@@ -830,15 +856,17 @@ class Mutator:
 
 
 class XXEUploadMutator:
-    def __init__(self, parameters=None, skip=None):
+    def __init__(self, parameters=None, skip=None, max_same_name: int = DEFAULT_MAX_SAME_NAME):
         self._attack_hashes = set()
+        self._max_same_name = max_same_name
         self._parameters = parameters if isinstance(parameters, list) else []
         self._skip_list = skip if isinstance(skip, set) else set()
 
     def mutate(
         self, request: Request, payloads: PayloadSource
     ) -> Iterator[Tuple[Request, Parameter, PayloadInfo]]:
-        for i, (param_name, __) in enumerate(request.file_params_ref):
+        for i in positions_to_attack(request.file_params_ref, self._max_same_name):
+            param_name = request.file_params_ref[i][0]
             if self._skip_list and param_name in self._skip_list:
                 continue
 

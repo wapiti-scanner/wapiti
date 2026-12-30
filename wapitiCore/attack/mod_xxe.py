@@ -82,7 +82,8 @@ class ModuleXxe(Attack):
         return Mutator(
             methods=methods,
             qs_inject=self.must_attack_query_string,
-            skip=self.options.get("skipped_parameters")
+            skip=self.options.get("skipped_parameters"),
+            max_same_name=self.max_same_name
         )
 
     async def false_positive(self, request: Request, pattern: str) -> bool:
@@ -249,7 +250,7 @@ class ModuleXxe(Attack):
                     break
 
     async def attack_upload(self, original_request):
-        mutator = XXEUploadMutator()
+        mutator = XXEUploadMutator(max_same_name=self.max_same_name)
         current_parameter = None
         vulnerable_parameter = False
 
@@ -380,7 +381,8 @@ class ModuleXxe(Attack):
                             methods="G" if original_request.method == "GET" else "P",
                             qs_inject=self.must_attack_query_string,
                             parameters=[parameter_name],
-                            skip=self.options.get("skipped_parameters")
+                            skip=self.options.get("skipped_parameters"),
+                            max_same_name=self.max_same_name
                         )
 
                         try:
@@ -392,7 +394,8 @@ class ModuleXxe(Attack):
                     else:
                         mutator = XXEUploadMutator(
                             parameters=[parameter_name],
-                            skip=self.options.get("skipped_parameters")
+                            skip=self.options.get("skipped_parameters"),
+                            max_same_name=self.max_same_name
                         )
                         try:
                             mutated_request, __, __ = next(mutator.mutate(original_request, [used_payload]))

@@ -185,7 +185,8 @@ class ModuleSsrf(Attack):
                                 methods="G" if original_request.method == "GET" else "PF",
                                 qs_inject=self.must_attack_query_string,
                                 parameters=[parameter],
-                                skip=self.options.get("skipped_parameters")
+                                skip=self.options.get("skipped_parameters"),
+                                max_same_name=self.max_same_name
                             )
 
                             mutated_request, __, __ = next(mutator.mutate(

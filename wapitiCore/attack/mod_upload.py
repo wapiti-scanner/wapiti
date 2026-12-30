@@ -23,7 +23,9 @@ from random import randint, shuffle
 from httpx import RequestError
 
 from wapitiCore.definitions.unrestricted_upload import UnrestrictedUploadFinding
-from wapitiCore.attack.attack import Attack, Parameter, ParameterSituation, random_string
+from wapitiCore.attack.attack import (
+    Attack, DEFAULT_MAX_SAME_NAME, Parameter, ParameterSituation, positions_to_attack, random_string
+)
 from wapitiCore.language.vulnerability import Messages
 from wapitiCore.main.log import log_red
 from wapitiCore.model import PayloadInfo
@@ -61,8 +63,9 @@ def get_payload(echoed_string) -> bytes:
 
 
 class UploadMutator:
-    def __init__(self, parameters=None, skip=None):
+    def __init__(self, parameters=None, skip=None, max_same_name: int = DEFAULT_MAX_SAME_NAME):
         self._attack_hashes = set()
+        self._max_same_name = max_same_name
         self._parameters = parameters if isinstance(parameters, list) else []
         self._skip_list = skip if isinstance(skip, set) else set()
 
@@ -70,7 +73,8 @@ class UploadMutator:
         string = random_string(length=24)
         payload = get_payload(string)
 
-        for i, (param_name, __) in enumerate(request.file_params_ref):
+        for i in positions_to_attack(request.file_params_ref, self._max_same_name):
+            param_name = request.file_params_ref[i][0]
             if self._skip_list and param_name in self._skip_list:
                 continue
 
@@ -112,7 +116,7 @@ class ModuleUpload(Attack):
         # For each upload field we try to send a PHP file using several extensions (php, phtml, etc.)
         # We look at the given response to check if the proof that the payload was executed is present
         # If this is not the case, we fetch every URL mentioned in the response to search that proof of execution
-        mutator = UploadMutator()
+        mutator = UploadMutator(max_same_name=self.max_same_name)
         for mutated_request, parameter, payload_info in mutator.mutate(request):
             try:
                 upload_response = await self.crawler.async_send(mutated_request, follow_redirects=True)

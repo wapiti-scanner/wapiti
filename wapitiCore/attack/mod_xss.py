@@ -75,7 +75,8 @@ class ModuleXss(Attack):
         self.mutator = Mutator(
             methods=methods,
             qs_inject=self.must_attack_query_string,
-            skip=self.options.get("skipped_parameters")
+            skip=self.options.get("skipped_parameters"),
+            max_same_name=self.max_same_name
         )
 
     @property
@@ -134,7 +135,8 @@ class ModuleXss(Attack):
             methods=method,
             qs_inject=self.must_attack_query_string,
             parameters=[parameter],
-            skip=self.options.get("skipped_parameters")
+            skip=self.options.get("skipped_parameters"),
+            max_same_name=self.max_same_name
         )
 
         for evil_request, xss_param, xss_payload in attack_mutator.mutate(
