@@ -40,9 +40,11 @@ from wapitiCore.net.sql_persister import IncompatibleSessionError
 from wapitiCore.controller.wapiti import Wapiti
 from wapitiCore.main.banners import print_banner, print_easter_eggs
 from wapitiCore.net.web import is_valid_url, urlparse
-from wapitiCore.parsers.commandline import (parse_args, http_credential_from_args, form_credential_from_args,
-                                            raw_credential_from_args, proxy_from_args, url_without_credentials,
-                                            headers_from_args)
+from wapitiCore.parsers.commandline import (
+    parse_args, http_credential_from_args, form_credential_from_args, raw_credential_from_args,
+    proxy_from_args, url_without_credentials, headers_from_args,
+    validate_output_file_path, validate_output_directory_path,
+)
 from wapitiCore.main.log import logging, log_blue
 from wapitiCore.net.auth import (async_try_form_login, load_form_script, check_http_auth, login_with_raw_data,
                                  authenticate_with_side_file, authenticate_in_browser)
@@ -204,6 +206,18 @@ def validate_numeric_args(args: Namespace):
         raise InvalidOptionValue("--max-same-name", f"must be 0 or greater, got {args.max_same_name}")
 
 
+def validate_output_paths(args: Namespace):
+    """Validate --log and -o/--output paths before starting the scan."""
+    if args.log is not None:
+        validate_output_file_path("--log", args.log)
+
+    if "output" in args:
+        if args.format == "html":
+            validate_output_directory_path("-o/--output", args.output)
+        else:
+            validate_output_file_path("-o/--output", args.output)
+
+
 def create_base_request(url, args):
     """Generate base Request object."""
     if args.data:
@@ -214,8 +228,11 @@ def create_base_request(url, args):
 
 async def configure_wapiti_basic_settings(wap, args):
     """Configure Wapiti's base settings."""
-    if args.log:
-        wap.set_logfile(args.log)
+    if args.log is not None:
+        try:
+            wap.set_logfile(args.log)
+        except OSError as exception:
+            raise InvalidOptionValue("--log", str(exception)) from exception
 
     if "proxy" in args:
         wap.set_proxy(args.proxy)
@@ -337,6 +354,7 @@ async def wapiti_main():
         validate_numeric_args(args)
         if "proxy" in args:
             args.proxy = proxy_from_args(args)
+        validate_output_paths(args)
     except InvalidOptionValue as msg:
         logging.error(msg)
         sys.exit(2)
@@ -344,10 +362,9 @@ async def wapiti_main():
 
     wap = Wapiti(base_request, scope=args.scope, session_dir=args.store_session, config_dir=args.store_config)
 
-    await configure_wapiti_basic_settings(wap, args)
-    print_easter_eggs()
-
     try:
+        await configure_wapiti_basic_settings(wap, args)
+        print_easter_eggs()
         attack_options = build_attack_options_from_args(args)
     except InvalidOptionValue as msg:
         logging.error(msg)

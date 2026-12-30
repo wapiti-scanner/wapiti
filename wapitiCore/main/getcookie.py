@@ -37,9 +37,11 @@ from wapitiCore.net.auth import (async_fetch_login_page, async_try_form_login, a
                                  authenticate_with_side_file, load_form_script, login_with_raw_data)
 from wapitiCore.net.web import urlparse
 from wapitiCore.main.log import escape_control_chars, logging, configure as configure_logging
-from wapitiCore.parsers.commandline import (add_authentication_arguments, form_credential_from_args,
-                                            http_credential_from_args, raw_credential_from_args,
-                                            headers_from_args, proxy_from_args, url_without_credentials)
+from wapitiCore.parsers.commandline import (
+    add_authentication_arguments, form_credential_from_args, http_credential_from_args,
+    raw_credential_from_args, headers_from_args, proxy_from_args, url_without_credentials,
+    validate_output_file_path,
+)
 
 
 def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
@@ -347,6 +349,7 @@ async def getcookie_main(arguments):
         sys.exit(2)
 
     try:
+        validate_output_file_path("-c/--cookie", args.cookie)
         crawler_configuration = args_to_crawlerconfiguration(args)
         form_credential = form_credential_from_args(args, default_url=args.url)
         raw_credential = raw_credential_from_args(args, default_url=args.url)
