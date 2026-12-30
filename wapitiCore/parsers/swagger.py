@@ -102,18 +102,34 @@ def get_value(parameter: Parameter, components: dict):
 
 
 def get_api_url(metadata: Dict[str, Any], base_url: str) -> str:
-    path = ""
-    for server in sorted(metadata.get("servers", []), reverse=True):
-        if server.startswith(("http://", "https://")):
-            return server
-
-        if server.startswith("/"):
-            path = server
-
     base_url_parts = urlparse(base_url)
+    base_path = f"{base_url_parts.path.rstrip('/')}/"
+    servers = metadata.get("servers", [])
+    # On a tie: absolute servers first (the last in alphabetical order), then relative ones (the first)
+    candidates = sorted((server for server in servers if server.startswith(("http://", "https://"))), reverse=True)
+    candidates += [
+        # Not urljoin: it raises ValueError on //[{ipv6}]/ and removes the dot segments
+        f"{base_url_parts.scheme}:{server}" if server.startswith("//")
+        else f"{base_url_parts.scheme}://{base_url_parts.netloc}{server}"
+        for server in sorted(servers) if server.startswith("/")
+    ]
+
+    def closeness(server: str) -> tuple:
+        try:
+            parts = urlparse(server)
+        except ValueError:  # A placeholder such as [{ipv6}]: it must not prevent the use of the other servers
+            return ()
+        if parts.netloc != base_url_parts.netloc:
+            return ()
+        return parts.scheme == base_url_parts.scheme, f"{parts.path.rstrip('/')}/".startswith(base_path)
+
+    # A file often lists production, staging and local servers: take the one being scanned, the others are out of scope
+    if candidates:
+        return max(candidates, key=closeness)
+
     scheme = sorted(metadata["schemes"])[-1] if len(metadata.get("schemes", [])) else base_url_parts.scheme
     netloc = metadata.get("host") or base_url_parts.netloc
-    path = path or metadata.get("basePath") or base_url_parts.path
+    path = metadata.get("basePath") or base_url_parts.path
 
     return urlunparse((scheme, netloc, path, "", "", ""))
 
