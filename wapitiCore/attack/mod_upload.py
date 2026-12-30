@@ -24,12 +24,12 @@ from httpx import RequestError
 
 from wapitiCore.definitions.unrestricted_upload import UnrestrictedUploadFinding
 from wapitiCore.attack.attack import (
-    Attack, DEFAULT_MAX_SAME_NAME, Parameter, ParameterSituation, is_skipped, positions_to_attack,
-    random_string
+    Attack, Parameter, ParameterSituation, is_skipped, positions_to_attack, random_string
 )
 from wapitiCore.language.vulnerability import Messages
 from wapitiCore.main.log import log_red
 from wapitiCore.model import PayloadInfo
+from wapitiCore.mutation import DEFAULT_MAX_SAME_NAME
 from wapitiCore.net.response import Response
 from wapitiCore.net import Request
 from wapitiCore.net.scope import wildcard_translate
