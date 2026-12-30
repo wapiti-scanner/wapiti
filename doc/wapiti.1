@@ -445,7 +445,9 @@ URLs and forms having more than MAX input parameters will be discarded before la
 .br
 All the parameters are still sent, but at most MAX of those sharing the same name are attacked in a request (2 by default: the first and the last, 1: only the last, 0: no limit)\.
 .br
-They are usually handled by the same code, for example the checkboxes of a list: with no limit, a form with 100 of them needs about 100 times more requests\.
+They are usually handled by the same code, for example the checkboxes of a list: with no limit, a form with 100 of them needs about 30 times more requests\.
+.br
+Requests already attacked in a previous scan of the same session are not attacked again when the limit is raised, unless \fB\-\-flush\-attacks\fR is used\.
 .IP "\(bu" 4
 \fB\-\-swagger\fR \fIURL\fR
 .br
