@@ -438,3 +438,48 @@ def test_login_form_sends_its_submit_button(buttons, expected):
     login_form, _, _ = Html(body, LOGIN_URL).find_login_form()
 
     assert login_form.post_params == [["username", "u1"], ["password", "p1"]] + expected
+
+
+@pytest.mark.parametrize(
+    "field, expected",
+    [
+        ('<select name="domain"><option value="1">One</option><option value="2" selected>Two</option></select>', ["2"]),
+        ('<select name="domain"><option disabled>Choose...</option><option>One</option><option>Two</option></select>',
+         ["One"]),
+        ('<select name="domain" multiple><option selected>A</option><option selected>B</option><option>C</option>'
+         '</select>', ["A", "B"]),
+        ('<select name="domain"><optgroup disabled><option value="x">X</option></optgroup>'
+         '<optgroup><option value="a">A</option></optgroup></select>', ["a"]),
+        # A browser sends nothing here, but the application probably needs a value
+        ('<select name="domain"><option disabled selected>Choose</option><option>One</option></select>', ["One"]),
+        ('<select name="domain"></select>', []),
+        ('<input type="radio" name="domain" value="1"><input type="radio" name="domain" value="2" checked>'
+         '<input type="radio" name="domain" value="3">', ["2"]),
+        # An unchecked group or an unchecked checkbox is sent: the application may ask for it
+        ('<input type="radio" name="domain" value="1"><input type="radio" name="domain" value="2">', ["1", "2"]),
+        ('<input type="checkbox" name="domain" value="yes">', ["yes"]),
+        ('<input type="checkbox" name="domain">', ["on"]),
+    ],
+)
+def test_login_form_sends_the_other_fields(field, expected):
+    """A login form often has more to choose, such as a domain or a language."""
+    body = f'<form action="/login" method="POST">{field}{USER_FIELD}{PASSWORD_FIELD}{SUBMIT_FIELD}</form>'
+    login_form, username_idx, password_idx = Html(body, LOGIN_URL).find_login_form()
+
+    assert login_form.post_params == [["domain", value] for value in expected] + EXPECTED_PARAMS[1:]
+    assert login_form.post_params[username_idx] == ["username", "u1"]
+    assert login_form.post_params[password_idx] == ["password", "p1"]
+
+
+def test_login_form_sends_the_other_fields_naming_it():
+    """The select fields and the radio buttons may be elsewhere in the page than their form."""
+    body = (
+        f'<form action="/login" method="POST" id="f">{USER_FIELD}{PASSWORD_FIELD}'
+        '<input type="radio" name="lang" value="en"></form>'
+        '<select name="domain" form="f"><option>One</option><option selected>Two</option></select>'
+        '<input type="radio" name="lang" value="fr" form="f" checked>'
+    )
+    login_form, username_idx, password_idx = Html(body, LOGIN_URL).find_login_form()
+
+    assert login_form.post_params == [["username", "u1"], ["password", "p1"], ["domain", "Two"], ["lang", "fr"]]
+    assert (username_idx, password_idx) == (0, 1)

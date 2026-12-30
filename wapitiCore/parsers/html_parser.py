@@ -257,6 +257,32 @@ def select_fields(select: Tag) -> List["HtmlFormField"]:
     ]
 
 
+def is_disabled_option(option: Tag) -> bool:
+    """Tell if an <option> is disabled, by itself or by its <optgroup>."""
+    group = option.find_parent("optgroup")
+    return "disabled" in option.attrs or (group is not None and "disabled" in group.attrs)
+
+
+def login_form_values(tag: Tag, checked_radios: Set[str]) -> List[str]:
+    """Values a browser submits for an <input> or a <select> of a login form.
+
+    The checkboxes ("remember me") and the groups of radio buttons are sent even if the page leaves them unchecked.
+    When the selected option of a <select> is disabled, a browser sends nothing for it but the first enabled option is
+    sent here, as the application probably needs a value.
+    """
+    if tag.name == "input":
+        input_type = tag.get("type", "").lower()
+        if input_type == "radio" and tag["name"] in checked_radios and "checked" not in tag.attrs:
+            return []
+        return [tag.get("value", "on" if input_type in ("checkbox", "radio") else "")]
+
+    options = [option for option in tag.find_all("option") if not is_disabled_option(option)]
+    selected = [option for option in options if "selected" in option.attrs]
+    if "multiple" not in tag.attrs:
+        selected = selected[-1:] or options[:1]
+    return [get_option_value(option) for option in selected]
+
+
 def is_submit_button(tag: Tag) -> bool:
     """Tell if the tag is a button submitting the form which holds it."""
     if tag.name == "button":
@@ -872,8 +898,18 @@ class Html:
             username_field_idx = []
             password_field_idx = []
 
-            inputs = with_attribute(controls, "input", "name")
-            for i, input_field in enumerate(inputs):
+            checked_radios = {
+                radio["name"] for radio in with_attribute(controls, "input", "name")
+                if radio.get("type", "").lower() == "radio" and "checked" in radio.attrs
+            }
+            fields = [
+                (field, value) for field in controls if field.name in ("input", "select") and "name" in field.attrs
+                for value in login_form_values(field, checked_radios)
+            ]
+            for i, (input_field, _) in enumerate(fields):
+                if input_field.name != "input":
+                    continue
+
                 input_type = input_field.attrs.get("type", "text").lower()
                 input_name = input_field.attrs.get("name", "undefined").lower()
                 input_id = input_field.attrs.get("id", "undefined").lower()
@@ -898,7 +934,7 @@ class Html:
 
                 method = form.attrs.get("method", "GET").strip().upper()
                 enctype = form_enctype(form.attrs.get("enctype"), method)
-                params = [[input_data["name"], input_data.get("value", "")] for input_data in inputs]
+                params = [[field["name"], value] for field, value in fields]
                 # A browser also sends the submit button used, by default the first one of the form. An <input> is
                 # already listed above, a <button> is not.
                 submit = next(filter(is_submit_button, controls), None)
