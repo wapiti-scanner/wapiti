@@ -469,3 +469,50 @@ async def test_non_ascii_header_parameter(tmp_path, name, schema, expected):
 
     assert [request.path for request in requests] == [base_url + "items", base_url + "other"]
     assert requests[0].headers.raw == [expected]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "base_url, servers, expected",
+    [
+        # The server being scanned is taken, not the last one in alphabetical order
+        (
+            "http://127.0.0.1:8000/",
+            ["http://127.0.0.1:8000/v1", "https://api.example.com/v1"],
+            "http://127.0.0.1:8000/v1/items",
+        ),
+        ("https://fake.openapi.fr/", ["https://api.example.com", "/v2"], "https://fake.openapi.fr/v2/items"),
+        ("http://fake.openapi.fr/", ["http://fake.openapi.fr", "https://fake.openapi.fr"], "http://fake.openapi.fr/items"),
+        (
+            "http://fake.openapi.fr/v1/",
+            ["http://fake.openapi.fr/v1", "http://fake.openapi.fr/v2"],
+            "http://fake.openapi.fr/v1/items",
+        ),
+        # The target URL may lack the final slash: /v10 is not under /v1
+        (
+            "http://fake.openapi.fr/v1",
+            ["http://fake.openapi.fr/v1", "http://fake.openapi.fr/v10"],
+            "http://fake.openapi.fr/v1/items",
+        ),
+        ("https://fake.openapi.fr/", ["//fake.openapi.fr/v3"], "https://fake.openapi.fr/v3/items"),
+        # Several relative servers: the first in alphabetical order, as before
+        ("http://127.0.0.1/", ["/v2", "/v1"], "http://127.0.0.1/v1/items"),
+        # A server which can't be parsed doesn't prevent the use of the others
+        ("http://127.0.0.1/", ["http://127.0.0.1/v1", "https://[{ipv6}]/"], "http://127.0.0.1/v1/items"),
+        ("http://127.0.0.1/", ["http://127.0.0.1/v1", "//[{ipv6}]/"], "http://127.0.0.1/v1/items"),
+        # None of the servers is the target
+        ("http://127.0.0.1/", ["https://a.example.com", "https://b.example.com"], "https://b.example.com/items"),
+    ]
+)
+async def test_server_matching_the_target(tmp_path, base_url, servers, expected):
+    swagger_path = tmp_path / "openapi.json"
+    swagger_path.write_text(json.dumps({
+        "openapi": "3.0.0",
+        "info": {"title": "test", "version": "1"},
+        "servers": [{"url": server} for server in servers],
+        "paths": {"/items": {"get": {}}},
+    }), encoding="utf-8")
+
+    request, = await Swagger(str(swagger_path), base_url, CrawlerConfiguration(Request(base_url))).get_requests()
+
+    assert request.url == expected
