@@ -322,6 +322,23 @@ def test_disabled_select_options_without_value_attribute_are_not_submitted():
     assert request.post_params == [["p", "1"], ["q", "1"]]
 
 
+def test_multiple_select_sends_every_selected_option():
+    """A browser sends each selected option of a multiple select, as one parameter each."""
+    body = (
+        '<form method="POST" action="/search">'
+        '<select name="tags" multiple>'
+        '<option value="a" selected>A</option><option value="b">B</option>'
+        '<option selected>C</option><option value="d" selected>D</option>'
+        '</select>'
+        '<select name="empty" multiple><option value="x">X</option><option value="y">Y</option></select>'
+        '</form>'
+    )
+    request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
+
+    # The multiple select without a selected option keeps a value, so it stays attacked
+    assert request.post_params == [["tags", "a"], ["tags", "C"], ["tags", "d"], ["empty", "y"]]
+
+
 def _params_by_action(body: str) -> dict:
     page = Html(f"<html><body>{body}</body></html>", LOGIN_URL)
     return {request.path: request.post_params for form in page.iter_forms() for request in form.to_requests()}
