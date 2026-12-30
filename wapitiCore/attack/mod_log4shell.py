@@ -25,7 +25,7 @@ from typing import Dict, Iterator, List, Tuple, Optional
 
 import dns.asyncresolver
 from httpx import RequestError
-from wapitiCore.attack.attack import Attack, positions_to_attack
+from wapitiCore.attack.attack import Attack, is_skipped, positions_to_attack
 from wapitiCore.definitions.log4shell import Log4ShellFinding
 from wapitiCore.main.log import log_red, logging, log_verbose
 from wapitiCore.net.response import Response
@@ -376,7 +376,7 @@ class ModuleLog4Shell(Attack):
         for situation, element_type, params in all_params:
             for idx in positions_to_attack(params, self.max_same_name):
                 param_name = params[idx][0]
-                if param_name in skipped_parameters:
+                if is_skipped(param_name, skipped_parameters):
                     continue
 
                 param_uuid = uuid.uuid4()
