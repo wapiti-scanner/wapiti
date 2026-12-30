@@ -1,6 +1,7 @@
 Unreleased
     Crawler: a location="..." redirection is now followed without a semicolon after it, as in onclick="location.href='/page'" or at the end of a line: only those followed by ; or } were found
     Auth: the form login (--form-user) and the brute_login_form module now find the username and password fields written elsewhere in the page than their form (<input form="id of the form">), as browsers do: the login failed with "No login form detected"
+    Auth: the form login (--form-user) and the brute_login_form module now send the select fields of the login form, such as a domain or a language, only the checked radio button of a group, and "on" for a checkbox without value, as browsers do: applications needing them refused the login
     CLI: --log, -o/--output and wapiti-getcookie -c/--cookie are now checked at startup: an unusable path stops the command with exit status 2 instead of failing after the scan or login
     CLI: invalid URLs (non-HTTP(S) scheme, missing host, malformed or out-of-range port), --mitm-port 0, negative/non-finite --wait and invalid wapiti-getcookie -t/--timeout values are now rejected at startup with exit status 2
     Fixes: a multiple select (<select multiple>) now sends every selected option, as browsers do: only the last one was sent, so the other values of the parameter were never attacked
