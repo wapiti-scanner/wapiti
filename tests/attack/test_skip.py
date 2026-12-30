@@ -66,3 +66,12 @@ async def test_modules_sending_files(module_class):
     assert bodies
     assert all(b'filename="kept.txt"' in body for body in bodies)
     assert any(b'filename="other.txt"' not in body for body in bodies)
+
+
+def test_user_names_are_not_modified():
+    """The set is shared by all the modules: the names a mutator always skips must not be added to it."""
+    skip = {"foo"}
+    request = Request("http://perdu.com/?foo=1&JSESSIONID=2&bar=3")
+    mutated = Mutator(skip=skip).mutate(request, str_to_payloadinfo(["INJECTED"]))
+    assert [parameter.name for __, parameter, __ in mutated] == ["bar"]
+    assert skip == {"foo"}

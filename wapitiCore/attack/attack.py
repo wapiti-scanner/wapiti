@@ -482,12 +482,12 @@ class Mutator:
         self._mutate_post = "P" in methods.upper()
         self._qs_inject = qs_inject
         self._parameters = parameters if isinstance(parameters, list) else []
-        self._skip_list = skip if isinstance(skip, set) else set()
+        # A new set: the one given is shared by all the modules
+        self._skip_list = (skip if isinstance(skip, set) else set()) | set(COMMON_ANNOYING_PARAMETERS)
         self._max_same_name = max_same_name
         self._attack_hashes = set()
         self._json_attack_hashes = set()
         self._xml_attack_hashes = set()
-        self._skip_list.update(COMMON_ANNOYING_PARAMETERS)
 
     def _mutate_urlencoded_multipart(
         self, request: Request, payloads: PayloadSource

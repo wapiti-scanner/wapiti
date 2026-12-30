@@ -429,6 +429,12 @@ async def test_attack_unifi():
             {"skipped_parameters": {"a"}},
             [("GET", "a=1&b=PAYLOAD", "", "query parameter b")]
         ),
+        # Both forms of a name are accepted, as in the other modules
+        (
+            Request("http://perdu.com/?a[]=1&b[]=2&c=3"),
+            {"skipped_parameters": {"a[]", "b%5B%5D"}},
+            [("GET", "a[]=1&b[]=2&c=PAYLOAD", "", "query parameter c")]
+        ),
         # The query string is attacked and the raw body is kept
         (
             Request("http://perdu.com/?a=1", method="POST", post_params='{"c": 3}', enctype="application/json"),
