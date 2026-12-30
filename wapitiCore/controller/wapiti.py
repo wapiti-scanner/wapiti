@@ -395,14 +395,12 @@ class Wapiti:
         """Set a proxy to use for HTTP requests."""
         self._proxy = proxy
         self.crawler_configuration.proxy = proxy
-        # Update mitm proxy settings
-        self.set_intercepting_proxy_port(self._mitm_proxy_port)
+        # Update mitm proxy settings when an intercepting proxy port was configured
+        if self._mitm_proxy_port:
+            self.set_intercepting_proxy_port(self._mitm_proxy_port)
 
     def set_intercepting_proxy_port(self, port: int):
         """Set the listening port of the intercepting proxy."""
-        if not port:
-            return
-
         if not 0 < port < 65536:
             raise InvalidOptionValue("--mitm-port", f"port must be between 1 and 65535, got {port}")
 

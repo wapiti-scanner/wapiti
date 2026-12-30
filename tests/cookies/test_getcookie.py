@@ -790,3 +790,60 @@ async def test_getcookie_unwritable_cookie_path_sends_nothing(tmp_path, caplog):
     finally:
         ro_dir.chmod(0o755)
         ro_file.chmod(0o644)
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "ftp://127.0.0.1/",
+        "http://127.0.0.1:99999/",
+        "http://127.0.0.1:0/",
+        "http://127.0.0.1:abc/",
+        "http://:8080/",
+        "http://[invalid/",
+        "http://[::1]a/",
+    ],
+)
+async def test_getcookie_invalid_urls_exit_cleanly(bad_url, tmp_path, caplog):
+    """Malformed or non-HTTP(S) -u URLs stop wapiti-getcookie with exit code 2 before sending requests."""
+    cookie_file = tmp_path / "cookies.json"
+    respx.route().mock(return_value=httpx.Response(200))
+
+    with pytest.raises(SystemExit) as exc_info:
+        await getcookie_main(["-u", bad_url, "-c", str(cookie_file)])
+
+    assert exc_info.value.code == 2
+    assert "Invalid base URL" in caplog.text
+    assert respx.calls.call_count == 0
+    assert not cookie_file.exists()
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("timeout", ["0", "-1", "nan", "inf"])
+async def test_getcookie_invalid_timeout_exits_cleanly(timeout, tmp_path, caplog):
+    """Non-positive or non-finite -t/--timeout stops wapiti-getcookie with exit code 2 before sending requests."""
+    cookie_file = tmp_path / "cookies.json"
+    respx.route().mock(return_value=httpx.Response(200))
+
+    with pytest.raises(SystemExit) as exc_info:
+        await getcookie_main(["-u", "https://direct.wapiti.test/", "-c", str(cookie_file), "-t", timeout])
+
+    assert exc_info.value.code == 2
+    assert "Invalid argument for option -t/--timeout" in caplog.text
+    assert respx.calls.call_count == 0
+    assert not cookie_file.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_login_url", ["ftp://sso.wapiti.test/", "http://127.0.0.1:99999/", "http://[invalid/"])
+async def test_getcookie_browser_login_rejects_malformed_urls(bad_login_url, tmp_path):
+    with patch("wapitiCore.main.getcookie.authenticate_in_browser") as login_mock:
+        with pytest.raises(SystemExit) as exc_info:
+            await getcookie_main([
+                "-u", "https://browser.wapiti.test/", "-c", str(tmp_path / "cookies.json"),
+                "--browser-login", bad_login_url,
+            ])
+
+    assert exc_info.value.code == 2
+    login_mock.assert_not_called()

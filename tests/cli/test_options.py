@@ -470,7 +470,7 @@ async def test_removed_options_are_rejected(extra_args, capsys):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("port", ["65536", "70000", "-1"])
+@pytest.mark.parametrize("port", ["0", "65536", "70000", "-1"])
 async def test_out_of_range_mitm_port_exits_cleanly(port, caplog):
     """--mitm-port outside 1-65535 must exit with a clean message, not a ValueError traceback."""
     testargs = ["wapiti", "-u", "http://perdu.com/", "--mitm-port", port]
@@ -500,6 +500,12 @@ async def test_out_of_range_mitm_port_exits_cleanly(port, caplog):
         (["--max-files-per-dir", "-1"], "--max-files-per-dir"),
         (["--max-parameters", "-1"], "--max-parameters"),
         (["--max-same-name", "-1"], "--max-same-name"),
+        (["--wait", "-1"], "--wait"),
+        (["--wait", "nan"], "--wait"),
+        (["--wait", "inf"], "--wait"),
+        (["-t", "inf"], "-t/--timeout"),
+        (["--max-scan-time", "inf"], "--max-scan-time"),
+        (["--max-attack-time", "inf"], "--max-attack-time"),
     ],
 )
 async def test_invalid_numeric_options_exit_cleanly(extra_args, expected_option, caplog):
@@ -525,6 +531,8 @@ async def test_invalid_numeric_options_exit_cleanly(extra_args, expected_option,
         ["-t", "0.5"],
         ["--max-scan-time", "0.5"],
         ["--max-attack-time", "0.5"],
+        ["--wait", "0"],
+        ["--wait", "0.5"],
     ],
 )
 @mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
@@ -717,7 +725,21 @@ async def test_basic_usage(_, __):
         await wapiti_main()
 
 
-@pytest.mark.parametrize("base_url", ["not-a-url", "example.com", ""])
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "not-a-url",
+        "example.com",
+        "",
+        "ftp://127.0.0.1/",
+        "http://127.0.0.1:99999/",
+        "http://127.0.0.1:0/",
+        "http://127.0.0.1:abc/",
+        "http://:8080/",
+        "http://[invalid/",
+        "http://[::1]a/",
+    ],
+)
 def test_invalid_base_url_exits_nonzero(base_url):
     """An invalid base URL must not exit with a success status code."""
     args = Namespace(base_url=base_url, tasks=2)
@@ -903,3 +925,98 @@ async def test_valid_output_and_log_paths_accepted(_, __, tmp_path):
         for handler in list(wapiti_logging.handlers):
             handler.close()
         configure_logging([{"sink": sys.stdout, "colorize": False, "level": "VERBOSE"}])
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "start_url",
+    [
+        "http://127.0.0.1:99999/",
+        "http://127.0.0.1:0/",
+        "http://:8080/",
+        "http://[invalid/",
+        "http://[::1]a/",
+    ],
+)
+async def test_invalid_start_url_exits_cleanly(start_url, tmp_path, caplog):
+    """Malformed -s/--start URLs must exit cleanly with code 2 instead of crashing in Request()."""
+    testargs = ["wapiti", "-u", "http://perdu.com/", "-s", start_url, "--store-session", str(tmp_path)]
+
+    with mock.patch.object(sys, "argv", testargs):
+        with pytest.raises(SystemExit) as exc_info:
+            await wapiti_main()
+
+    assert exc_info.value.code == 2
+    assert "Invalid argument for option -s" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_invalid_start_url_in_file_exits_cleanly(tmp_path, caplog):
+    """Malformed URLs inside a -s file must also exit cleanly with code 2."""
+    url_file = tmp_path / "urls.txt"
+    url_file.write_text("http://perdu.com/ok\nhttp://127.0.0.1:99999/bad\n", encoding="utf-8")
+    testargs = ["wapiti", "-u", "http://perdu.com/", "-s", str(url_file), "--store-session", str(tmp_path)]
+
+    with mock.patch.object(sys, "argv", testargs):
+        with pytest.raises(SystemExit) as exc_info:
+            await wapiti_main()
+
+    assert exc_info.value.code == 2
+    assert "Invalid argument for option -s" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://[::1]:8080/",
+        "http://b\u00fccher.example/",
+        "http://user:secret@example.com:8080/",
+        "HTTP://example.com/",
+        "http://example.com",
+    ],
+)
+def test_valid_base_urls_accepted(base_url):
+    """IPv6 with port, IDN, credentials, upper-case scheme, and pathless URLs remain accepted for -u."""
+    from wapitiCore.net import Request
+    args = Namespace(base_url=base_url, tasks=2)
+    url = validate_basic_args(args)
+    assert Request(url).url
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "start_url",
+    [
+        "http://[::1]:8080/",
+        "http://b\u00fccher.example/",
+        "http://user:secret@example.com:8080/",
+        "HTTP://example.com/",
+        "http://example.com",
+    ],
+)
+@mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
+@mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.attack", return_value=False)
+@mock.patch("wapitiCore.controller.wapiti.Wapiti.add_start_url")
+async def test_valid_start_urls_accepted(mock_add_start_url, _, __, tmp_path, start_url):
+    """IPv6 with port, IDN, credentials, upper-case scheme, and pathless URLs remain accepted for -s."""
+    testargs = [
+        "wapiti", "-u", "http://perdu.com/", "-s", start_url, "-m", "",
+        "--store-session", str(tmp_path),
+    ]
+    with mock.patch.object(sys, "argv", testargs):
+        await wapiti_main()
+
+    mock_add_start_url.assert_called_once()
+
+
+def test_set_intercepting_proxy_port_rejects_zero_and_rechecks_on_set_proxy(tmp_path):
+    """Wapiti.set_intercepting_proxy_port() rejects 0 directly and set_proxy() validates when a port is set."""
+    from wapitiCore.controller.exceptions import InvalidOptionValue
+    from wapitiCore.controller.wapiti import Wapiti
+    from wapitiCore.net import Request
+
+    wap = Wapiti(Request("http://perdu.com/"), session_dir=str(tmp_path))
+    with pytest.raises(InvalidOptionValue, match="--mitm-port"):
+        wap.set_intercepting_proxy_port(0)
+
+    wap.set_intercepting_proxy_port(8080)
+    wap.set_proxy("http://127.0.0.1:3128/")
+    assert wap.crawler_configuration.proxy == "http://127.0.0.1:3128/"

@@ -43,7 +43,7 @@ from wapitiCore.net.web import is_valid_url, urlparse
 from wapitiCore.parsers.commandline import (
     parse_args, http_credential_from_args, form_credential_from_args, raw_credential_from_args,
     proxy_from_args, url_without_credentials, headers_from_args,
-    validate_output_file_path, validate_output_directory_path,
+    validate_output_file_path, validate_output_directory_path, validate_http_url, validate_timeout,
 )
 from wapitiCore.main.log import logging, log_blue
 from wapitiCore.net.auth import (async_try_form_login, load_form_script, check_http_auth, login_with_raw_data,
@@ -172,26 +172,37 @@ def validate_basic_args(args: Namespace):
         logging.error("Number of concurrent tasks must be 1 or above!")
         sys.exit(2)
 
-    # Credentials in the base URL become the HTTP credentials, the URL keeps only the host
-    url = url_without_credentials(fix_url_path(args.base_url), args)
-    parts = urlparse(url)
-    if not parts.scheme or not parts.netloc:
-        logging.error("Invalid base URL was specified, please give a complete URL with protocol scheme.")
+    try:
+        validate_http_url("-u/--url", args.base_url)
+    except InvalidOptionValue as exception:
+        logging.error("Invalid base URL: %s", exception)
         sys.exit(2)
 
-    return url
+    # Credentials in the base URL become the HTTP credentials, the URL keeps only the host
+    return url_without_credentials(fix_url_path(args.base_url), args)
 
 
 def validate_numeric_args(args: Namespace):
     """Validate numeric CLI options that would otherwise fail or misbehave at runtime."""
-    if math.isnan(args.timeout) or args.timeout <= 0:
-        raise InvalidOptionValue("-t/--timeout", f"must be greater than 0, got {args.timeout}")
+    validate_timeout(args.timeout)
 
-    if args.max_scan_time is not None and (math.isnan(args.max_scan_time) or args.max_scan_time <= 0):
-        raise InvalidOptionValue("--max-scan-time", f"must be greater than 0, got {args.max_scan_time}")
+    if not math.isfinite(args.wait_time) or args.wait_time < 0:
+        raise InvalidOptionValue(
+            "--wait", f"must be a finite number 0 or greater, got {args.wait_time}"
+        )
 
-    if args.max_attack_time is not None and (math.isnan(args.max_attack_time) or args.max_attack_time <= 0):
-        raise InvalidOptionValue("--max-attack-time", f"must be greater than 0, got {args.max_attack_time}")
+    if args.max_scan_time is not None and (not math.isfinite(args.max_scan_time) or args.max_scan_time <= 0):
+        raise InvalidOptionValue(
+            "--max-scan-time", f"must be a finite number greater than 0, got {args.max_scan_time}"
+        )
+
+    if args.max_attack_time is not None and (not math.isfinite(args.max_attack_time) or args.max_attack_time <= 0):
+        raise InvalidOptionValue(
+            "--max-attack-time", f"must be a finite number greater than 0, got {args.max_attack_time}"
+        )
+
+    if "mitm_port" in args and not 0 < args.mitm_port < 65536:
+        raise InvalidOptionValue("--mitm-port", f"port must be between 1 and 65535, got {args.mitm_port}")
 
     if args.depth < 0:
         raise InvalidOptionValue("-d/--depth", f"must be 0 or greater, got {args.depth}")
@@ -397,14 +408,16 @@ async def wapiti_main():
 
     try:
         for start_url in args.starting_urls:
-            if start_url.startswith(("http://", "https://")):
+            if start_url.lower().startswith(("http://", "https://")):
+                validate_http_url("-s", start_url)
                 wap.add_start_url(Request(start_url))
             elif os.path.isfile(start_url):
                 try:
                     with open(start_url, encoding="UTF-8") as url_fd:
                         for urlline in url_fd:
                             urlline = urlline.strip()
-                            if urlline.startswith(("http://", "https://")):
+                            if urlline.lower().startswith(("http://", "https://")):
+                                validate_http_url("-s", urlline)
                                 wap.add_start_url(Request(urlline))
                 except UnicodeDecodeError as exception:
                     logging.error("Error: File given with the -s option must be UTF-8 encoded !")
@@ -434,8 +447,7 @@ async def wapiti_main():
 
         if "browser_login" in args:
             login_url = args.browser_login or url
-            if not is_valid_url(login_url):
-                raise InvalidOptionValue("--browser-login", login_url)
+            validate_http_url("--browser-login", login_url)
             if await authenticate_in_browser(wap.crawler_configuration, login_url, url) is None:
                 logging.error("The login in the browser failed, stopping")
                 sys.exit(1)

@@ -40,11 +40,13 @@ from wapitiCore.main.log import escape_control_chars, logging, configure as conf
 from wapitiCore.parsers.commandline import (
     add_authentication_arguments, form_credential_from_args, http_credential_from_args,
     raw_credential_from_args, headers_from_args, proxy_from_args, url_without_credentials,
-    validate_output_file_path,
+    validate_output_file_path, validate_http_url, validate_timeout,
 )
 
 
 def args_to_crawlerconfiguration(arguments) -> CrawlerConfiguration:
+    validate_http_url("-u/--url", arguments.url)
+    validate_timeout(arguments.timeout)
     # Credentials in the URL become the HTTP credentials, the URL keeps only the host:
     # otherwise the cookies are saved under "user:password@host" and never sent back
     arguments.url = url_without_credentials(arguments.url, arguments)
@@ -339,14 +341,17 @@ async def getcookie_main(arguments):
     args = build_parser().parse_args(arguments)
     configure_logging([{"sink": sys.stdout, "level": "INFO", "colorize": sys.stdout.isatty()}])
 
+    try:
+        validate_http_url("-u/--url", args.url)
+    except InvalidOptionValue as exception:
+        logging.error("Invalid base URL: %s", exception)
+        sys.exit(2)
+
     # Same leniency as wapiti: a URL without a path is given the root path
     if not urlparse(args.url).path:
         args.url += "/"
     args.url = url_without_credentials(args.url, args)
     parts = urlparse(args.url)
-    if not parts.scheme or not parts.netloc:
-        logging.error("Invalid base URL was specified, please give a complete URL with protocol scheme.")
-        sys.exit(2)
 
     try:
         validate_output_file_path("-c/--cookie", args.cookie)
@@ -365,9 +370,10 @@ async def getcookie_main(arguments):
 
     if "browser_login" in args:
         login_url = args.browser_login or args.url
-        parts_login = urlparse(login_url)
-        if parts_login.scheme not in ("http", "https") or not parts_login.netloc:
-            logging.error("Invalid URL given to --browser-login, please give a complete URL with protocol scheme.")
+        try:
+            validate_http_url("--browser-login", login_url)
+        except InvalidOptionValue as exception:
+            logging.error(exception)
             sys.exit(2)
         if await authenticate_in_browser(crawler_configuration, login_url, args.url) is None:
             logging.error("The login in the browser failed, no cookie was saved")

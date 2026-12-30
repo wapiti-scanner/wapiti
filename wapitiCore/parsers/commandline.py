@@ -18,6 +18,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import argparse
+import math
 import os
 from typing import Dict, Optional
 from urllib.parse import unquote, urlparse, urlunparse
@@ -26,6 +27,7 @@ from wapitiCore import WAPITI_VERSION
 from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.mutation import DEFAULT_MAX_SAME_NAME
 from wapitiCore.net.classes import FormCredential, HttpCredential, RawCredential
+from wapitiCore.net.web import urlparse as web_urlparse
 from wapitiCore.report import GENERATORS
 
 
@@ -649,6 +651,32 @@ def validate_output_directory_path(option: str, path: str) -> None:
         raise InvalidOptionValue(option, f"parent path is not a directory: {current}")
     if not os.access(current, os.W_OK | os.X_OK):
         raise InvalidOptionValue(option, f"parent directory is not writable: {current}")
+
+def validate_http_url(option: str, url: str) -> None:
+    """Check that url is a usable http(s) URL with a host and valid port, raising InvalidOptionValue otherwise."""
+    try:
+        parts = web_urlparse(url)
+        port = parts.port
+    except ValueError as exception:
+        raise InvalidOptionValue(option, f"invalid URL ({exception}): {url}") from exception
+
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise InvalidOptionValue(option, f"URL scheme must be http or https: {url}")
+    if not parts.hostname:
+        raise InvalidOptionValue(option, f"URL host is missing: {url}")
+    if any(char.isspace() or ord(char) < 0x20 or ord(char) == 0x7F for char in parts.hostname):
+        raise InvalidOptionValue(option, f"URL host is invalid: {url}")
+    if port == 0:
+        raise InvalidOptionValue(option, f"URL port must be between 1 and 65535: {url}")
+
+
+def validate_timeout(timeout: float) -> None:
+    """Check that -t/--timeout is a finite positive number, raising InvalidOptionValue otherwise."""
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise InvalidOptionValue(
+            "-t/--timeout", f"must be a finite number greater than 0, got {timeout}"
+        )
 
 
 def headers_from_args(args: argparse.Namespace) -> Dict[str, str]:
