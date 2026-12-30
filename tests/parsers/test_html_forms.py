@@ -417,3 +417,17 @@ def test_login_form_sends_its_submit_button(buttons, expected):
     login_form, _, _ = Html(body, LOGIN_URL).find_login_form()
 
     assert login_form.post_params == [["username", "u1"], ["password", "p1"]] + expected
+
+
+def test_textarea_leading_newline_is_not_submitted():
+    """A newline right after the <textarea> tag is not part of its value in browsers."""
+    body = (
+        '<form method="POST" action="/comment">'
+        '<textarea name="a">\nhello</textarea>'
+        '<textarea name="b">\r\nworld</textarea>'
+        '<textarea name="c">\n\nkept</textarea>'
+        '</form>'
+    )
+    request = next(Html(body, LOGIN_URL).iter_forms()).to_requests()[0]
+
+    assert request.post_params == [["a", "hello"], ["b", "world"], ["c", "\nkept"]]

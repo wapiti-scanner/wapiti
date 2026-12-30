@@ -845,11 +845,18 @@ class Html:
                 form_fields.extend(select_fields(select))
 
             for text_area in with_attribute(controls, "textarea", "name"):
+                # A newline right after the opening tag is not part of the value a browser submits:
+                # templates often write the content on the next line
+                value = text_area.text or ""
+                if value.startswith("\r\n"):
+                    value = value[2:]
+                elif value.startswith(("\n", "\r")):
+                    value = value[1:]
                 form_fields.append(
                     HtmlFormField(
                         name=text_area["name"],
                         tag_type="textarea",
-                        value=text_area.text or "",
+                        value=value,
                         attributes=text_area.attrs or {}
                     )
                 )
