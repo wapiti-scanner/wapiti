@@ -22,6 +22,7 @@ from typing import Dict, Optional
 from urllib.parse import unquote, urlparse, urlunparse
 
 from wapitiCore import WAPITI_VERSION
+from wapitiCore.attack.attack import DEFAULT_MAX_SAME_NAME
 from wapitiCore.controller.exceptions import InvalidOptionValue
 from wapitiCore.net.classes import FormCredential, HttpCredential, RawCredential
 from wapitiCore.report import GENERATORS
@@ -272,9 +273,9 @@ def parse_args() -> argparse.Namespace:
         metavar="MAX",
         help=(
             "Attack at most MAX parameters sharing the same name in a request, the last one included "
-            "(default: 2, the first and the last; 0: no limit)"
+            f"(default: {DEFAULT_MAX_SAME_NAME}, the first and the last; 0: no limit)"
         ),
-        type=int, default=2
+        type=int, default=DEFAULT_MAX_SAME_NAME
     )
 
     parser.add_argument(

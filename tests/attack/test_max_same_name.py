@@ -205,3 +205,29 @@ async def test_reported_request_was_sent(module_class, max_same_name, reported):
 
     assert persister.add_payload.call_count == 1
     assert changed_positions(persister.add_payload.call_args[1]["request"].get_params) == {reported}
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("max_same_name, reported", [(1, 3), (2, 0), (0, 0)])
+async def test_reported_upload_was_sent(max_same_name, reported):
+    """Same check for a file: the xxe module rebuilds the request with the mutator for uploads."""
+    request = Request(
+        "http://perdu.com/", method="POST", file_params=[["t", (value, b"content", "text/plain")] for value in VALUES]
+    )
+    request.path_id = 7
+    persister = AsyncMock()
+    persister.get_path_by_id.return_value = request
+    respx.route(host="wapiti3.ovh").mock(return_value=httpx.Response(200, json={"7": {"74": [{
+        "date": "2019-08-17T16:52:41+00:00", "url": "https://wapiti3.ovh/x.txt", "ip": "192.168.2.1",
+        "size": 999, "payload": "linux2"
+    }]}}))
+    configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    options = {"timeout": 1, "level": 1, "max_same_name": max_same_name}
+
+    async with AsyncCrawler.with_configuration(configuration) as crawler:
+        await ModuleXxe(crawler, persister, options, configuration).finish()
+
+    assert persister.add_payload.call_count == 1
+    file_params = persister.add_payload.call_args[1]["request"].file_params
+    assert {i for i, (__, value) in enumerate(file_params) if value[0] != VALUES[i]} == {reported}
