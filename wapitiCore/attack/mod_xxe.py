@@ -250,7 +250,10 @@ class ModuleXxe(Attack):
                     break
 
     async def attack_upload(self, original_request):
-        mutator = XXEUploadMutator(max_same_name=self.max_same_name)
+        mutator = XXEUploadMutator(
+            skip=self.options.get("skipped_parameters"),
+            max_same_name=self.max_same_name
+        )
         current_parameter = None
         vulnerable_parameter = False
 
