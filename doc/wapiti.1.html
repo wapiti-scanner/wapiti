@@ -233,6 +233,9 @@ More detail on each option can be found in the following sections.</p>
 <code>--max-parameters</code> <var>MAX</var>
 </li>
   <li>
+<code>--max-same-name</code> <var>MAX</var>
+</li>
+  <li>
 <code>--swagger</code> <var>URL</var>
 </li>
   <li>
@@ -559,6 +562,11 @@ Should be useful to automatise scanning from another process (continuous testing
   <li>
     <p><code>--max-parameters</code> <var>MAX</var><br>
 URLs and forms having more than MAX input parameters will be discarded before launching attack modules.</p>
+  </li>
+  <li>
+    <p><code>--max-same-name</code> <var>MAX</var><br>
+All the parameters are still sent, but at most MAX of those sharing the same name are attacked in a request (2 by default: the first and the last, 1: only the last, 0: no limit).<br>
+They are usually handled by the same code, for example the checkboxes of a list: with no limit, a form with 100 of them needs about 100 times more requests.</p>
   </li>
   <li>
     <p><code>--swagger</code> <var>URL</var><br>

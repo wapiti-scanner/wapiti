@@ -200,6 +200,9 @@ def validate_numeric_args(args: Namespace):
     if args.max_parameters < 0:
         raise InvalidOptionValue("--max-parameters", f"must be 0 or greater, got {args.max_parameters}")
 
+    if args.max_same_name < 0:
+        raise InvalidOptionValue("--max-same-name", f"must be 0 or greater, got {args.max_same_name}")
+
 
 def create_base_request(url, args):
     """Generate base Request object."""
@@ -253,6 +256,7 @@ def build_attack_options_from_args(args: Namespace) -> dict:
         "headless": args.headless,
         "excluded_urls": args.excluded_urls,
         "max_attack_time": args.max_attack_time,
+        "max_same_name": args.max_same_name,
     }
 
     if "dns_endpoint" in args:

@@ -192,7 +192,8 @@ class ModulePermanentxss(Attack):
             methods=method,
             qs_inject=self.must_attack_query_string,
             parameters=[parameter],
-            skip=self.options.get("skipped_parameters")
+            skip=self.options.get("skipped_parameters"),
+            max_same_name=self.max_same_name
         )
 
         for evil_request, xss_param, payload_info in attack_mutator.mutate(injection_request, payloads):

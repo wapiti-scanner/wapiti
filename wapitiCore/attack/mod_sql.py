@@ -638,7 +638,8 @@ class ModuleSql(Attack):
         mutator = Mutator(
             methods=methods,
             qs_inject=self.must_attack_query_string,
-            skip=self.options.get("skipped_parameters", set()) | parameters_to_skip
+            skip=self.options.get("skipped_parameters", set()) | parameters_to_skip,
+            max_same_name=self.max_same_name
         )
 
         page = request.path

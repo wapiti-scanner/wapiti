@@ -268,6 +268,16 @@ def parse_args() -> argparse.Namespace:
     )
 
     parser.add_argument(
+        "--max-same-name",
+        metavar="MAX",
+        help=(
+            "Attack at most MAX parameters sharing the same name in a request, the last one included "
+            "(default: 2, the first and the last; 0: no limit)"
+        ),
+        type=int, default=2
+    )
+
+    parser.add_argument(
         "-S", "--scan-force",
         metavar="FORCE",
         help=(
