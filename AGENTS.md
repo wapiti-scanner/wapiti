@@ -39,6 +39,16 @@ These tests freeze the bytes that are sent:
 If one of them fails, the change is probably wrong. Don't update the expected bytes to make it pass without explaining
 why in the pull request.
 
+## The number of requests matters
+
+Each parameter of a stored request is attacked by every module with every payload: one more parameter can mean hundreds
+of requests, and the duration of the scan depends on it.
+
+- Before adding parameters or requests, measure how many attack requests they generate, including on a large page (a
+  select or a list of 100 checkboxes), and give the numbers in the pull request.
+- Parameters sharing a name are usually handled by the same code: send all of them, but attack two of them at most by
+  default (the first and the last).
+
 ## Detections
 
 - Check the specification, or what real software returns, before changing a detection. Don't rely on memory.
