@@ -1,4 +1,5 @@
 Unreleased
+    CLI: --log, -o/--output and wapiti-getcookie -c/--cookie are now checked at startup: an unusable path stops the command with exit status 2 instead of failing after the scan or login
     Fixes: a multiple select (<select multiple>) now sends every selected option, as browsers do: only the last one was sent, so the other values of the parameter were never attacked
     Fixes: when a Swagger file (--swagger) lists several servers, the one matching the target URL is now used: the last one in alphabetical order was taken, often the production server, and its requests were discarded as out of scope, so the API was not attacked. A server such as //host/path is no longer read as a path
     Fixes: a page redirecting with <meta http-equiv="refresh" content="0; /page">, without url=, is now followed as browsers do: the target was never found. A url= inside the query string of the target is no longer taken for the target. The redirect module finds the open redirects using the first form, and no longer reports a page like content="0; /login?url=https://other.site/", which stays on the site

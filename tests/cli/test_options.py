@@ -1,3 +1,4 @@
+import os
 import sys
 from argparse import Namespace
 from pathlib import Path
@@ -757,3 +758,148 @@ def test_validate_basic_args_empty_user_sets_no_credentials():
     assert validate_basic_args(args) == "http://example.com/"
     assert "http_user" not in args
     assert "http_password" not in args
+
+
+@pytest.mark.asyncio
+async def test_invalid_output_file_paths_exit_cleanly(tmp_path, caplog):
+    """Unusable -o/--output paths for file-based formats must exit with code 2 before starting the scan."""
+    existing_file = tmp_path / "existing_file"
+    existing_file.write_text("x", encoding="utf-8")
+    broken_link = tmp_path / "broken.json"
+    broken_link.symlink_to(tmp_path / "missing_dir" / "target.json")
+
+    invalid_cases = [
+        str(tmp_path / "missing_dir" / "report.json"),
+        str(tmp_path),
+        f"{tmp_path / 'report.json'}{os.sep}",
+        str(existing_file / "report.json"),
+        str(broken_link),
+        "",
+        "bad\x00name.json",
+    ]
+
+    for output_path in invalid_cases:
+        caplog.clear()
+        testargs = ["wapiti", "-u", "http://perdu.com/", "-f", "json", "-o", output_path]
+        with mock.patch.object(sys, "argv", testargs), mock.patch("wapitiCore.main.wapiti.Wapiti") as mock_wapiti:
+            with pytest.raises(SystemExit) as exc_info:
+                await wapiti_main()
+
+        assert exc_info.value.code == 2
+        assert "Invalid argument for option -o/--output" in caplog.text
+        mock_wapiti.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_invalid_html_output_paths_exit_cleanly(tmp_path, caplog):
+    """Unusable -o/--output paths for HTML reports must exit with code 2 before starting the scan."""
+    existing_file = tmp_path / "report.html"
+    existing_file.write_text("x", encoding="utf-8")
+
+    invalid_cases = [
+        str(existing_file),
+        str(existing_file / "nested"),
+        "",
+        "bad\x00dir",
+    ]
+
+    for output_path in invalid_cases:
+        caplog.clear()
+        testargs = ["wapiti", "-u", "http://perdu.com/", "-f", "html", "-o", output_path]
+        with mock.patch.object(sys, "argv", testargs), mock.patch("wapitiCore.main.wapiti.Wapiti") as mock_wapiti:
+            with pytest.raises(SystemExit) as exc_info:
+                await wapiti_main()
+
+        assert exc_info.value.code == 2
+        assert "Invalid argument for option -o/--output" in caplog.text
+        mock_wapiti.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_invalid_log_paths_exit_cleanly(tmp_path, caplog):
+    """Unusable --log paths must exit with code 2 before starting the scan."""
+    existing_file = tmp_path / "existing_file"
+    existing_file.write_text("x", encoding="utf-8")
+
+    invalid_cases = [
+        str(tmp_path / "missing_dir" / "wapiti.log"),
+        str(tmp_path),
+        str(existing_file / "wapiti.log"),
+        "",
+        "bad\x00.log",
+    ]
+
+    for log_path in invalid_cases:
+        caplog.clear()
+        testargs = ["wapiti", "-u", "http://perdu.com/", "--log", log_path]
+        with mock.patch.object(sys, "argv", testargs), mock.patch("wapitiCore.main.wapiti.Wapiti") as mock_wapiti:
+            with pytest.raises(SystemExit) as exc_info:
+                await wapiti_main()
+
+        assert exc_info.value.code == 2
+        assert "Invalid argument for option --log" in caplog.text
+        mock_wapiti.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX non-root permission test")
+async def test_unwritable_output_and_log_paths_exit_cleanly(tmp_path, caplog):
+    """Read-only output/log targets or parent directories must exit with code 2 at startup."""
+    ro_dir = tmp_path / "readonly_dir"
+    ro_dir.mkdir()
+    ro_file = tmp_path / "readonly.json"
+    ro_file.write_text("{}", encoding="utf-8")
+    ro_dir.chmod(0o555)
+    ro_file.chmod(0o444)
+
+    cases = [
+        (["-f", "json", "-o", str(ro_dir / "report.json")], "-o/--output"),
+        (["-f", "json", "-o", str(ro_file)], "-o/--output"),
+        (["-f", "html", "-o", str(ro_dir)], "-o/--output"),
+        (["-f", "html", "-o", str(ro_dir / "sub" / "html_report")], "-o/--output"),
+        (["--log", str(ro_dir / "wapiti.log")], "--log"),
+        (["--log", str(ro_file)], "--log"),
+    ]
+
+    try:
+        for extra_args, expected_option in cases:
+            caplog.clear()
+            testargs = ["wapiti", "-u", "http://perdu.com/", *extra_args]
+            with mock.patch.object(sys, "argv", testargs), mock.patch("wapitiCore.main.wapiti.Wapiti") as mock_wapiti:
+                with pytest.raises(SystemExit) as exc_info:
+                    await wapiti_main()
+
+            assert exc_info.value.code == 2
+            assert f"Invalid argument for option {expected_option}" in caplog.text
+            mock_wapiti.assert_not_called()
+    finally:
+        ro_dir.chmod(0o755)
+        ro_file.chmod(0o644)
+
+
+@pytest.mark.asyncio
+@mock.patch("wapitiCore.main.wapiti.Wapiti.browse")
+@mock.patch("wapitiCore.attack.active_scanner.ActiveScanner.attack", return_value=False)
+async def test_valid_output_and_log_paths_accepted(_, __, tmp_path):
+    """Valid --log, file -o, existing HTML dir -o, and nested new HTML dir -o remain accepted."""
+    valid_cases = [
+        ["-f", "json", "-o", str(tmp_path / "report.json")],
+        ["-f", "html", "-o", str(tmp_path / "existing_html")],
+        ["-f", "html", "-o", str(tmp_path / "new_parent" / "nested_html")],
+        ["--log", str(tmp_path / "scan.log")],
+    ]
+    (tmp_path / "existing_html").mkdir()
+
+    from wapitiCore.main.log import logging as wapiti_logging, configure as configure_logging
+    try:
+        for extra_args in valid_cases:
+            testargs = [
+                "wapiti", "-u", "http://perdu.com/", "-m", "",
+                "--store-session", str(tmp_path), *extra_args,
+            ]
+            with mock.patch.object(sys, "argv", testargs):
+                await wapiti_main()
+    finally:
+        for handler in list(wapiti_logging.handlers):
+            handler.close()
+        configure_logging([{"sink": sys.stdout, "colorize": False, "level": "VERBOSE"}])

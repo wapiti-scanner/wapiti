@@ -1,6 +1,7 @@
 from http.cookiejar import Cookie, CookieJar
 from tempfile import NamedTemporaryFile
 import subprocess
+import os
 import sys
 import json
 import urllib.request
@@ -735,3 +736,57 @@ def test_getcookie_does_not_load_the_attack_code():
     code = "import sys, wapitiCore.main.getcookie; print([m for m in ('wapitiCore.attack', 'sqlalchemy') if m in sys.modules])"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "[]"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_getcookie_invalid_cookie_path_sends_nothing(tmp_path, caplog):
+    """An unusable -c/--cookie path stops wapiti-getcookie before any request is sent."""
+    existing_file = tmp_path / "existing_file"
+    existing_file.write_text("x", encoding="utf-8")
+    respx.route().mock(return_value=httpx.Response(200))
+
+    invalid_paths = [
+        str(tmp_path / "missing_dir" / "cookies.json"),
+        str(tmp_path),
+        f"{tmp_path / 'cookies.json'}{os.sep}",
+        str(existing_file / "cookies.json"),
+        "",
+        "bad\x00cookies.json",
+    ]
+
+    for cookie_path in invalid_paths:
+        caplog.clear()
+        with pytest.raises(SystemExit) as exc_info:
+            await getcookie_main(["-u", "https://direct.wapiti.test/", "-c", cookie_path])
+
+        assert exc_info.value.code == 2
+        assert "Invalid argument for option -c/--cookie" in caplog.text
+        assert respx.calls.call_count == 0
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX non-root permission test")
+async def test_getcookie_unwritable_cookie_path_sends_nothing(tmp_path, caplog):
+    """A read-only cookie file or parent directory stops wapiti-getcookie before any request is sent."""
+    ro_dir = tmp_path / "readonly_dir"
+    ro_dir.mkdir()
+    ro_file = tmp_path / "readonly.json"
+    ro_file.write_text("{}", encoding="utf-8")
+    ro_dir.chmod(0o555)
+    ro_file.chmod(0o444)
+    respx.route().mock(return_value=httpx.Response(200))
+
+    try:
+        for cookie_path in (str(ro_dir / "cookies.json"), str(ro_file)):
+            caplog.clear()
+            with pytest.raises(SystemExit) as exc_info:
+                await getcookie_main(["-u", "https://direct.wapiti.test/", "-c", cookie_path])
+
+            assert exc_info.value.code == 2
+            assert "Invalid argument for option -c/--cookie" in caplog.text
+            assert respx.calls.call_count == 0
+    finally:
+        ro_dir.chmod(0o755)
+        ro_file.chmod(0o644)

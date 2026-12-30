@@ -18,6 +18,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 import argparse
+import os
 from typing import Dict, Optional
 from urllib.parse import unquote, urlparse, urlunparse
 
@@ -596,6 +597,58 @@ def proxy_from_args(args: argparse.Namespace) -> Optional[str]:
         raise InvalidOptionValue("-p/--proxy", "port must be between 1 and 65535")
 
     return urlunparse((scheme, parts.netloc, "/", "", "", ""))
+
+
+def validate_output_file_path(option: str, path: str) -> None:
+    """Check that path can be opened as an output file, raising InvalidOptionValue otherwise."""
+    if not path:
+        raise InvalidOptionValue(option, "path is empty")
+    if "\x00" in path:
+        raise InvalidOptionValue(option, "path contains a null byte")
+    if path.endswith(os.sep) or (os.altsep and path.endswith(os.altsep)) or os.path.isdir(path):
+        raise InvalidOptionValue(option, f"path is a directory: {path}")
+
+    target = os.path.realpath(path) if os.path.islink(path) else path
+    if os.path.exists(target):
+        if not os.access(target, os.W_OK):
+            raise InvalidOptionValue(option, f"file is not writable: {path}")
+        return
+
+    parent = os.path.dirname(target) or "."
+    if not os.path.exists(parent):
+        raise InvalidOptionValue(option, f"parent directory does not exist: {parent}")
+    if not os.path.isdir(parent):
+        raise InvalidOptionValue(option, f"parent path is not a directory: {parent}")
+    if not os.access(parent, os.W_OK | os.X_OK):
+        raise InvalidOptionValue(option, f"parent directory is not writable: {parent}")
+
+
+def validate_output_directory_path(option: str, path: str) -> None:
+    """Check that path can be used or created as an output directory, raising InvalidOptionValue otherwise."""
+    if not path:
+        raise InvalidOptionValue(option, "path is empty")
+    if "\x00" in path:
+        raise InvalidOptionValue(option, "path contains a null byte")
+
+    if os.path.isdir(path):
+        if not os.access(path, os.W_OK | os.X_OK):
+            raise InvalidOptionValue(option, f"directory is not writable: {path}")
+        return
+
+    if os.path.lexists(path):
+        raise InvalidOptionValue(option, f"path exists and is not a directory: {path}")
+
+    current = os.path.abspath(path)
+    while not os.path.lexists(current):
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+
+    if not os.path.isdir(current):
+        raise InvalidOptionValue(option, f"parent path is not a directory: {current}")
+    if not os.access(current, os.W_OK | os.X_OK):
+        raise InvalidOptionValue(option, f"parent directory is not writable: {current}")
 
 
 def headers_from_args(args: argparse.Namespace) -> Dict[str, str]:
