@@ -5,8 +5,11 @@ from typing import List
 # new line which doesn't continue the expression (semicolons are optional in JavaScript)
 _END_OF_REDIRECTION = r"(?=\s*(?:[;}\"'<]|$)|[ \t]*[\r\n](?!\s*[+.?\[(]))"
 
+# HTML attributes such as data-location="Paris" or :location="place" (Vue) are not redirections. The colon must follow
+# a space: in minified JavaScript, case 1:location="/a" is one
 RE_JS_REDIR = re.compile(
-    r"\b(window\.|document\.|top\.|self\.)?location(\.href)?\s*=\s*(\"|')([^'\"]+)\3" + _END_OF_REDIRECTION
+    r"(?<!-)(?<!\s:)\b(window\.|document\.|top\.|self\.)?location(\.href)?\s*=\s*(\"|')([^'\"]+)\3"
+    + _END_OF_REDIRECTION
 )
 
 # Template literals are only followed when they hold no ${...} substitution

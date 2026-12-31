@@ -143,3 +143,26 @@ def test_redirection_without_semicolon(text):
 )
 def test_truncated_concatenation_is_not_a_redirection(text):
     assert not extract_js_redirections(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        """<div data-location="Paris"\n     data-id="42">""",
+        """<job-card :location="place"\n     class="x">""",
+    ],
+)
+def test_html_attribute_is_not_a_redirection(text):
+    assert not extract_js_redirections(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        """switch(a){case 1:location="/next.php";break}""",
+        """a?b():location.href="/next.php";""",
+        """switch (a) {\n  case 1: location = "/next.php"\n}""",
+    ],
+)
+def test_redirection_after_a_colon(text):
+    assert extract_js_redirections(text) == ["/next.php"]
