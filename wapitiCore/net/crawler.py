@@ -232,12 +232,17 @@ class OperatorHeadersGuard:
                 del request.headers[lower_name]
 
 
-def _group_multipart_fields(params) -> dict:
-    """Group [name, value] pairs by name for httpx multipart encoding, so duplicate names are all sent."""
-    fields = {}
-    for name, value in params:
-        fields.setdefault(name, []).append(value)
-    return fields
+def _multipart_parts(form: web.Request) -> list:
+    """Every part of a multipart body, in the order of the request.
+
+    httpx only builds a multipart body when it is given files: without them it sends the fields urlencoded, whatever
+    the Content-Type is. The fields are given as files without a file name, which are sent as plain fields.
+    """
+    fields = [
+        (name, (None, b"" if value is None else str(value).encode("utf-8", "surrogatepass")))
+        for name, value in form.post_params_ref
+    ]
+    return fields + form.file_params
 
 
 class AsyncCrawler:
@@ -606,6 +611,10 @@ class AsyncCrawler:
         request_specific_headers = form.headers.copy()
         if "cookie" in request_specific_headers:
             del request_specific_headers["cookie"]
+        if form.is_multipart:
+            # The body is built again, with its own boundary: those stored in the session may not describe it
+            for header_name in ("content-type", "content-length"):
+                request_specific_headers.pop(header_name, None)
         form_headers = merge_headers(self._client.headers, request_specific_headers)
 
         if form.enctype and not form.is_multipart:
@@ -619,18 +628,12 @@ class AsyncCrawler:
         if form.referer:
             set_raw_header(form_headers, "referer", form.referer.encode("utf-8", "surrogatepass"))
 
-        if form.is_multipart or "urlencoded" in form.enctype:
-            file_params = form.file_params
-        else:
-            file_params = None
-
         content = None
-        post_params = None
+        parts = None
 
         try:
             if form.is_multipart:
-                if form.post_params_ref:
-                    post_params = _group_multipart_fields(form.post_params_ref)
+                parts = _multipart_parts(form)
             else:
                 # The request is its own serializer: the body is sent as it describes it
                 content = form.body_bytes or None
@@ -641,9 +644,8 @@ class AsyncCrawler:
             final_httpx_request = self._client.build_request(
                 method,
                 form.url,
-                data=post_params,  # multipart fields only, grouped by name
                 content=content,
-                files=file_params,
+                files=parts,
                 headers=form_headers,
                 timeout=self.timeout if timeout is None else httpx.Timeout(timeout)
             )

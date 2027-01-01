@@ -243,3 +243,29 @@ async def test_csrf_attack_bracketed_fields():
         "Lack of anti CSRF token",
         "Lack of anti CSRF token",
     ]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_csrf_keeps_the_multipart_encoding():
+    """Only the token may differ between the two requests, whatever the headers stored in the session are."""
+    route = respx.post("http://perdu.com/").mock(return_value=httpx.Response(200, text="OK"))
+    request = Request(
+        "http://perdu.com/",
+        "POST",
+        post_params=[["csrf_token", "0123456789abcdef0123"], ["a", "b"]],
+        enctype="multipart/form-data",
+        headers={"Content-Type": "application/x-www-form-urlencoded", "Content-Length": "40"},
+    )
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleCsrf(crawler, AsyncMock(), {"timeout": 10, "level": 1}, crawler_configuration)
+        module.csrf_string = "csrf_token"
+        response = Response(httpx.Response(200, text="OK"), url="http://perdu.com/")
+        assert not await module.is_csrf_verified(request, response)
+
+    original, mutated = (call.request for call in route.calls)
+    for sent, token in ((original, b"0123456789abcdef0123"), (mutated, b"wapiti")):
+        assert sent.headers["content-type"].startswith("multipart/form-data; boundary=")
+        assert sent.headers["content-length"] == str(len(sent.content))
+        assert b'name="csrf_token"\r\n\r\n' + token + b"\r\n" in sent.content

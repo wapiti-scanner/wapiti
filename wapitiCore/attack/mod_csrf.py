@@ -21,7 +21,7 @@ from collections import Counter
 from typing import Optional
 import math
 import re
-from httpx import RequestError
+from httpx import Headers, RequestError
 
 from wapitiCore.attack.attack import Attack
 from wapitiCore.definitions.csrf import CsrfFinding
@@ -160,11 +160,18 @@ class ModuleCsrf(Attack):
             post_params=mutated_post_params,
             file_params=request.file_params,
             referer=request.referer,
-            link_depth=request.link_depth
+            link_depth=request.link_depth,
+            enctype=request.enctype
         )
 
+        headers = Headers(request.headers)
+        if request.is_multipart:
+            # The crawler builds the body again, with its own boundary
+            for header_name in ("content-type", "content-length"):
+                headers.pop(header_name, None)
+
         try:
-            response: Response = await self.crawler.async_send(request, follow_redirects=True, headers=request.headers)
+            response: Response = await self.crawler.async_send(request, follow_redirects=True, headers=headers)
         except RequestError:
             # We can't compare so act like it is secure
             self.network_errors += 1

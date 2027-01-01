@@ -125,3 +125,27 @@ async def test_form_posting_to_foreign_host_is_skipped(_, __, ___):
 
     assert not steal_route.called
     assert persister.add_payload.call_count == 0
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    "enctype, content_type",
+    [
+        ("multipart/form-data", "multipart/form-data; boundary="),
+        ("application/x-www-form-urlencoded", "application/x-www-form-urlencoded"),
+        ("text/plain", "application/x-www-form-urlencoded"),
+    ],
+)
+async def test_credentials_are_sent_with_the_encoding_of_the_form(enctype, content_type):
+    route = respx.post("http://perdu.com/login").mock(return_value=httpx.Response(200, text=LOGIN_FAILURE_PAGE))
+    login_form = Request(
+        "http://perdu.com/login", "POST", post_params=[["username", ""], ["password", ""]], enctype=enctype
+    )
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"), timeout=1)
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleBruteLoginForm(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
+        await module.send_credentials(login_form, 0, 1, "admin", "secret")
+
+    assert route.calls[0].request.headers["content-type"].startswith(content_type)
+    assert b"admin" in route.calls[0].request.content

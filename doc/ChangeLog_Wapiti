@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: a multipart form (enctype="multipart/form-data") without a file field is now sent as multipart, as browsers do, by the crawler, the attacks, the form login and the brute_login_form module: it was sent urlencoded, which applications expecting multipart do not read
     Fixes: the network_device module now finds the version of Palo Alto GlobalProtect when the ETag header is between quotes, as servers send it: most of these values were not understood
     Fixes: the ssl module now scans a target given by its IPv6 address (https://[::1]/): sslscan refused the address without brackets, so nothing was reported
     Crawler: a location="..." redirection is now followed without a semicolon after it, as in onclick="location.href='/page'" or at the end of a line: only those followed by ; or } were found
