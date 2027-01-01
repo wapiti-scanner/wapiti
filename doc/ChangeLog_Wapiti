@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: the network_device module now finds the version of Palo Alto GlobalProtect when the ETag header is between quotes, as servers send it: most of these values were not understood
     Crawler: a location="..." redirection is now followed without a semicolon after it, as in onclick="location.href='/page'" or at the end of a line: only those followed by ; or } were found
     Auth: the form login (--form-user) and the brute_login_form module now find the username and password fields written elsewhere in the page than their form (<input form="id of the form">), as browsers do: the login failed with "No login form detected"
     Auth: the form login (--form-user) and the brute_login_form module now send the select fields of the login form, such as a domain or a language, only the checked radio button of a group, and "on" for a checkbox without value, as browsers do: applications needing them refused the login

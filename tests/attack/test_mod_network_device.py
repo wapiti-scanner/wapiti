@@ -1874,3 +1874,35 @@ async def test_detect_palo_alto_false_positive():
         await module.attack(request)
 
         assert persister.add_payload.call_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "etag",
+    ['"661c69a8-2606e"', 'W/"661c69a8-2606e"', '"2606e661c69a8"', 'W/"2606e661c69a8"']
+)
+@respx.mock
+async def test_detect_palo_alto_version_quoted_etag(etag):
+    respx.get("http://perdu.com/global-protect/portal/css/bootstrap.min.css").mock(
+        return_value=httpx.Response(200, headers={"Etag": etag})
+    )
+    respx.get("http://perdu.com/global-protect/login.esp").mock(
+        return_value=httpx.Response(200, content="<html><head><title>GlobalProtect Portal</title></head></html>")
+    )
+    respx.get(url__regex=r"http://perdu.com/.*?").mock(return_value=httpx.Response(404))
+
+    persister = AsyncMock()
+    request = Request("http://perdu.com/")
+    request.path_id = 1
+
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        options = {"timeout": 10, "level": 2, "tasks": 20}
+        module = ModuleNetworkDevice(crawler, persister, options, crawler_configuration)
+        await module.attack(request)
+
+        assert persister.add_payload.call_count == 1
+        assert persister.add_payload.call_args_list[0][1]["info"] == (
+            '{"name": "Palo Alto GlobalProtect Portal", "versions": ["10.2.9-h1", "11.0.4-h1", '
+            '"11.1.2-h3"], "categories": ["Network Equipment"], "groups": ["Content"]}'
+        )

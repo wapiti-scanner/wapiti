@@ -97,15 +97,13 @@ class ModulePaloAlto(NetworkDeviceCommon):
             except RequestError:
                 self.network_errors += 1
                 continue
-            fullEtag = response.headers.get("Etag")
-            if fullEtag and len(fullEtag) >= 8:
+            # https://developer.mozilla.org/fr/docs/Web/HTTP/Reference/Headers/ETag
+            fullEtag = response.headers.get("Etag", "").removeprefix("W/").strip('"')
+            if len(fullEtag) >= 8:
                 if '-' in fullEtag:
                     shortenEtag = fullEtag.split('-', 1)[0]
                 else:
                     shortenEtag = fullEtag[-8:]
-                # https://developer.mozilla.org/fr/docs/Web/HTTP/Reference/Headers/ETag
-                if shortenEtag.startswith("W/\""):
-                    shortenEtag = shortenEtag[3:]
                 try:
                     date = datetime.fromtimestamp(int(shortenEtag, 16), timezone.utc).date()
                 except (ValueError, OverflowError, OSError):
