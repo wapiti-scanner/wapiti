@@ -548,3 +548,45 @@ def test_get_certificate_gives_up_on_a_silent_server():
         with pytest.raises(socket.timeout):
             get_certificate("127.0.0.1", server.getsockname()[1], timeout=0.5)
         assert monotonic() - start < 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hostname, expected", [("::1", "[::1]:443"), ("127.0.0.1", "127.0.0.1:443")])
+async def test_process_sslscan_puts_brackets_around_ipv6(hostname, expected):
+    commands = []
+
+    async def fake_sslscan(command):
+        commands.append(command)
+        return 1
+
+    crawler_configuration = CrawlerConfiguration(Request("https://example.com/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleSsl(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
+        with patch("wapitiCore.attack.mod_ssl.run_sslscan", side_effect=fake_sslscan):
+            assert [info async for info in module.process_sslscan(hostname, 443)] == []
+
+    assert commands[0][-1] == expected
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_check_hsts_ipv6():
+    respx.get("https://[::1]:8443/").mock(
+        return_value=httpx.Response(200, headers={"Strict-Transport-Security": "max-age=31536000"})
+    )
+    crawler_configuration = CrawlerConfiguration(Request("https://[::1]:8443/"))
+    async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
+        module = ModuleSsl(crawler, AsyncMock(), {"timeout": 10, "level": 2}, crawler_configuration)
+        assert await module.check_hsts("::1", 8443) == 1
+
+
+def test_get_certificate_tries_every_address_of_the_resolver():
+    # localhost may resolve to ::1 first while the server only listens on 127.0.0.1
+    addresses = [
+        (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 4443, 0, 0)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 4443)),
+    ]
+    with patch("socket.getaddrinfo", return_value=addresses) as getaddrinfo:
+        assert get_certificate("localhost", 4443).subject
+
+    assert getaddrinfo.call_args.args[2] == socket.AF_UNSPEC

@@ -108,16 +108,20 @@ SSLSCAN_TIMEOUT = 1800.0
 CERTIFICATE_TIMEOUT = 30.0
 
 
+def join_host_port(hostname: str, port: int) -> str:
+    """IPv6 addresses need brackets to be followed by a port"""
+    return f"[{hostname}]:{port}" if ":" in hostname else f"{hostname}:{port}"
+
+
 def get_certificate(hostname: str, port: int = 443, timeout: float = CERTIFICATE_TIMEOUT) -> x509.Certificate:
     """Blocking: call it from a thread."""
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    with context.wrap_socket(socket.socket(socket.AF_INET), server_hostname=hostname) as conn:
-        # Without it a server accepting the connection and staying silent blocks the call forever
-        conn.settimeout(timeout)
-        conn.connect((hostname, port))
-        cert_bin = conn.getpeercert(True)
+    # Without the timeout a server accepting the connection and staying silent blocks the call forever
+    with socket.create_connection((hostname, port), timeout=timeout) as sock:
+        with context.wrap_socket(sock, server_hostname=hostname) as conn:
+            cert_bin = conn.getpeercert(True)
     return x509.load_der_x509_certificate(cert_bin, default_backend())
 
 
@@ -391,7 +395,7 @@ class ModuleSsl(Attack):
         Checks if the given hostname supports HSTS.
         """
         try:
-            response = await self.crawler.async_send(Request(f'https://{hostname}:{port}'))
+            response = await self.crawler.async_send(Request(f'https://{join_host_port(hostname, port)}'))
         except RequestError:
             return -1
         return int('strict-transport-security' in response.headers)
@@ -448,7 +452,7 @@ class ModuleSsl(Attack):
             xml_file = temp_file.name
 
         try:
-            sslscan_command = ["sslscan", "--iana-names", "--ocsp", f"--xml={xml_file}", f"{hostname}:{port}"]
+            sslscan_command = ["sslscan", "--iana-names", "--ocsp", f"--xml={xml_file}", join_host_port(hostname, port)]
             try:
                 status = await run_sslscan(sslscan_command)
             except TimeoutError:
