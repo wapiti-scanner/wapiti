@@ -63,7 +63,9 @@ Example: \-\-form\-data 'login=admin&password=letmein&submit=Login'
 .IP "\(bu" 4
 \fB\-\-form\-enctype\fR \fIENCTYPE\fR
 .br
-Send data specified with \fB\-\-form\-data\fR using the given content\-type (default is "application/x\-www\-form\-urlencoded")
+Send data specified with \fB\-\-form\-data\fR using the given content\-type (default is "application/x\-www\-form\-urlencoded")\.
+.br
+With multipart/form\-data, DATA must still be urlencoded: Wapiti decodes it and builds the multipart body\.
 .IP "\(bu" 4
 \fB\-\-form\-script\fR \fIFILENAME\fR
 .br

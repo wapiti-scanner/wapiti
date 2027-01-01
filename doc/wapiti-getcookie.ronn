@@ -56,7 +56,8 @@ so the scan does not end the session.
     Example: --form-data 'login=admin&password=letmein&submit=Login'
 
   * `--form-enctype` <ENCTYPE>  
-    Send data specified with `--form-data` using the given content-type (default is "application/x-www-form-urlencoded")
+    Send data specified with `--form-data` using the given content-type (default is "application/x-www-form-urlencoded").  
+    With multipart/form-data, DATA must still be urlencoded: Wapiti decodes it and builds the multipart body.
 
   * `--form-script` <FILENAME>  
     Use a custom Python authentication plugin.

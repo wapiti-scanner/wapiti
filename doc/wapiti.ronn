@@ -199,7 +199,8 @@ OTHER OPTIONS:
     Raw body to send to the form URL specified with `--form-url`.
 
   * `--form-enctype` <ENCTYPE>  
-    Send data specified with `--form-data` using the given content-type (default is "application/x-www-form-urlencoded")
+    Send data specified with `--form-data` using the given content-type (default is "application/x-www-form-urlencoded").  
+    With multipart/form-data, DATA must still be urlencoded: Wapiti decodes it and builds the multipart body.
 
   * `--form-script` <FILENAME>  
     Use a custom Python authentication plugin
