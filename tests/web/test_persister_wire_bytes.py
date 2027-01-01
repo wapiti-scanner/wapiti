@@ -114,6 +114,22 @@ CASES = {
             b"Content-Type: image/gif\r\n\r\nGIF89a\r\n--BOUNDARY--\r\n"
         ),
     ),
+    "post_multipart_without_file": (
+        # The fields keep their order, even those sharing a name
+        lambda: Request(
+            "http://perdu.com/contact",
+            method="POST",
+            post_params=[["tag[]", "red &="], ["name", "\u00e9t\u00e9"], ["tag[]", "blue"]],
+            enctype="multipart/form-data",
+        ),
+        "POST",
+        b"/contact",
+        (
+            b'--BOUNDARY\r\nContent-Disposition: form-data; name="tag[]"\r\n\r\nred &=\r\n'
+            b'--BOUNDARY\r\nContent-Disposition: form-data; name="name"\r\n\r\n\xc3\xa9t\xc3\xa9\r\n'
+            b'--BOUNDARY\r\nContent-Disposition: form-data; name="tag[]"\r\n\r\nblue\r\n--BOUNDARY--\r\n'
+        ),
+    ),
     "post_multipart_binary_file": (
         # Not valid UTF-8, with a NUL byte: a database stricter than SQLite refuses it in a text column
         lambda: Request(

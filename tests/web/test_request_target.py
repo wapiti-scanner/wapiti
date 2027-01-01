@@ -186,6 +186,33 @@ async def test_body_is_sent_byte_for_byte():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        # Stored in the session: the request of a browser, or the one sent by an older version of Wapiti
+        {"Content-Type": "multipart/form-data; boundary=----WebKitFormBoundary", "Content-Length": "300"},
+        {"Content-Type": "application/x-www-form-urlencoded", "Content-Length": "8"},
+    ],
+)
+async def test_multipart_body_without_file_matches_its_content_type(headers):
+    async with RecordingServer() as server:
+        root = f"http://127.0.0.1:{server.port}/"
+        request = Request(
+            root, method="POST", enctype="multipart/form-data", post_params=[["a", "x y"], ["b", None]], headers=headers
+        )
+        async with _crawler(root) as crawler:
+            await crawler.async_send(request)
+
+    match = re.fullmatch(rb"multipart/form-data; boundary=(.+)", server.content_types[0])
+    assert match
+    assert server.bodies[0].replace(match.group(1), b"BOUNDARY") == (
+        b'--BOUNDARY\r\nContent-Disposition: form-data; name="a"\r\n\r\nx y\r\n'
+        b'--BOUNDARY\r\nContent-Disposition: form-data; name="b"\r\n\r\n\r\n--BOUNDARY--\r\n'
+    )
+
+
+@pytest.mark.asyncio
 async def test_non_ascii_header_is_sent_byte_for_byte():
     """Request headers given as bytes, as the Swagger import does, must not be decoded or dropped on the way"""
     headers = {b"X-City": "Orl\u00e9ans".encode("utf-8")}

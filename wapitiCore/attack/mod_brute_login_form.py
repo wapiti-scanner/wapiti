@@ -109,7 +109,8 @@ class ModuleBruteLoginForm(Attack):
             post_params=post_params,
             get_params=get_params,
             referer=login_form.referer,
-            link_depth=login_form.link_depth
+            link_depth=login_form.link_depth,
+            enctype=login_form.enctype if login_form.is_multipart else ""
         )
 
         login_response = await self.crawler.async_send(

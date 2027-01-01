@@ -9,6 +9,7 @@ import respx
 from playwright.async_api import Error as PlaywrightError
 
 from wapitiCore.net.auth import (
+    _create_login_request,
     async_try_form_login,
     _enter_pressed,
     authenticate_in_browser,
@@ -775,3 +776,21 @@ async def test_headless_login_page_redirected_to_another_host(mock_async_playwri
 
     messages = [call.args[0].format(*call.args[1:]) for call in mock_log_orange.call_args_list]
     assert messages == ["[!] The login page redirected to another host: http://wapiti.test/login -> http://idp.test/login"]
+
+
+@pytest.mark.parametrize(
+    "enctype, expected",
+    [
+        ("multipart/form-data", "multipart/form-data"),
+        ("application/x-www-form-urlencoded", "application/x-www-form-urlencoded"),
+        ("text/plain", "application/x-www-form-urlencoded"),
+    ],
+)
+def test_login_request_keeps_the_multipart_encoding(enctype, expected):
+    login_form = Request(
+        "http://perdu.com/login", "POST", post_params=[["user", ""], ["pw", ""]], enctype=enctype
+    )
+    login_request, _ = _create_login_request(login_form, "alice", 0, "secret", 1)
+
+    assert login_request.enctype == expected
+    assert login_request.post_params == [["user", "alice"], ["pw", "secret"]]
