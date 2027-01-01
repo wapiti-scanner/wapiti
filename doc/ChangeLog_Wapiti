@@ -1,4 +1,5 @@
 Unreleased
+    Auth: the data given to --form-data with --form-enctype multipart/form-data is now read as urlencoded, as without --form-enctype: a password with a & (%26) could not be sent. A + is now a space and %XX is decoded: write %2B for a + and %25 for a %
     Fixes: a multipart form (enctype="multipart/form-data") without a file field is now sent as multipart, as browsers do, by the crawler, the attacks, the form login and the brute_login_form module: it was sent urlencoded, which applications expecting multipart do not read
     Fixes: the network_device module now finds the version of Palo Alto GlobalProtect when the ETag header is between quotes, as servers send it: most of these values were not understood
     Fixes: the ssl module now scans a target given by its IPv6 address (https://[::1]/): sslscan refused the address without brackets, so nothing was reported

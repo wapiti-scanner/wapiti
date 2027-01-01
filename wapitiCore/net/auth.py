@@ -39,7 +39,7 @@ from wapitiCore.net.classes import CrawlerConfiguration, FormCredential, RawCred
 from wapitiCore.net.crawler import AsyncCrawler
 from wapitiCore.net.cookies import headless_cookies_to_cookiejar
 from wapitiCore.net.scope import Scope
-from wapitiCore.net.web import urlparse
+from wapitiCore.net.web import parse_urlencoded_body, urlparse
 
 if sys.platform == "win32":
     import msvcrt
@@ -308,11 +308,20 @@ async def async_try_form_login(
 
 
 async def login_with_raw_data(crawler_configuration: CrawlerConfiguration, raw_credential: RawCredential):
-    """Performs authentication by directly sending POST request with raw data"""
+    """Performs authentication by directly sending POST request with raw data.
+
+    The body of a multipart request can't be given as it is sent: its fields are given urlencoded, so that a value may
+    hold a '&'.
+    """
+    data = raw_credential.data
+    media_type = (raw_credential.enctype or "").partition(";")[0]
+    if "multipart" in media_type.lower():
+        data = parse_urlencoded_body(data)
+
     async with AsyncCrawler.with_configuration(crawler_configuration) as crawler:
         login_request = Request(
             raw_credential.url,
-            post_params=raw_credential.data,
+            post_params=data,
             enctype=raw_credential.enctype,
         )
         await crawler.async_send(

@@ -794,3 +794,45 @@ def test_login_request_keeps_the_multipart_encoding(enctype, expected):
 
     assert login_request.enctype == expected
     assert login_request.post_params == [["user", "alice"], ["pw", "secret"]]
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("enctype", ["multipart/form-data", "Multipart/Form-Data"])
+async def test_login_with_raw_data_decodes_the_fields_of_a_multipart_body(enctype):
+    route = respx.post("http://perdu.com/login").mock(return_value=httpx.Response(200))
+    crawler_configuration = CrawlerConfiguration(Request("http://perdu.com/"))
+    await login_with_raw_data(
+        crawler_configuration,
+        RawCredential("login=j%C3%A9r+my&password=a%26b%3D%2B%2541=100%&remember", "http://perdu.com/login", enctype),
+    )
+
+    request = route.calls[0].request
+    boundary = request.headers["content-type"].removeprefix("multipart/form-data; boundary=").encode()
+    assert request.content.replace(boundary, b"BOUNDARY") == (
+        b'--BOUNDARY\r\nContent-Disposition: form-data; name="login"\r\n\r\nj\xc3\xa9r my\r\n'
+        b'--BOUNDARY\r\nContent-Disposition: form-data; name="password"\r\n\r\na&b=+%41=100%\r\n'
+        b'--BOUNDARY\r\nContent-Disposition: form-data; name="remember"\r\n\r\n\r\n--BOUNDARY--\r\n'
+    )
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize(
+    "enctype",
+    [
+        None,
+        "application/x-www-form-urlencoded",
+        "application/json",
+        "text/plain",
+        'application/xop+xml; type="Multipart/Related"',
+    ],
+)
+async def test_login_with_raw_data_sends_any_other_body_as_it_is(enctype):
+    route = respx.post("http://perdu.com/login").mock(return_value=httpx.Response(200))
+    data = "login=a+b&password=a%26b%ZZ"
+    await login_with_raw_data(
+        CrawlerConfiguration(Request("http://perdu.com/")), RawCredential(data, "http://perdu.com/login", enctype)
+    )
+
+    assert route.calls[0].request.content == data.encode()

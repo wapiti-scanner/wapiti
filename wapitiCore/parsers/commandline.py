@@ -507,7 +507,7 @@ def add_authentication_arguments(parser: argparse.ArgumentParser):
         "--form-data",
         dest="form_data",
         default=argparse.SUPPRESS,
-        help="Set login form POST data",
+        help="Set login form POST data (urlencoded fields if --form-enctype is multipart/form-data)",
         metavar="DATA"
     )
 
