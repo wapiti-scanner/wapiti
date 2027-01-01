@@ -22,9 +22,11 @@ STACKTRACE_PATTERNS = [
     (
         "PHP",
         # Fatal error: ... in /path/file.php on line 42  /  "Stack trace: #0 ..."
+        # With html_errors, enabled by default, the label, the file and the line are in <b> tags:
+        # <b>Fatal error</b>:  ... in <b>/path/file.php</b> on line <b>42</b>
         re.compile(
-            r"(?:Fatal error|Parse error|Warning|Notice|Deprecated):.{0,200}?"
-            r" in .{1,200}?\.php(?:\(\d+\))? on line \d+"
+            r"(?:Fatal error|Parse error|Warning|Notice|Deprecated)(?:</b>)?:.{0,200}?"
+            r" in .{1,200}?\.php(?:\(\d+\))?(?:</b>)? on line (?:<b>)?\d+"
             r"|Stack trace:\s*#0\s",
             re.IGNORECASE | re.DOTALL,
         ),
@@ -108,6 +110,7 @@ DOTNET_EXCEPTION_TYPE = re.compile(r"\[?([\w.]*(?:Exception|Error))(?: \(0x[0-9A
 # Exception.ToString() chains wrapped exceptions inline: "Outer: ... ---> Inner: ..."
 DOTNET_INNER_EXCEPTION = re.compile(r"\s*---(?:>|&gt;)\s*")
 PHP_ERROR_LOCATION = re.compile(r".* in (.+?\.php)(?:\(\d+\))? on line (\d+)$", re.DOTALL | re.IGNORECASE)
+PHP_BOLD_TAG = re.compile(r"</?b>", re.IGNORECASE)
 GOROUTINE_ID = re.compile(r"\d+")
 
 
@@ -160,6 +163,9 @@ class ModuleStacktraceDisclosure(PassiveModule):
                 continue
 
             evidence = match.group().strip()
+            if label == "PHP":
+                # The same error gives the same evidence, with or without html_errors
+                evidence = PHP_BOLD_TAG.sub("", evidence)
             # Computed before truncation, which could cut off the PHP file and line
             key = _dedup_key(label, evidence, request)
             # Keep the reported snippet short; a frame is enough to prove the leak.
