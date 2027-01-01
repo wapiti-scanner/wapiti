@@ -1,4 +1,5 @@
 Unreleased
+    Fixes: the stacktrace_disclosure module now finds the PHP errors written in HTML (<b>Warning</b>: ... in <b>/path/file.php</b> on line <b>12</b>), the default format of PHP: among them, only the uncaught exceptions were reported
     Auth: the data given to --form-data with --form-enctype multipart/form-data is now read as urlencoded, as without --form-enctype: a password with a & (%26) could not be sent. A + is now a space and %XX is decoded: write %2B for a + and %25 for a %
     Fixes: a multipart form (enctype="multipart/form-data") without a file field is now sent as multipart, as browsers do, by the crawler, the attacks, the form login and the brute_login_form module: it was sent urlencoded, which applications expecting multipart do not read
     Fixes: the network_device module now finds the version of Palo Alto GlobalProtect when the ETag header is between quotes, as servers send it: most of these values were not understood

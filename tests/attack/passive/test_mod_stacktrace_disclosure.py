@@ -451,3 +451,70 @@ def test_repeated_frame_starts_do_not_slow_the_search(module):
 
     assert time.perf_counter() - start < 5
     assert len(vulns) == 1
+
+
+# Output of PHP 7.4.33 and 8.6.1 (php-cgi, default settings), with other paths and messages
+PHP_HTML_ERRORS = [
+    (
+        "<br />\n<b>Warning</b>:  include(missing.php): failed to open stream: No such file or directory "
+        "in <b>/var/www/html/include.php</b> on line <b>3</b><br />\n"
+    ),
+    (
+        '<br />\n<b>Warning</b>:  Undefined array key "id" '
+        "in <b>/var/www/html/undef.php</b> on line <b>3</b><br />\n"
+    ),
+    (
+        "<br />\n<b>Parse error</b>:  syntax error, unexpected token &quot;;&quot; "
+        "in <b>C:\\inetpub\\wwwroot\\parse.php</b> on line <b>2</b><br />\n"
+    ),
+    "<br />\n<b>Notice</b>:  hello <i>x</i> in <b>/var/www/html/user.php</b> on line <b>3</b><br />\n",
+    "<br />\n<b>Deprecated</b>:  old in <b>/var/www/html/user.php</b> on line <b>2</b><br />\n",
+    (
+        "<br />\n<b>Fatal error</b>:  Uncaught Exception: boom in /var/www/html/uncaught.php:2\nStack trace:\n"
+        "#0 /var/www/html/uncaught.php(3): f(1)\n#1 {main}\n"
+        "  thrown in <b>/var/www/html/uncaught.php</b> on line <b>2</b><br />\n"
+    ),
+]
+
+
+@pytest.mark.parametrize("content", PHP_HTML_ERRORS)
+def test_php_error_in_html_format(module, content):
+    request, response = create_mock_objects(content)
+
+    results = list(get_all_vulnerabilities(module, request, response))
+
+    assert len(results) == 1
+    assert "PHP" in results[0].info
+    assert "<b>" not in results[0].info and "</b>" not in results[0].info
+
+
+def test_php_error_is_reported_once_in_both_formats(module):
+    results = []
+    for content in (
+        'Warning: Undefined array key "id" in /var/www/html/undef.php on line 3',
+        '<b>Warning</b>:  Undefined array key "id" in <b>/var/www/html/undef.php</b> on line <b>3</b><br />',
+    ):
+        request, response = create_mock_objects(content)
+        results.extend(get_all_vulnerabilities(module, request, response))
+
+    assert len(results) == 1
+
+
+def test_php_html_errors_are_reported_once_per_location(module):
+    results = []
+    for payload, line in (("a.txt", 3), ("b.txt", 3), ("a.txt", 4)):
+        content = (
+            f"<br />\n<b>Warning</b>:  include({payload}): failed to open stream: No such file or directory "
+            f"in <b>/var/www/html/include.php</b> on line <b>{line}</b><br />\n"
+        )
+        request, response = create_mock_objects(content)
+        results.extend(get_all_vulnerabilities(module, request, response))
+
+    assert len(results) == 2
+
+
+def test_bold_warning_without_php_location_is_not_reported(module):
+    content = "<p><b>Warning</b>: the prices in <b>the table</b> on line <b>2</b> changed, see page.php</p>"
+    request, response = create_mock_objects(content)
+
+    assert not list(get_all_vulnerabilities(module, request, response))
